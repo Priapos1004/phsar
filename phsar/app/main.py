@@ -185,6 +185,9 @@ def create_app() -> FastAPI:
         title="phsar - Anime Ratings",
         version="1.0.0",
         lifespan=lifespan,
+        # Nothing reads OpenTelemetry here, so FastAPI's request telemetry would only wrap every
+        # request in calls into opentelemetry-api's internals, which a release of it can break.
+        telemetry={"tracing": False, "metrics": False, "logs": False},
     )
 
     # Order matters: app.add_middleware insert(0, ...)s, so the LAST one
