@@ -120,6 +120,7 @@ phsar/
 │   │   ├── media_filter_schema.py
 │   │   ├── media_schema.py
 │   │   ├── rating_schema.py
+│   │   ├── recommendation_schema.py
 │   │   ├── search_schema.py
 │   │   ├── tag_schema.py
 │   │   ├── user_settings_schema.py
@@ -647,7 +648,6 @@ config:
   layout: elk
 ---
 erDiagram
-    anime |o--o{ recommendations : "ref_anime_id SET NULL"
     anime ||--o{ media : "anime_id CASCADE"
     anime ||--o{ merge_candidates : "anime_a_id CASCADE"
     anime ||--o{ merge_candidates : "anime_b_id CASCADE"
@@ -911,7 +911,7 @@ erDiagram
         integer user_id FK
         integer anime_id FK
         integer best_rank
-        recommendation_kind kind
+        recommendation_concept concept
     }
     recommendation_state {
         integer id PK
@@ -923,9 +923,10 @@ erDiagram
         integer user_id FK
         integer anime_id FK
         integer rank
-        recommendation_kind kind
-        integer ref_anime_id FK
-        varchar detail
+        recommendation_verdict verdict
+        boolean hot
+        recommendation_concept heading
+        jsonb lines
     }
     registration_token {
         integer id PK

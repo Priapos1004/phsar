@@ -92,8 +92,8 @@ async def ensure_fresh(db: AsyncSession, user_id: int) -> None:
         return
     cat, led = await load_inputs(db, user_id, history_start=inputs.history_start)
     now = time.time()
-    picks = await anyio.to_thread.run_sync(partial(rc.recommend, cat, led, now, hot=inputs.recommend_hot))
-    await recommendation_dao.replace(db, user_id, picks, key, datetime.fromtimestamp(now, UTC))
+    tiles = await anyio.to_thread.run_sync(partial(rc.rank, cat, led, now, hot=inputs.recommend_hot))
+    await recommendation_dao.replace(db, user_id, tiles, key, datetime.fromtimestamp(now, UTC))
     await db.commit()
 
 

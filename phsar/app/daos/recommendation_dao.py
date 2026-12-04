@@ -1,5 +1,8 @@
 import typing
+from collections.abc import Sequence
 from datetime import datetime
+from typing import Any, TypeVar
+from uuid import UUID
 
 from sqlalchemy import (
     REAL,
@@ -18,12 +21,10 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from app.daos.search_filters import (
     SEASON_KEY,
     anime_genre_majority_relation,
-    anime_main_studios,
     anime_mal_figures,
     display_title,
     top_percent_ranking,
@@ -42,16 +43,47 @@ from app.models.ratings import Ratings
 from app.models.recommendation import (
     Recommendation,
     RecommendationExposure,
-    RecommendationKind,
     RecommendationState,
+    RecommendationVerdict,
 )
 from app.models.tag import Tag
 from app.models.user_settings import NameLanguage, UserSettings
 from app.models.watchlist_event import WatchlistEvent
-from app.services.recommender_compute import RECOMMENDED, ROW, MediaRow, Pick, StarRow
+from app.services.recommender_compute import Line, MediaRow, StarRow, Tile
 
 # A recommender genre set is the anime's genres and themes, the tags the app lists together.
 _GENRE_KINDS = (GenreType.Genres, GenreType.Themes)
+ROW = 25  # the Home row's length, the frontend's `ROW_SIZE`: the stretch the exposure log covers
+_T = TypeVar("_T", Tile, Row)
+
+
+def _row(tiles: Sequence[_T]) -> list[_T]:
+    """The Home row in order, from stored rows or tiles: the first `ROW` Recommended outside the
+    hot tier, as `recommended_ids` and the `for_you` sort give it."""
+    ranked = sorted(tiles, key=lambda t: t.rank)
+    return [t for t in ranked if t.verdict == RecommendationVerdict.RECOMMENDED and not t.hot][:ROW]
+
+
+def _stored(line: Line) -> dict[str, Any]:
+    """A line as `Recommendation.lines` holds it: flat, the shape `recommendation_schema.ReasonLine`
+    reads once `named` has read its ids."""
+    return {"concept": line.concept, "multiplier": line.multiplier, "timing": line.timing, **line.facts}
+
+
+def named(
+    line: dict[str, Any], lists: dict[int, str], groups: dict[int, str | None], anime: dict[int, tuple[UUID, str]],
+) -> dict[str, Any]:
+    """A stored line with its ids read into what `recommendation_schema.ReasonLine` shows
+    (docs/features/recommender.md, "Verdicts, the hot tier and reasons"). An id gone since
+    reads None."""
+    line = dict(line)
+    if "list_id" in line:
+        line["list_name"] = lists.get(line.pop("list_id"))
+    if "sector_id" in line:
+        line["sector"], line["region"] = groups.get(line.pop("sector_id")), groups.get(line.pop("region_id"))
+    if "anime_id" in line:
+        line["anime"], line["title"] = anime.get(line.pop("anime_id"), (None, None))
+    return line
 
 
 def recommendation_of(user_id: int, anime_id):
@@ -79,7 +111,7 @@ def _changes(model, user_id: int):
 class RecommendationDAO:
     async def catalogue(self, db: AsyncSession) -> tuple[list[StarRow], list[MediaRow]]:
         """Every star with what the app says of its anime — MAL score, votes and "Top N%" as the
-        card shows them, the majority genres, the main story's studios — and every media of a
+        card shows them, the majority genres — and every media of a
         starred anime, as the plain rows `recommender_compute` reads. The vector arrives as
         `real[]`, which converts an order of magnitude faster than pgvector's text form,
         parsed in Python."""
@@ -93,13 +125,12 @@ class RecommendationDAO:
             .where(Genre.genre_type.in_(_GENRE_KINDS), majority.c.anime_id.in_(on_map))
         )).all():
             genres.setdefault(anime_id, []).append(name)
-        studios = dict((await db.execute(select(anime_main_studios(on_map)))).tuples().all())
         top = top_percent_ranking(per_anime=True)
         stars = [
             StarRow(
                 anime_id, list(features), uncertainty, sector, region,
                 *figures.get(anime_id, (None, None)),
-                genres=tuple(genres.get(anime_id, ())), studios=tuple(studios.get(anime_id, ())),
+                genres=tuple(genres.get(anime_id, ())),
                 top_percent=top_percent,
             )
             for anime_id, features, uncertainty, sector, region, top_percent in (await db.execute(
@@ -173,24 +204,23 @@ class RecommendationDAO:
         assert key is not None  # the row exists: inserted above or already there
         return key
 
-    async def replace(self, db: AsyncSession, user_id: int, picks: list[Pick], key: str, now: datetime) -> None:
+    async def replace(self, db: AsyncSession, user_id: int, tiles: list[Tile], key: str, now: datetime) -> None:
         """Store a new ranking whole and log the row's exposure against the one it replaces:
         docs/features/recommender.md, "Serving"."""
         replaced = await db.execute(
             delete(Recommendation).where(Recommendation.user_id == user_id)
-            .returning(Recommendation.anime_id, Recommendation.rank)
+            .returning(Recommendation.anime_id, Recommendation.rank, Recommendation.verdict, Recommendation.hot)
         )
-        shown = {anime for anime, rank in replaced.tuples() if rank <= ROW}
-        if picks:
+        shown = {r.anime_id for r in _row(replaced.all())}
+        if tiles:
             # executemany: one statement per row would cost a round-trip each.
             await db.execute(insert(Recommendation), [
-                {"user_id": user_id, "anime_id": p.anime_id, "rank": p.rank, "kind": RecommendationKind(p.kind),
-                 "ref_anime_id": p.ref_anime_id, "detail": p.detail}
-                for p in picks
+                {"user_id": user_id, "anime_id": t.anime_id, "rank": t.rank, "verdict": t.verdict, "hot": t.hot,
+                 "heading": t.heading, "lines": [_stored(line) for line in t.lines]}
+                for t in tiles
             ])
-        top = [p for p in picks if p.rank <= ROW]
-        stays = [p for p in top if p.anime_id in shown]
-        if stays:
+        row = list(enumerate(_row(tiles), start=1))
+        if stays := [(t.anime_id, position) for position, t in row if t.anime_id in shown]:
             exposure = typing.cast(Table, RecommendationExposure.__table__)
             latest = select(func.max(exposure.c.id)).where(
                 exposure.c.user_id == user_id, exposure.c.anime_id == bindparam("anime"),
@@ -198,53 +228,67 @@ class RecommendationDAO:
             await db.execute(
                 update(exposure).where(exposure.c.id == latest)
                 .values(best_rank=func.least(exposure.c.best_rank, bindparam("rank")), modified_at=now),
-                [{"anime": p.anime_id, "rank": p.rank} for p in stays],
+                [{"anime": anime, "rank": position} for anime, position in stays],
             )
-        if entered := [p for p in top if p.anime_id not in shown]:
+        if entered := [(t, position) for position, t in row if t.anime_id not in shown]:
             await db.execute(insert(RecommendationExposure), [
-                {"user_id": user_id, "anime_id": p.anime_id, "best_rank": p.rank, "kind": RecommendationKind(p.kind),
+                {"user_id": user_id, "anime_id": t.anime_id, "best_rank": position, "concept": t.heading,
                  "created_at": now, "modified_at": now}
-                for p in entered
+                for t, position in entered
             ])
         await db.execute(update(RecommendationState).where(RecommendationState.user_id == user_id).values(inputs_key=key))
 
-    async def ranked_ids(self, db: AsyncSession, user_id: int, *, per_anime: bool) -> set[int]:
-        """The caller's top `RECOMMENDED` anime or, per media, their media."""
-        ranked = select(Recommendation.anime_id).where(
-            Recommendation.user_id == user_id, Recommendation.rank <= RECOMMENDED,
+    async def recommended_ids(self, db: AsyncSession, user_id: int, *, per_anime: bool) -> set[int]:
+        """The caller's Recommended anime outside the hot tier or, per media, their media."""
+        recommended = select(Recommendation.anime_id).where(
+            Recommendation.user_id == user_id, Recommendation.verdict == RecommendationVerdict.RECOMMENDED,
+            Recommendation.hot.is_(False),
         )
         if not per_anime:
-            ranked = select(Media.id).where(Media.anime_id.in_(ranked))
-        return set((await db.execute(ranked)).scalars())
+            recommended = select(Media.id).where(Media.anime_id.in_(recommended))
+        return set((await db.execute(recommended)).scalars())
 
     async def reasons(
         self, db: AsyncSession, user_id: int, ids: list[int], *, per_anime: bool, name_language: NameLanguage,
-    ) -> dict[int, tuple[RecommendationKind, str | None]]:
-        """Each of `ids`' reason and what it names: the reference anime's title as the caller
-        reads it, else the pick's detail, else for an explore pick its region's name."""
-        ref = aliased(Anime)
-        region = aliased(GalaxyGroup)
-        owner = Media.id if not per_anime else Recommendation.anime_id
+    ) -> dict[int, dict[str, Any]]:
+        """Each of `ids`' stored verdict and reasons, as `recommendation_schema.RecommendationOut`
+        reads them, each line's ids `named` in the caller's title language."""
+        owner = Recommendation.anime_id if per_anime else Media.id
         stmt = (
-            select(owner, Recommendation.kind, func.coalesce(
-                display_title(ref, name_language), Recommendation.detail, region.name, region.auto_name,
-            ))
-            .select_from(Recommendation)
-            .outerjoin(ref, ref.id == Recommendation.ref_anime_id)
-            .outerjoin(GalaxyStar, (GalaxyStar.anime_id == Recommendation.anime_id) & (Recommendation.kind == RecommendationKind.EXPLORE))
-            .outerjoin(region, region.id == GalaxyStar.region_id)
+            select(owner, Recommendation.verdict, Recommendation.hot, Recommendation.heading, Recommendation.lines)
             .where(Recommendation.user_id == user_id)
         )
         if not per_anime:
             stmt = stmt.join(Media, Media.anime_id == Recommendation.anime_id)
-        stmt = stmt.where(owner.in_(ids))
-        return {id_: (kind, name) for id_, kind, name in (await db.execute(stmt)).tuples().all()}
+        rows = (await db.execute(stmt.where(owner.in_(ids)))).tuples().all()
+        held = [line for *_, lines in rows for line in lines]
+
+        def held_ids(*keys: str) -> set[int]:
+            return {line[k] for line in held for k in keys if line.get(k) is not None}
+
+        # Each lookup runs only when the page holds such an id: a round trip for nothing otherwise.
+        list_ids, group_ids, anime_ids = held_ids("list_id"), held_ids("sector_id", "region_id"), held_ids("anime_id")
+        lists = dict((await db.execute(
+            select(Tag.id, Tag.name).where(Tag.user_id == user_id, Tag.id.in_(list_ids))
+        )).tuples().all()) if list_ids else {}
+        groups = dict((await db.execute(
+            select(GalaxyGroup.id, func.coalesce(GalaxyGroup.name, GalaxyGroup.auto_name)).where(GalaxyGroup.id.in_(group_ids))
+        )).tuples().all()) if group_ids else {}
+        anime = {
+            id_: (uuid, title) for id_, uuid, title in (await db.execute(
+                select(Anime.id, Anime.uuid, display_title(Anime, name_language)).where(Anime.id.in_(anime_ids))
+            )).tuples().all()
+        } if anime_ids else {}
+        return {
+            id_: {"verdict": verdict, "hot": hot, "heading": heading,
+                  "lines": [named(line, lists, groups, anime) for line in lines]}
+            for id_, verdict, hot, heading, lines in rows
+        }
 
     async def watchlist_events(self, db: AsyncSession, user_id: int) -> list[Row]:
-        """The user's watchlist history in order, each event with its list's name."""
+        """The user's watchlist history in order, each event with its list's id."""
         stmt = (
-            select(WatchlistEvent.media_id, WatchlistEvent.kind, WatchlistEvent.priority, Tag.name.label("tag"), WatchlistEvent.at)
-            .outerjoin(Tag, Tag.id == WatchlistEvent.tag_id)
+            select(WatchlistEvent.media_id, WatchlistEvent.kind, WatchlistEvent.priority, WatchlistEvent.tag_id.label("tag"), WatchlistEvent.at)
             .where(WatchlistEvent.user_id == user_id)
             .order_by(WatchlistEvent.at, WatchlistEvent.id)
         )

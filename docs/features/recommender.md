@@ -1,7 +1,7 @@
 # Recommender
 
-A per-user ranking of every anime the user could start next, each with the reason it is
-there. The ranking reads the user's own history and watchlist
+A per-user ranking of every anime the user could start next, each with its verdict and the
+reasons behind it. The ranking reads the user's own history and watchlist
 and compares anime on the [galaxy map](galaxy.md)'s distance.
 
 **Code**: `services/recommender_compute.py` (the numerics, app-free) ←
@@ -9,7 +9,8 @@ and compares anime on the [galaxy map](galaxy.md)'s distance.
 `daos/recommendation_dao.py`
 (the catalogue as the map sees it, the franchise signals readiness reads, the stored ranking
 and the watchlist's log), `RatingDAO.history`. `models/recommendation.py` and
-`models/watchlist_event.py` hold what is stored. Search serves it.
+`models/watchlist_event.py` hold what is stored. Search serves it, the reasons as
+`schemas/recommendation_schema.py` gives them.
 
 ## The natural history
 
@@ -58,7 +59,8 @@ A list holding only an unannounced sequel commits to nothing yet, so the season 
 left can read ready here where the watchlist reads Waiting. A `waiting` anime — nothing to
 watch until a sequel lands — is never a candidate, nor is a `hot` one with nothing to start
 now: its rewatch belongs to when the sequel lands, though the watchlist shows it Hot. Any other
-`hot` one is left out when the user turns `recommend_hot` off: ratings land at the finale,
+`hot` one goes to the [hot tier](#verdicts-the-hot-tier-and-reasons) when the user turns
+`recommend_hot` off: ratings land at the finale,
 so a weekly watcher and a finale-week binge look the same in the data, and only the user can
 say which they are.
 
@@ -76,69 +78,119 @@ first it stands alone, and later it ends the sum.
 
 ## The ranking
 
-A **pooled conditional logit**: each candidate's score is one weight vector times its
-features, standardised within the moment's candidates, and the weights are shared by every
-user. The watchlist's features stay raw: a list holds a handful of the candidates, and a
-column that sparse standardises to values that swamp every other feature. Per-user behaviour
-enters through the user's own history and propensities, not through per-user weights.
+Every number in it is a **per-user estimate with a meaning**, not a fitted weight: how much
+more often the user picked a class than the candidates of their past picks would have led to
+expect. Per factor and class,
 
-The families `WEIGHTS` ranks, each read from the history before the moment ranked:
+    λ = (O + κ·m) / (E + κ)
 
-- **recent picks**: galaxy similarity to the last picks and a decayed mean over more of them,
-  plus matches on sector, region, studio, genres, length and release age with the last
-  `LAGS`. Continuing a pick counts as the closest thing to it;
-- **taste and popularity**: closeness to the user's own top-rated anime, a kNN estimate of
-  their own score, MAL score and votes;
-- **continuation**: whether it continues a started anime, how the user rated it so far, and
-  how long ago they last watched it;
-- **freshness**: the user's recency-weighted preference for the candidate's release-age
-  bucket (`F8`) and for how long ago its finale aired (`F10`, `FINALE_EDGES`). People binge at
-  and after a finale, so a show still airing sits in a bucket of its own;
-- **commitment size**: the candidate's length, and the user's preference for its length bucket;
-- **the watchlist**: priority, how long ago the entry was listed or last changed, and how
-  much watching the list holds.
+`O` counts the user's natural picks in the class, `E` the picks expected there among the
+candidates of each past pick, and `m` is a prior that `κ` expected picks of evidence outweigh:
+with no history λ is the prior, and a class never picked keeps `κ·m` rather than reading zero.
+An ordered value — finale, release, length, entry age, momentum — is kernel-smoothed
+(`BANDWIDTH`), so a pick counts toward its neighbours too and no bucket edge splits them.
 
-**The list is known from the ledger's `listed_from` on** — the [log](#the-watchlists-history)'s
-start — and reads as empty before it. Today's list replayed at a past moment holds only what
-was not picked since, so it would teach the model that listed means not picked.
+**A pick is a run**: consecutive finishes of one anime, whatever the days between, are one
+pick with their watch time summed (`Ledger.runs`). Every count of picks, and every "anime ago"
+a reason names, is in runs.
 
-**The final score adds an enjoyment tilt**, `ALPHA` times the kNN estimate.
+**One pool, weighted by recency.** The runs within `RECENT_RUNS` of the moment, the older ones,
+and for the taste facets (`TASTE`) the import — each anime rated outside the natural history,
+against what had aired by the day it was rated — pool into one O and E under `RECENCY`'s
+weights, with one shrinkage (`_Tally`): each window counts by its own evidence and nothing is
+shrunk twice.
 
-**`WEIGHTS` are a reviewed fit**: the conditional logit fitted over every user's natural
-picks, committed as constants. A feature of the ranked families it leaves out adds no signal of
-its own once the rest are in.
+**The factors run in `ORDER`, each one's E under the ones before it**, so each carries only
+what they leave unexplained. A factor reads only the candidates it applies to and is ×1 on the
+rest. Structural factors start from population priors (`*_PRIOR`, `KAPPA_STRUCT`), taste
+starts neutral (`KAPPA_TASTE`), and a nested factor's prior is centred over its parent's
+candidates so the parent is never counted twice:
 
-## The row
+- **watchlist**: the entry's priority, high to unlisted, counted per entry so a long low list
+  doesn't outweigh a short high one; and among listed anime, which list and the runs since the
+  entry was listed or changed. Learned only from `listed_from` on: today's list replayed at a
+  past moment holds only what was not picked since, so it would teach that listed means not
+  picked;
+- **continuation**: continuing a started anime or starting a fresh one; and among
+  continuations, momentum — the runs since the franchise was last watched, read only when its
+  next part was already watchable then, since how fast a studio made it is no user's momentum;
+- **finale**: the days since the commitment's last finale, airing and undated each a class of
+  their own; one curve for fresh starts and one for continuations, each among its own kind,
+  since a fresh show and a fresh sequel pull differently;
+- **release**: the years since it started, squared, so recent years blur into one era and only
+  the past spreads out;
+- **genre**: per genre; an anime's genres reduce to the mean of their log λ weighted by its
+  size, so a neutral genre is silent (`genre_reduce`);
+- **galaxy**: the sector, then the region within its sector;
+- **length**: the hours picking it commits to;
+- **site rank and MAL**: the catalogue's Top N% band (`MAL_BANDS`, soft-edged). Site rank is a
+  fixed lift (`SITE_RANK`), the same for everyone and centred within fresh starts and within
+  continuations, since sequels exist mostly for shows that did well; MAL then learns only the
+  user's residual, so a new user gets new-but-not-bad until their own picks take over.
 
-The order walks the scores in windows of `ROW`:
+**Taste is for fresh starts** (`FRESH_SIDE`): release, genre, galaxy and MAL are learned over
+fresh starts and read ×1 on a continuation, whose kind was decided when its first part was
+started.
 
-- **Caps** hold each window to the user's own share of listed anime and of continuations
-  among their natural picks, pulled toward the pooled shares by `CAP_PRIOR` pseudo-picks while
-  their history is short (`caps`). A pick was listed when its anime was on the list at that
-  moment, which is known only from `listed_from` on. A list is the strongest single signal,
-  so uncapped it would fill the row with the anime the user is likeliest to start anyway.
-- **`EXPLORE_SLOTS`** go to new territory: the best-rated candidates from the regions the user
-  has covered least, weighed by the user's own preference for their length, so a long run
-  sinks for someone who rarely picks one. Exploration predicts nothing, so it takes slots
-  rather than competing in the score.
-- **At most `REGION_CAP` per galaxy region** in a window.
+**Dueness is timing, apart from taste**: per facet (`DUE`), one curve per user over the runs
+since a value was last picked times the user's rate for it, on a log scale, with a `never`
+class for the untried. Its E is taken under every factor above, so it holds only the rhythm,
+and its prior is flat: no rhythm until the user shows one.
 
-A user with no ratings gets the catalogue's popular picks around the explore slots.
+**Fixed bonuses** (`BONUS`) are motivated, not estimated:
+- **predicted score**: the mean own percentile of the `KNN` rated anime nearest on the galaxy —
+  on a continuation, the user's own score so far — ramping from ×1 at the user's median up to
+  the cap at their top;
+- **near a favourite**: among the `FAVOURITE_NEIGHBOURS` candidates nearest an anime in the
+  user's top `FAVOURITE` share;
+- **hidden gem**: the Hidden gems carousel's own rule, read from its definition so the two
+  can't drift.
 
-**Each pick names its reason**: `continue` for a continuation, listed or not, else the feature
-group contributing most to its score — watchlist, fresh, recent, favourite or popular — or
-`explore` for a slot. A recent or
-favourite reason also names the anime it is nearest, a watchlist one its priority, an explore
-one its region. A fresh one
-names when it aired, by its release age or its finale, whichever weighed more
-(`fresh_detail`).
+**The score** sums every log λ, dueness and bonus, so a candidate's chance of being the next
+pick is its exp over the sum of all of them.
+
+**The run in progress** takes the user's binge rate — at every finish that left a next part
+watchable, whether they went straight on, under `BINGE_PRIOR` — as its next part's chance of
+being next, and its score is set to match.
+
+**The constants are starting points, set by eye on the row**, not fitted: a handful of users'
+picks is too little to decide them by.
+
+## Verdicts, the hot tier and reasons
+
+**A verdict** per candidate, by its chance against a random one's, the run in progress set
+apart since its fixed chance would deflate every other:
+- **recommended**: likelier than a random candidate, with at least one concept lifting it past
+  `LINE_FLOOR`; the run in progress always;
+- **not recommended**: `NOT_RECOMMENDED` times less likely or more;
+- **ranked**: the rest.
+
+**The hot tier.** With `recommend_hot` off, the hot candidates rank by score after all the
+rest (`Tile.hot`) and never reach the Home row or the `recommended` filter; with it on, every
+candidate ranks by score together.
+
+**Nothing caps the order**: a user who picks mostly from their list gets a row mostly of their
+list. Exploring is the priors' and the `never` classes' work.
+
+**Each tile explains itself in lines**, one per concept (`CONCEPTS`; `CONCEPT` maps the factors
+onto them), each with its multiplier and the facts the frontend words:
+- up to `LINES` of those past `LINE_FLOOR` either way, largest first, with at least one up and
+  one down whenever there are any;
+- a concept the same on every candidate is hidden: it explains no tile over another;
+- a line names its timing when its dueness alone passes the floor — what was picked and how
+  many anime ago — so a timing effect never reads as taste;
+- the run in progress reads its binge rate.
+
+The tile's heading is the concept lifting it most. **A line holds ids where a name can
+change** — the list, the galaxy groups, the favourite — so neither a rename nor the reader's
+title language needs a recompute; serving reads them into names.
 
 ## The watchlist's history
 
 `watchlist_events` records every entry added, changed (its priority or list) or removed: the
 entry's state after the event, and for a removal the state it removed. A row trigger on
 `watchlist` writes it, defined in the migration that created the table, so no write path can
-skip it; the ledger turns it into the listing stretches the features read
+skip it; the ledger turns it into the listing stretches the watchlist factors read
 (`listings_from_log`).
 
 **It merges churn.** A write within three days of the entry's last event folds into that
@@ -153,14 +205,15 @@ entries listed then, each as found, so one listed and removed earlier is absent.
 
 ## Serving
 
-Each user's ranking is stored whole (`recommendations`) beside the key of everything it was
-computed from (`recommendation_state`): the user's ratings' and log events' count, latest change
-and the sum of their media's anime ids (a merge or split moves media between anime without
+Each user's ranking is stored whole (`recommendations`) — every candidate's rank, verdict,
+tier, heading and lines — beside the key of everything it was computed from
+(`recommendation_state`): the user's ratings' and log events' count, latest change and the sum of their media's anime ids (a merge or split moves media between anime without
 touching those rows), the map's stars — a refit replaces every one — the recommender settings,
 `recommender_compute.version()` and the UTC date. A note edit touches none of them.
 
 **Home's recommendation row is a search over the ranking**, seeded as a carousel
-([browse](browse.md)): its top, in its order.
+([browse](browse.md)): its Recommended anime outside the hot tier, in order, the first `ROW`
+of them on Home.
 
 **It recomputes on read.** A search that reads the ranking — the `for_you` sort or the
 `recommended` filter ([search](search.md#personal-filters-and-sort)) — compares the key first;
@@ -169,14 +222,14 @@ replaces the rows and commits. A second request arriving meanwhile waits on the 
 the ranking fresh.
 
 **The row's exposure is logged as stretches** (`recommendation_exposure`): an anime entering
-the top `ROW` opens one, staying there extends it — its `modified_at` and best rank — and
-leaving it ends it by not being extended. A recompute that changes nothing in the top writes
-no row, so the log grows with turnover, not with reads, and keeps what was shown and not
-picked beside what was.
+the row opens one under its heading's concept, staying there extends it — its `modified_at`
+and best position in the row — and leaving it ends it by not being extended. A recompute that
+leaves the row as it was adds no stretch, so the log grows with turnover, not with reads, and
+keeps what was shown and not picked beside what was.
 
 ---
 
 **Why it is this way**
-- [Recommender](../../compound-docs/2026-11-12-v0.16.6-recommender.md): the measurements
-  behind every family, the bake-off, the watchlist rebuilt from the backups, the first fit,
-  and the approaches that lost
+- [Recommender](../../compound-docs/2026-11-12-v0.16.6-recommender.md): the watchlist rebuilt
+  from the backups, the pooled logit and its measurements, and the rework to
+  per-user estimates — every structural choice, the prototype runs behind them and what lost

@@ -250,7 +250,7 @@ async def _personal_anime_scope(
         await rated_states_by_anime_id(db, user_id) if filters.rated else {},
         await watchlist_dao.get_listed_ids(db, user_id, per_anime=True) if filters.watchlisted is not None else set(),
         scored=await own_scored_ids(db, filters, user_id, per_anime=True),
-        ranked=await recommendation_dao.ranked_ids(db, user_id, per_anime=True) if filters.recommended is not None else set(),
+        recommended=await recommendation_dao.recommended_ids(db, user_id, per_anime=True) if filters.recommended is not None else set(),
     )
 
 

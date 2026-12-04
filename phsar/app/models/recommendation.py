@@ -2,8 +2,10 @@
 each pick spent in the row — docs/features/recommender.md."""
 
 import enum
+from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     Enum,
     ForeignKey,
     Index,
@@ -11,24 +13,38 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
 from app.models.base import BaseModel, enum_values
 
 
-class RecommendationKind(str, enum.Enum):
-    """Why a pick is in the ranking (`recommender_compute.Pick.kind`)."""
-    CONTINUE = "continue"
+class RecommendationConcept(str, enum.Enum):
+    """A reason the ranking gives (`recommender_compute.CONCEPTS`): a tile's heading, and what
+    each stretch of the exposure log is filed under."""
     WATCHLIST = "watchlist"
-    FRESH = "fresh"
-    RECENT = "recent"
+    CONTINUATION = "continuation"
+    FINALE = "finale"
+    RELEASE = "release"
+    GENRE = "genre"
+    GALAXY = "galaxy"
+    LENGTH = "length"
+    MAL = "mal"
+    PREDICTED_SCORE = "predicted_score"
     FAVOURITE = "favourite"
-    POPULAR = "popular"
-    EXPLORE = "explore"
+    HIDDEN_GEM = "hidden_gem"
+    NEXT_PART = "next_part"
 
 
-_KIND = Enum(RecommendationKind, name="recommendation_kind", values_callable=enum_values)
+class RecommendationVerdict(str, enum.Enum):
+    """`recommender_compute.Tile.verdict`."""
+    RECOMMENDED = "recommended"
+    RANKED = "ranked"
+    NOT_RECOMMENDED = "not_recommended"
+
+
+_CONCEPT = Enum(RecommendationConcept, name="recommendation_concept", values_callable=enum_values)
 
 
 class Recommendation(Base):
@@ -44,10 +60,13 @@ class Recommendation(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     anime_id: Mapped[int] = mapped_column(Integer, ForeignKey("anime.id", ondelete="CASCADE"), nullable=False)
     rank: Mapped[int] = mapped_column(Integer, nullable=False)
-    kind: Mapped[RecommendationKind] = mapped_column(_KIND, nullable=False)
-    # The anime a recent or favourite reason names.
-    ref_anime_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("anime.id", ondelete="SET NULL"), nullable=True)
-    detail: Mapped[str | None] = mapped_column(String, nullable=True)
+    verdict: Mapped[RecommendationVerdict] = mapped_column(
+        Enum(RecommendationVerdict, name="recommendation_verdict", values_callable=enum_values), nullable=False,
+    )
+    hot: Mapped[bool] = mapped_column(Boolean, nullable=False)  # `Tile.hot`: in the hot tier
+    heading: Mapped[RecommendationConcept | None] = mapped_column(_CONCEPT, nullable=True)
+    # `Tile.lines` as `RecommendationDAO._stored` writes them; `reasons` reads their ids into names.
+    lines: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
 
     __table_args__ = (UniqueConstraint("user_id", "anime_id", name="uq_recommendations_user_anime"),)
 
@@ -65,14 +84,14 @@ class RecommendationState(BaseModel):
 
 class RecommendationExposure(BaseModel):
     """One stretch an anime spent in a user's row: opened at `created_at`, last seen there at
-    `modified_at`."""
+    `modified_at`, filed under the heading it opened with."""
 
     __tablename__ = "recommendation_exposure"
 
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     anime_id: Mapped[int] = mapped_column(Integer, ForeignKey("anime.id", ondelete="CASCADE"), nullable=False)
-    best_rank: Mapped[int] = mapped_column(Integer, nullable=False)
-    kind: Mapped[RecommendationKind] = mapped_column(_KIND, nullable=False)
+    best_rank: Mapped[int] = mapped_column(Integer, nullable=False)  # its best position in the row
+    concept: Mapped[RecommendationConcept | None] = mapped_column(_CONCEPT, nullable=True)
 
 
 Index("ix_recommendation_exposure_user_anime", RecommendationExposure.user_id, RecommendationExposure.anime_id)

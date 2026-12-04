@@ -3,6 +3,7 @@ The prod numbers behind the constants are a study, not a test."""
 
 import json
 import math
+import typing
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +11,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from app.daos.recommendation_dao import _stored, named
 from app.models.media import (
     AIRING_STATUS_CURRENTLY_AIRING,
     AIRING_STATUS_FINISHED_AIRING,
@@ -18,6 +20,7 @@ from app.models.media import (
     SEASON_ORDER,
 )
 from app.schemas.media_filter_schema import RatedState
+from app.schemas.recommendation_schema import ReasonLine, Timing
 from app.services import recommender_compute as rc
 from app.services.filter_service import chronological_media_key
 from app.services.rating_service import _rated_state
@@ -45,7 +48,7 @@ def _media(media_id, anime_id, *, main=True, episodes=12, duration=1440, year=20
 
 def _star(anime_id, features, *, uncertainty=0.0, sector=1, region=None, votes=1000.0, genres=(), top_percent=None):
     return rc.StarRow(anime_id, list(features), uncertainty, sector, anime_id if region is None else region,
-                      score=7.0, votes=votes, genres=tuple(genres), studios=(), top_percent=top_percent)
+                      score=7.0, votes=votes, genres=tuple(genres), top_percent=top_percent)
 
 
 def _catalogue(stars, media):
@@ -106,17 +109,6 @@ def test_a_start_chosen_on_an_import_day_counts_that_day_from_the_chosen_rating_
     assert rc.ledger(cat, ratings, []).natural == []  # six anime, 29 h: the day reads as the import
     led = rc.ledger(cat, ratings, [], override=T0 + 3600)
     assert [int(cat.anime_id[e.row]) for e in led.natural] == [6]
-
-
-def test_a_pick_is_listed_when_its_anime_was_on_the_list_at_the_time():
-    """By anime, not media: a pick of season one counts as listed when only season two was.
-    Before `listed_from` nothing is known."""
-    cat = _franchise_catalogue()
-    listings = [rc.ListingRow(10, 1, T0 - DAY, None), rc.ListingRow(21, 2, T0 - DAY, None)]
-    ratings = [_rating(10, T0), _rating(20, T0 + 2 * DAY), _rating(40, T0 + 4 * DAY)]
-    led = rc.ledger(cat, ratings, listings, listed_from=T0 + DAY)
-    assert np.isnan(led.pick_listed[0])
-    assert led.pick_listed[1:].tolist() == [1.0, 0.0]
 
 
 def test_a_completed_media_counts_when_it_was_finished():
@@ -208,7 +200,7 @@ def test_a_standalone_media_is_a_commitment_of_its_own():
 # --- Readiness ----------------------------------------------------------------------------------------
 
 def test_the_hot_setting_leaves_out_hot_anime_and_waiting_ones_never_show():
-    """Off, anything the watchlist would call Hot is no candidate: an airing season even in
+    """Off, anything the watchlist would call Hot goes to the hot tier: an airing season even in
     its finale week, or, read off the whole main story of an unlisted anime, a season due
     next season. A listed rewatch whose sequel has not landed is Waiting, and never shown."""
     media = [
@@ -220,8 +212,8 @@ def test_the_hot_setting_leaves_out_hot_anime_and_waiting_ones_never_show():
     cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4)], media)
     rewatch = [rc.ListingRow(40, 1, T0 - DAY, None), rc.ListingRow(41, 1, T0 - DAY, None)]
     led = _ledger(cat, [_rating(40, T0 - 30 * DAY)], rewatch)
-    assert {p.anime_id for p in rc.recommend(cat, led, T0, hot=False)} == {3}
-    assert {p.anime_id for p in rc.recommend(cat, led, T0)} == {1, 2, 3}
+    assert {t.anime_id for t in rc.rank(cat, led, T0, hot=False) if not t.hot} == {3}
+    assert {t.anime_id for t in rc.rank(cat, led, T0)} == {1, 2, 3}
 
 
 def test_a_listed_unaired_sequel_leaves_the_aired_season_a_candidate():
@@ -231,7 +223,7 @@ def test_a_listed_unaired_sequel_leaves_the_aired_season_a_candidate():
     media = [_media(10, 1, year=2020), _media(11, 1, year=2021), _media(12, 1, unaired=True, year=None, season=None)]
     cat = _catalogue([_star(1, [0.0])], media)
     led = _ledger(cat, [_rating(10, T0 - 30 * DAY)], [rc.ListingRow(12, 1, T0 - DAY, None)])
-    assert [p.anime_id for p in rc.recommend(cat, led, T0)] == [1]
+    assert [t.anime_id for t in rc.rank(cat, led, T0)] == [1]
 
 
 def test_a_hot_anime_with_nothing_to_start_now_waits():
@@ -244,7 +236,7 @@ def test_a_hot_anime_with_nothing_to_start_now_waits():
     led = _ledger(cat, [_rating(10, T0 - 30 * DAY)], listing)
     items = [cat.ready[cat.position_of[m]]._replace(watch_status=s) for m, s in ((10, "completed"), (11, None))]
     assert rc.readiness(items, False, None, rc.next_season_key(T0)) == "hot"
-    assert rc.recommend(cat, led, T0) == []
+    assert rc.rank(cat, led, T0) == []
 
 
 def test_the_franchise_signals_reach_the_verdict():
@@ -254,8 +246,8 @@ def test_the_franchise_signals_reach_the_verdict():
     listing = [rc.ListingRow(10, 1, T0 - DAY, None)]
     airing = _ledger(cat, [], listing, franchise={1: (True, None)})
     quiet = _ledger(cat, [], listing, franchise={1: (False, None)})
-    assert rc.recommend(cat, airing, T0, hot=False) == []
-    assert [p.anime_id for p in rc.recommend(cat, quiet, T0, hot=False)] == [1]
+    assert [t.hot for t in rc.rank(cat, airing, T0, hot=False)] == [True]
+    assert [t.hot for t in rc.rank(cat, quiet, T0, hot=False)] == [False]
 
 
 _CASES = json.loads(
@@ -288,189 +280,28 @@ def test_next_season_rolls_fall_into_winter():
     assert rc.next_season_key(datetime(2026, 11, 15, tzinfo=UTC).timestamp()) == _key("Winter", 2027)
 
 
-@pytest.mark.parametrize(("media", "bucket"), [
-    # Airing, the finale weeks ahead: its own bucket, apart from what just finished.
-    ({"airing": True, "aired_from": date(2026, 9, 20), "episodes": 12}, 0),
+@pytest.mark.parametrize(("media", "days"), [
+    # Airing, the finale weeks ahead: a class of its own, apart from what just finished.
+    ({"airing": True, "aired_from": date(2026, 9, 20), "episodes": 12}, "airing"),
     # Airing with no end date and no episode count: still airing.
-    ({"airing": True, "aired_from": date(2026, 9, 20), "episodes": None}, 0),
-    # Its finale airs in three days: finale week counts with the month after.
-    ({"airing": True, "aired_from": date(2026, 7, 13), "episodes": 12}, 1),
+    ({"airing": True, "aired_from": date(2026, 9, 20), "episodes": None}, "airing"),
+    # A week per episode puts its finale four days ahead: within the week it reads on the clock.
+    ({"airing": True, "aired_from": date(2026, 7, 20), "episodes": 12}, -4),
     # Finished ten days ago.
-    ({"aired_to": date(2026, 9, 21)}, 1),
-    # Finished two months ago.
-    ({"aired_to": date(2026, 8, 1)}, 2),
+    ({"aired_to": date(2026, 9, 21)}, 10),
     # No dates at all.
-    ({}, 6),
+    ({}, "unknown"),
 ])
-def test_freshness_runs_from_the_finale_not_the_start(media, bucket):
+def test_freshness_runs_from_the_finale_not_the_start(media, days):
+    """The finale clock is log(days since + 8), or a class when there is no day to count from."""
     cat = _catalogue([_star(1, [0.0])], [_media(10, 1, **media)])
-    assert rc.finale_bucket(rc.state(cat, T0, *NO_RATINGS).finale, T0)[0] == bucket
+    u, cls = rc._finale_u(rc.state(cat, T0, *NO_RATINGS).finale, T0)
+    assert int(cls[0]) == {"airing": 0, "unknown": 1}.get(days, -1)
+    if isinstance(days, int):
+        assert u[0] == pytest.approx(math.log(days + 8))
 
 
-# --- Features ------------------------------------------------------------------------------------------
-
-def test_continuing_the_last_pick_is_the_nearest_thing_to_it():
-    """The galaxy distance puts a star's own row at infinity; the lag features count a
-    continuation of the pick as the closest candidate instead."""
-    media = [_media(10, 1), _media(11, 1, year=2025)] + [_media(10 * a, a) for a in range(2, 7)]
-    cat = _catalogue([_star(a, [float(a)]) for a in range(1, 7)], media)
-    dec = rc.decide(cat, _ledger(cat, [_rating(10, T0)]), T0 + DAY)
-    assert cat.anime_id[dec.rows[dec.X[:, rc.COLUMN["F1_sim_lag1"]].argmax()]] == 1
-
-
-def test_similarity_carries_each_stars_uncertainty():
-    """Two candidates equally far from the pick in features: the one the catalogue says
-    less about sits farther. Fails if a plain distance replaces the galaxy's."""
-    stars = [_star(1, [0.0, 0.0]), _star(2, [1.0, 0.0]), _star(3, [0.0, 1.0], uncertainty=5.0), _star(4, [9.0, 9.0])]
-    cat = _catalogue(stars, [_media(10 * a, a) for a in range(1, 5)])
-    dec = rc.decide(cat, _ledger(cat, [_rating(10, T0)]), T0 + DAY)
-    sim = dict(zip(cat.anime_id[dec.rows].tolist(), dec.X[:, rc.COLUMN["F1_sim_lag1"]].tolist(), strict=True))
-    assert sim[2] > sim[3]
-
-
-def test_the_watchlist_features_stay_unstandardised():
-    """A listed anime's priority reads 1, not the z of a handful among thousands."""
-    cat = _wide_catalogue()
-    led = _ledger(cat, [], [rc.ListingRow(1, 1, T0 - DAY, None)])
-    dec = rc.decide(cat, led, T0)
-    assert sorted(set(dec.X[:, rc.COLUMN["W_p1"]].tolist())) == [0.0, 1.0]
-
-
-def test_the_list_is_unknown_before_listed_from():
-    """Replayed before the watchlist's history starts, today's list reads as empty: no listed
-    anime, no watchlist feature."""
-    cat = _wide_catalogue()
-    listing = [rc.ListingRow(1, 1, T0 - 10 * DAY, None)]
-    led = rc.ledger(cat, [], listing, listed_from=T0)
-    assert not rc.decide(cat, led, T0 - DAY).listed.any()
-    assert rc.decide(cat, led, T0).listed.any()
-
-
-# --- The row ---------------------------------------------------------------------------------------------
-
-def test_caps_follow_the_users_own_mix_pulled_toward_the_pool():
-    led = _ledger(_franchise_catalogue(), [])
-    assert rc.caps(led) == (round(rc.ROW * rc.POOLED_LISTED), round(rc.ROW * rc.POOLED_CONTINUATION))
-    listed_cap, cont_cap = rc.caps(led._replace(pick_listed=np.zeros(80), pick_cont=np.ones(80, dtype=bool)))
-    assert listed_cap < round(rc.ROW * rc.POOLED_LISTED) and cont_cap > round(rc.ROW * rc.POOLED_CONTINUATION)
-
-
-def _wide_catalogue(n=120, regions=30):
-    stars = [_star(a, [float(a % 7), float(a % 5)], sector=a % 3, region=a % regions, votes=10.0 * a)
-             for a in range(1, n + 1)]
-    return _catalogue(stars, [_media(a, a) for a in range(1, n + 1)])
-
-
-def test_the_row_holds_its_caps_and_slots_and_ranks_everyone_once():
-    cat = _wide_catalogue()
-    dec = rc.decide(cat, _ledger(cat, []), T0)
-    n = len(dec.rows)
-    listed = np.zeros(n, dtype=bool)
-    listed[:40] = True
-    dec = dec._replace(listed=listed, coverage=np.where(cat.region == 0, 0.0, 0.5))
-    score = np.where(listed, 10.0, 0.0) + np.linspace(1, 0, n)  # the listed would fill the row
-    order, explored = rc.slate(score, dec, cat, listed_cap=5, cont_cap=5)
-    assert sorted(order.tolist()) == list(range(n))
-    first = order[: rc.ROW]
-    assert listed[first].sum() == 5
-    assert [i + 1 for i in np.flatnonzero(explored[: rc.ROW])] == list(rc.EXPLORE_SLOTS)
-    assert set(cat.region[dec.rows[order[explored]]]) == {0}
-
-
-def test_a_region_holds_at_most_three_tiles_per_window():
-    """The four best-scored anime share one region: the window takes three of them and the
-    fourth waits for the next one."""
-    cat = _wide_catalogue()
-    dec = rc.decide(cat, _ledger(cat, []), T0)
-    dec = dec._replace(coverage=np.where(cat.region == 0, 0.0, 0.5))
-    crowded = cat.region[dec.rows] == 1
-    score = np.where(crowded, 10.0, 0.0) + np.linspace(1, 0, len(dec.rows))
-    order, _ = rc.slate(score, dec, cat, listed_cap=rc.ROW, cont_cap=rc.ROW)
-    assert crowded.sum() == 4
-    assert crowded[order[: rc.ROW]].sum() == rc.REGION_CAP
-    assert crowded[order[rc.ROW : 2 * rc.ROW]].sum() == 1
-
-
-def test_the_explore_slots_lean_toward_the_users_lengths():
-    """Explore candidates alike but for the user's taste for their length: the one whose
-    length bucket they pick most often takes the first slot."""
-    cat = _wide_catalogue()
-    dec = rc.decide(cat, _ledger(cat, []), T0)
-    pool = np.flatnonzero(cat.region[dec.rows] == 0)
-    X = dec.X.copy()
-    X[:, rc.COLUMN["F9_len_propensity"]] = 0.0
-    X[pool[-1], rc.COLUMN["F9_len_propensity"]] = 1.0
-    dec = dec._replace(X=X, coverage=np.where(cat.region == 0, 0.0, 0.5))
-    order, _ = rc.slate(np.linspace(1, 0, len(dec.rows)), dec, cat, listed_cap=rc.ROW, cont_cap=rc.ROW)
-    assert order[rc.EXPLORE_SLOTS[0] - 1] == pool[-1]
-
-
-def test_a_continuation_reads_continue_even_when_listed():
-    """A listed continuation reads continue, not watchlist."""
-    cat = _franchise_catalogue()
-    led = _ledger(cat, [_rating(20, T0 - 10 * DAY)], [rc.ListingRow(21, 1, T0 - DAY, None)])
-    assert {p.anime_id: p.kind for p in rc.recommend(cat, led, T0)}[2] == "continue"
-
-
-def test_a_fresh_pick_names_what_made_it_fresh():
-    """Release age or finale, whichever adds more: rows 0-2 lead on age, the rest on their
-    finale, so swapping the comparison swaps the answers. A finale due this week reads as due
-    for certain, and one in the last month names its day, only when dated; older ones take their
-    tier from their own day. Unknown names nothing."""
-    today = rc._day(T0)
-    rows = [  # (release-age bucket, finale day, dated), then what it names
-        ((2, 0.0, True), "started-2y"),
-        ((5, 0.0, True), "started-old"),
-        ((6, 0.0, True), None),
-        ((0, math.inf, False), "airing"),
-        ((0, today + 3, True), "soon"),
-        ((0, today + 3, False), "expected"),
-        ((0, today - 1, True), "finished:2026-09-30"),
-        ((0, today - 10, False), "finished-month"),
-        ((0, today - 200, True), "finished-year"),
-        ((0, today - 500, True), "finished-2y"),
-        ((0, today - 1000, True), "finished-5y"),
-        ((0, today - 3000, True), "finished-10y"),
-        ((0, today - 4000, True), "finished-old"),
-        ((0, math.nan, True), None),
-    ]
-    cat = _wide_catalogue(n=len(rows))
-    dec = rc.decide(cat, _ledger(cat, []), T0)
-    X = np.zeros_like(dec.X)
-    X[:3, rc.COLUMN["F8_age_propensity"]] = 1.0
-    X[3:, rc.COLUMN["F10_finale_propensity"]] = 1.0
-    age, day, dated = (np.array(column) for column in zip(*(r for r, _ in rows), strict=True))
-    dec = dec._replace(X=X, age=age, finale_day=day.astype(float), finale_dated=dated)
-    w = rc.weight_vector(rc.WEIGHTS)
-    assert [rc.fresh_detail(dec, w, i, T0) for i in range(len(rows))] == [named for _, named in rows]
-
-
-def test_a_commitment_s_finale_is_dated_when_its_last_media_s_is():
-    """A single episode with only its start date is dated; an airing season without an end
-    date after an old dated movie is not, since it is the last."""
-    movie = {"episodes": 1}
-    media = [
-        _media(10, 1, aired_from=date(2026, 4, 1), aired_to=date(2026, 6, 20)),
-        _media(11, 1, **movie, aired_from=date(2026, 9, 25)),
-        _media(20, 2, **movie, aired_from=date(2020, 1, 1), aired_to=date(2020, 1, 1)),
-        _media(21, 2, airing=True, aired_from=date(2026, 9, 1)),
-    ]
-    cat = _catalogue([_star(a, [0.0]) for a in (1, 2)], media)
-    dated = rc.state(cat, T0, *NO_RATINGS).finale_dated
-    assert [bool(dated[cat.row_of[a]]) for a in (1, 2)] == [True, False]
-
-
-def test_a_new_user_gets_the_catalogue_s_popular_picks():
-    cat = _wide_catalogue(regions=1)
-    picks = rc.recommend(cat, _ledger(cat, []), T0)
-    assert len(picks) == len(cat.anime_id)
-    plain = [p for p in picks[: rc.ROW] if p.kind != "explore"]
-    assert {p.kind for p in plain} == {"popular"}
-    votes = [cat.votes[cat.row_of[p.anime_id]] for p in plain]
-    assert votes == sorted(votes, reverse=True)
-
-
-# --- The observed-over-expected model -------------------------------------------------------------
+# --- The ranking ----------------------------------------------------------------------------------------
 
 def _days(*pairs):
     """Natural picks, one anime a day: (media id, days before T0)."""
@@ -626,31 +457,68 @@ def test_the_next_part_takes_the_binge_rate():
     assert [ln.facts for ln in top.lines if ln.concept == "next_part"] == [{"rate": pytest.approx(4 / 7)}]
 
 
-def _hot_catalogue():
+def test_the_list_is_empty_before_listed_from():
+    """Replayed before the watchlist's history starts, today's list reads as empty: listed means
+    not picked since, so it would read as a reason not to pick."""
+    cat = _franchise_catalogue()
+    led = rc.ledger(cat, [], [rc.ListingRow(10, 1, T0 - 10 * DAY, None)], listed_from=T0)
+    assert not rc.listing(cat, led, T0 - DAY)[1].any()
+    assert rc.listing(cat, led, T0)[1].any()
+
+
+def test_a_line_holds_ids_for_what_can_be_renamed():
+    """The list and the galaxy groups go by id, for the reading to name: a list can be renamed
+    and a group named after the fact."""
+    cat = _hot_catalogue()
+    led = _ledger(cat, [], [rc.ListingRow(30, 1, T0 - DAY, None, 7)])
+    tile = next(t for t in rc.rank(cat, led, T0) if t.anime_id == 3)
+    assert [ln.facts for ln in tile.lines if ln.concept == "watchlist"] == [{"priority": 1, "list_id": 7, "listed_ago": 0}]
+    m = rc._replay(cat, led, T0)
+    i = m.M.C.tolist().index(cat.row_of[3])
+    assert rc._facts(i, "galaxy", m, cat, 0.5) == {"sector_id": 1, "region_id": 3}
+
+
+def test_every_line_reads_into_its_schema_line():
+    """Every concept's facts and every facet's timing, stored and read into names, validate as
+    their schema line and hold no key it would drop: a fact renamed on one side alone would
+    otherwise read None in silence. Every dueness is set past the floor so each facet's timing
+    is written."""
+    cat = _hot_catalogue(genres=("Comedy",))
+    led = _ledger(cat, [], [rc.ListingRow(30, 1, T0 - DAY, None, 7)])
+    m = rc._replay(cat, led, T0)
+    m = m._replace(due={f: np.ones_like(v) for f, v in m.due.items()})
+    i = m.M.C.tolist().index(cat.row_of[3])
+    schema = {typing.get_args(line.model_fields["concept"].annotation)[0]: line
+              for line in typing.get_args(typing.get_args(ReasonLine)[0])}
+    timed = set()
+    for concept in rc.CONCEPTS:
+        line = rc.Line(concept, 1.0, rc._facts(i, concept, m, cat, 0.5), rc._timing(i, concept, m, cat))
+        read = named(_stored(line), {7: "List"}, {1: "Sector", 3: "Region"}, {})
+        assert set(read) <= set(schema[concept].model_fields), concept
+        schema[concept].model_validate(read)
+        if line.timing:
+            assert set(line.timing) <= set(Timing.model_fields), concept
+            timed.add(concept)
+    assert timed == {rc.CONCEPT[f] for f in rc.DUE}
+
+
+def _hot_catalogue(genres=()):
     """Anime 1 airing and 2 with a season due next season: both hot. Anime 3 finished."""
     media = [
         _media(10, 1, airing=True, aired_from=date(2026, 7, 13)),
         _media(20, 2), _media(21, 2, unaired=True, year=2026, season="Fall"),
         _media(30, 3, aired_to=date(2026, 3, 20)),
     ]
-    return _catalogue([_star(a, [float(a)]) for a in (1, 2, 3)], media)
+    return _catalogue([_star(a, [float(a)], genres=genres) for a in (1, 2, 3)], media)
 
 
 def test_hot_anime_follow_the_rest_when_the_setting_is_off():
     """Listed high, airing anime 1 outscores the rest: first with the setting on, behind the
-    anime that isn't hot with it off, flagged hot either way."""
+    anime that isn't hot with it off, which is the only time a tile is in the hot tier."""
     cat = _hot_catalogue()
     led = _ledger(cat, [], [rc.ListingRow(10, 1, T0 - DAY, None)])
     on, off = rc.rank(cat, led, T0), rc.rank(cat, led, T0, hot=False)
     assert on[0].anime_id == 1
     assert off[0].anime_id == 3
-    assert {t.anime_id for t in off if t.hot} == {1, 2} == {t.anime_id for t in on if t.hot}
-
-
-def test_the_model_sees_the_logits_candidates():
-    """The same who-is-a-candidate as `recommend`, the hot ones flagged rather than dropped."""
-    cat = _hot_catalogue()
-    led = _ledger(cat, [_rating(30, T0 - 30 * DAY, status="on_hold")])
-    tiles = rc.rank(cat, led, T0)
-    assert {t.anime_id for t in tiles} == {p.anime_id for p in rc.recommend(cat, led, T0)}
-    assert {t.anime_id for t in tiles if not t.hot} == {p.anime_id for p in rc.recommend(cat, led, T0, hot=False)}
+    assert {t.anime_id for t in off if t.hot} == {1, 2}
+    assert not any(t.hot for t in on)

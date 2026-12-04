@@ -2,13 +2,17 @@
 ranking itself is stubbed: what it computes is `recommender_compute`'s, tested there."""
 
 import asyncio
+import re
 import time
+import typing
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.daos.recommendation_dao import ROW
 from app.daos.search_filters import SEASON_KEY
 from app.daos.user_dao import UserDAO
 from app.models.anime import Anime
@@ -17,6 +21,7 @@ from app.models.media import Media, SeasonType
 from app.models.ratings import Ratings, WatchStatus
 from app.models.recommendation import (
     Recommendation,
+    RecommendationConcept,
     RecommendationExposure,
     RecommendationState,
 )
@@ -25,6 +30,7 @@ from app.models.user_settings import UserSettings
 from app.models.users import Users
 from app.models.watchlist import Watchlist
 from app.models.watchlist_event import WatchlistEvent
+from app.schemas.recommendation_schema import ReasonLine, Timing
 from app.services import recommender_compute as rc
 from app.services import recommender_service
 from app.services.filter_service import chronological_media_key
@@ -32,22 +38,23 @@ from tests._helpers import make_user, media_kwargs
 
 
 class Ranking:
-    """Stands in for `recommender_compute.recommend`: returns `picks` after `delay` seconds and
+    """Stands in for `recommender_compute.rank`: returns `tiles` after `delay` seconds and
     counts its calls."""
 
     def __init__(self, monkeypatch, delay: float = 0.0):
         self.calls = 0
         self.delay = delay
-        self.picks: list[rc.Pick] = []
-        monkeypatch.setattr(rc, "recommend", self)
+        self.tiles: list[rc.Tile] = []
+        monkeypatch.setattr(rc, "rank", self)
 
     def __call__(self, *args, **kwargs):
         self.calls += 1
         time.sleep(self.delay)
-        return self.picks
+        return self.tiles
 
     def rank(self, *anime_ids):
-        self.picks = [rc.Pick(a, i, "popular", None, None) for i, a in enumerate(anime_ids, start=1)]
+        """Every anime Recommended outside the hot tier, in this order."""
+        self.tiles = [rc.Tile(a, i, "recommended", False, "mal", ()) for i, a in enumerate(anime_ids, start=1)]
 
 
 @pytest.fixture
@@ -175,6 +182,22 @@ async def test_the_row_logs_one_stretch_per_spell_in_it_not_per_recompute(world,
     assert (await _stretches(db, user))[0] == [(a, 1), (b, 1), (c, 1), (b, 1)]
 
 
+async def test_the_row_is_the_recommended_outside_the_hot_tier(world):
+    """A ranked anime and a hot-tier one ahead of a Recommended one: the row opens with the
+    Recommended one, numbered by its place in the row and filed under its heading."""
+    db, user, _, anime, _, ranking = world
+    a, b, c = (x.id for x in anime)
+    ranking.tiles = [
+        rc.Tile(a, 1, "ranked", False, None, ()), rc.Tile(b, 2, "recommended", True, "finale", ()),
+        rc.Tile(c, 3, "recommended", False, "genre", ()),
+    ]
+    await recommender_service.ensure_fresh(db, user.id)
+    assert (await _stretches(db, user))[0] == [(c, 1)]
+    assert await db.scalar(select(RecommendationExposure.concept).where(RecommendationExposure.user_id == user.id)) == (
+        RecommendationConcept.GENRE
+    )
+
+
 async def test_a_deleted_account_leaves_no_recommender_rows(world):
     db, user, tag, anime, media, ranking = world
     db.add(Watchlist(user_id=user.id, media_id=media[0].id, tag_id=tag.id, priority=1))
@@ -242,11 +265,11 @@ async def test_concurrent_recomputes_for_one_user_compute_once(db_engine, monkey
 def test_listings_follow_the_log():
     """An add or a change opens a stretch, closing the one before; a removal closes it."""
     t = 1_000.0
-    events = [(1, "added", 3, "A", t), (2, "added", 2, None, t + 1), (1, "changed", 1, "A", t + 2),
-              (2, "removed", 2, None, t + 3), (1, "removed", 1, "A", t + 4), (1, "added", 2, "B", t + 5)]
+    events = [(1, "added", 3, 7, t), (2, "added", 2, None, t + 1), (1, "changed", 1, 7, t + 2),
+              (2, "removed", 2, None, t + 3), (1, "removed", 1, 7, t + 4), (1, "added", 2, 8, t + 5)]
     assert rc.listings_from_log(events) == [
-        rc.ListingRow(1, 3, t, t + 2, "A"), rc.ListingRow(2, 2, t + 1, t + 3, None),
-        rc.ListingRow(1, 1, t + 2, t + 4, "A"), rc.ListingRow(1, 2, t + 5, None, "B"),
+        rc.ListingRow(1, 3, t, t + 2, 7), rc.ListingRow(2, 2, t + 1, t + 3, None),
+        rc.ListingRow(1, 1, t + 2, t + 4, 7), rc.ListingRow(1, 2, t + 5, None, 8),
     ]
 
 
@@ -254,3 +277,22 @@ def test_the_hidden_gem_bonus_reads_every_filter_of_its_carousel():
     """The bonus re-checks the carousel's rule over the catalogue: a filter added to the
     carousel has to reach `recommender_compute.catalogue` too."""
     assert set(recommender_service.HIDDEN_GEM) - {"sort"} == {"score_min", "scored_by_min", "scored_by_max"}
+
+
+def test_the_stored_concepts_are_the_rankings():
+    """The concepts a tile can carry, the stored enum, the schema's line per concept and its
+    timing's facets all agree, so a concept added to the ranking has to reach every one."""
+    lines = typing.get_args(typing.get_args(ReasonLine)[0])
+    assert [c.value for c in RecommendationConcept] == list(rc.CONCEPTS)
+    assert [typing.get_args(line.model_fields["concept"].annotation)[0] for line in lines] == list(rc.CONCEPTS)
+    assert set(typing.get_args(Timing.model_fields["facet"].annotation)) == set(rc.DUE)
+
+
+CLIENT_REFINEMENTS = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "stores" / "browseRefinements.ts"
+
+
+def test_the_exposure_row_is_as_long_as_home_s():
+    """The exposure log covers what Home shows: `ROW` is the frontend's `ROW_SIZE`."""
+    match = re.search(r"export const ROW_SIZE = (\d+);", CLIENT_REFINEMENTS.read_text())
+    assert match, f"no ROW_SIZE in {CLIENT_REFINEMENTS}"
+    assert int(match[1]) == ROW

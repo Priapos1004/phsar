@@ -107,7 +107,7 @@ async def search_media_by_query(
         await watchlist_dao.get_listed_ids(db, user_id, per_anime=False) if filters.watchlisted is not None else set(),
         include=visible_media_ids,
         scored=await own_scored_ids(db, filters, user_id, per_anime=False),
-        ranked=await recommendation_dao.ranked_ids(db, user_id, per_anime=False) if filters.recommended is not None else set(),
+        recommended=await recommendation_dao.recommended_ids(db, user_id, per_anime=False) if filters.recommended is not None else set(),
     )
     if include is not None and not include:
         return []

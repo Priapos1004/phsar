@@ -66,11 +66,10 @@ async def sort_values(
 
     def fields(id_: int) -> SortValueFields:
         at, kind = announced.get(id_, (None, None))
-        reason, reason_name = reasons.get(id_, (None, None))
         return SortValueFields(
             score_top_percent=top.get(id_), sort_season=season.get(id_),
             announced_at=at, announced_type=kind, your_rating=yours.get(id_),
-            reason=reason, reason_name=reason_name,
+            recommendation=reasons.get(id_),
         )
 
     return {id_: fields(id_) for id_ in ids}
@@ -122,10 +121,10 @@ def personal_scope(
     include: set[int] | None = None,
     scored: set[int] | None = None,
     *,
-    ranked: set[int],
+    recommended: set[int],
 ) -> tuple[set[int] | None, set[int]]:
     """The `(include, exclude)` ids the caller's personal filters leave, at whichever
-    grain `states` (the rated rows), `listed`, `ranked` (the rows their recommendations hold)
+    grain `states` (the rated rows), `listed`, `recommended` (the rows the `recommended` filter keeps)
     and `scored` (the rows their own-score filters pass, None without one) are keyed by. `include` is a scope already in force —
     the spoiler frontier — and None means no restriction.
 
@@ -141,7 +140,7 @@ def personal_scope(
             exclude |= states.keys() - selected
         else:
             include = selected if include is None else include & selected
-    for wanted, ids in ((filters.watchlisted, listed), (filters.recommended, ranked)):
+    for wanted, ids in ((filters.watchlisted, listed), (filters.recommended, recommended)):
         if wanted is True:
             include = ids if include is None else include & ids
         elif wanted is False:

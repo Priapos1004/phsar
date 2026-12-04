@@ -33,7 +33,7 @@ import pytest
 from sqlalchemy import select, update
 
 from app.core.config import settings
-from app.daos import recommendation_dao, search_filters
+from app.daos import search_filters
 from app.daos.anime_dao import AnimeDAO
 from app.daos.media_dao import MediaDAO
 from app.daos.rating_dao import RatingDAO, _note_distance, note_cutoff
@@ -47,6 +47,7 @@ from app.daos.search_filters import (
 )
 from app.daos.user_dao import UserDAO
 from app.models.anime import Anime
+from app.models.galaxy import GalaxyFit, GalaxyGroup
 from app.models.genre import Genre, GenreType
 from app.models.media import (
     AIRING_STATUS_CURRENTLY_AIRING,
@@ -61,8 +62,13 @@ from app.models.media_search import MediaSearch
 from app.models.media_studio import MediaStudio
 from app.models.rating_search import RatingSearch
 from app.models.ratings import Ratings
-from app.models.recommendation import Recommendation, RecommendationKind
+from app.models.recommendation import (
+    Recommendation,
+    RecommendationConcept,
+    RecommendationVerdict,
+)
 from app.models.studio import Studio
+from app.models.tag import Tag
 from app.routers.search import MAX_SEARCH_LIMIT
 from app.schemas.media_filter_schema import MAX_GENRE_GROUPS
 from app.services import anime_search_service, media_search_service, recommender_service
@@ -1718,7 +1724,7 @@ def test_escape_like_handles_combined_wildcards():
 
 
 # ---------------------------------------------------------------------------
-# For you: the caller's stored ranking as a sort, a filter and a reason
+# For you: the caller's stored ranking as a sort, a filter and its reasons
 # ---------------------------------------------------------------------------
 
 # First's two media score 6 then 9, so the weighted tiebreak would put its sequel first;
@@ -1735,8 +1741,10 @@ _FOR_YOU = {
 @pytest.fixture
 async def ranked(db_session, user_auth_headers, monkeypatch):
     """`_FOR_YOU` with the caller's ranking stored as First, Second, Third — Unranked left
-    out — and the recompute stubbed so the stored rows stand. The admin's ranking runs the
-    other way and holds Unranked, so a search reading anyone's but the caller's shows."""
+    out, Third in the hot tier — and the recompute stubbed so the stored rows stand. The
+    admin's ranking runs the other way and holds Unranked, so a search reading anyone's but the
+    caller's shows. Second's lines name Third, a galaxy sector and region by id, Third's the
+    caller's list."""
     async def keep(db, user_id):
         return None
     monkeypatch.setattr(recommender_service, "ensure_fresh", keep)
@@ -1745,18 +1753,40 @@ async def ranked(db_session, user_auth_headers, monkeypatch):
     }, mal_id=87901)
     user_id = (await UserDAO().get_by_username(db_session, "normaluser")).id
     ids = dict((await db_session.execute(select(Anime.title, Anime.id).where(Anime.title.like("Fy %")))).tuples().all())
+    fit = GalaxyFit(models=b"", params={})
+    tag = Tag(user_id=user_id, name="Fy list")
+    db_session.add_all([fit, tag])
+    await db_session.flush()
+    sector = GalaxyGroup(fit_id=fit.id, number=0, auto_name="Fy sector", x=0.0, y=0.0)
+    region = GalaxyGroup(fit_id=fit.id, number=1, name="Fy region", auto_name="Fy unnamed", x=0.0, y=0.0)
+    db_session.add_all([sector, region])
+    await db_session.flush()
+    recommended = {"verdict": RecommendationVerdict.RECOMMENDED, "hot": False}
     db_session.add_all([
-        Recommendation(user_id=user_id, anime_id=ids["Fy First"], rank=1, kind=RecommendationKind.CONTINUE),
-        Recommendation(user_id=user_id, anime_id=ids["Fy Second"], rank=2, kind=RecommendationKind.RECENT,
-                       ref_anime_id=ids["Fy Third"]),
-        Recommendation(user_id=user_id, anime_id=ids["Fy Third"], rank=3, kind=RecommendationKind.WATCHLIST, detail="P1"),
+        Recommendation(
+            user_id=user_id, anime_id=ids["Fy First"], rank=1, **recommended, heading=RecommendationConcept.CONTINUATION,
+            lines=[{"concept": "continuation", "multiplier": 3.0, "timing": None, "continues": True}],
+        ),
+        Recommendation(
+            user_id=user_id, anime_id=ids["Fy Second"], rank=2, **recommended, heading=RecommendationConcept.FAVOURITE,
+            lines=[
+                {"concept": "favourite", "multiplier": 1.3, "timing": None, "anime_id": ids["Fy Third"]},
+                {"concept": "galaxy", "multiplier": 2.0, "timing": None, "sector_id": sector.id, "region_id": region.id},
+            ],
+        ),
+        Recommendation(
+            user_id=user_id, anime_id=ids["Fy Third"], rank=3, verdict=RecommendationVerdict.RECOMMENDED, hot=True,
+            heading=RecommendationConcept.WATCHLIST,
+            lines=[{"concept": "watchlist", "multiplier": 20.0, "timing": None, "priority": 1, "list_id": tag.id, "listed_ago": 2}],
+        ),
     ])
     admin_id = (await UserDAO().get_by_username(db_session, settings.ADMIN_USERNAME)).id
     db_session.add_all(
-        Recommendation(user_id=admin_id, anime_id=ids[title], rank=rank, kind=RecommendationKind.EXPLORE)
+        Recommendation(user_id=admin_id, anime_id=ids[title], rank=rank, **recommended, heading=None, lines=[])
         for rank, title in enumerate(["Fy Unranked", "Fy Third", "Fy Second", "Fy First"], start=1)
     )
     await db_session.flush()
+    return ids
 
 
 @pytest.mark.parametrize(("url", "sort_dir", "ranked_order"), [
@@ -1774,30 +1804,38 @@ async def test_for_you_follows_the_stored_ranking(client, user_auth_headers, ran
 
 
 @_BOTH_VIEWS
-async def test_for_you_rows_carry_their_reason(client, user_auth_headers, ranked, url):
-    """The reason and what it names: the reference anime's title, the pick's detail, or
-    nothing; a media carries its anime's."""
+async def test_for_you_rows_carry_their_reasons(client, user_auth_headers, ranked, db_session, url):
+    """The verdict, tier, heading and lines, with the ids a line holds read into names: the
+    favourite's uuid and title, a group's own name else its generated one, the list's current
+    name. An anime the ranking does not hold carries none; a media carries its anime's."""
+    await db_session.execute(update(Tag).where(Tag.name == "Fy list").values(name="Fy renamed"))
     rows = await _fixture_rows(
         client, user_auth_headers, url=url, sort="for_you",
         expect={"Fy First", "Fy Second", "Fy Third", "Fy Unranked"}
         | ({"Fy First S2", "Fy Unranked S2"} if url == MEDIA_SEARCH_URL else set()),
     )
-    reasons = {row["title"]: (row["reason"], row["reason_name"]) for row in rows}
-    assert reasons["Fy First"] == ("continue", None)
-    assert reasons["Fy Second"] == ("recent", "Fy Third")
-    assert reasons["Fy Third"] == ("watchlist", "P1")
-    assert reasons["Fy Unranked"] == (None, None)
+    rec = {row["title"]: row["recommendation"] for row in rows}
+    assert rec["Fy Unranked"] is None
+    assert (rec["Fy First"]["verdict"], rec["Fy First"]["hot"], rec["Fy First"]["heading"]) == ("recommended", False, "continuation")
+    assert rec["Fy First"]["lines"][0]["continues"] is True
+    favourite, galaxy = rec["Fy Second"]["lines"]
+    third = await db_session.scalar(select(Anime.uuid).where(Anime.id == ranked["Fy Third"]))
+    assert (favourite["anime"], favourite["title"]) == (str(third), "Fy Third")
+    assert (galaxy["sector"], galaxy["region"]) == ("Fy sector", "Fy region")
+    assert rec["Fy Third"]["hot"] is True
+    assert rec["Fy Third"]["lines"][0] | {"multiplier": None} == {
+        "concept": "watchlist", "multiplier": None, "timing": None, "priority": 1, "list_name": "Fy renamed", "listed_ago": 2,
+    }
     if url == MEDIA_SEARCH_URL:
-        assert reasons["Fy First S2"] == ("continue", None)
+        assert rec["Fy First S2"] == rec["Fy First"]
 
 
 @pytest.mark.parametrize(("url", "held", "rest"), [
     (ANIME_SEARCH_URL, {"Fy First", "Fy Second"}, {"Fy Third", "Fy Unranked"}),
     (MEDIA_SEARCH_URL, {"Fy First", "Fy First S2", "Fy Second"}, {"Fy Third", "Fy Unranked", "Fy Unranked S2"}),
 ], ids=["anime", "media"])
-async def test_recommended_keeps_the_top_of_the_ranking(client, user_auth_headers, ranked, monkeypatch, url, held, rest):
-    """The top `RECOMMENDED`, cut at two so a ranked anime falls past it."""
-    monkeypatch.setattr(recommendation_dao, "RECOMMENDED", 2)
+async def test_recommended_keeps_the_recommended_outside_the_hot_tier(client, user_auth_headers, ranked, url, held, rest):
+    """Third is Recommended too, but in the hot tier, so the filter leaves it out."""
     await _fixture_rows(client, user_auth_headers, url=url, expect=held, recommended=True)
     await _fixture_rows(client, user_auth_headers, url=url, expect=rest, recommended=False)
 

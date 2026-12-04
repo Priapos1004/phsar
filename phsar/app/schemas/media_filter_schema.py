@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from app.core.config import settings
 from app.models.media import AgeRating, MediaType, OriginalSource, RelationType
 from app.models.ratings import WatchStatus
-from app.models.recommendation import RecommendationKind
+from app.schemas.recommendation_schema import RecommendationOut
 
 # A search query, stripped where it enters (route params and the search token):
 # padding would otherwise become part of the title-match pattern. Capped because
@@ -54,9 +54,8 @@ class SortValueFields(BaseModel):
     announced_at: datetime | None = None
     announced_type: MediaType | None = None
     your_rating: float | None = None
-    # Under `for_you`: why the pick is there, and the anime, detail or region it names.
-    reason: RecommendationKind | None = None
-    reason_name: str | None = None
+    # Under `for_you`: the anime's verdict and reasons, None when it is no candidate.
+    recommendation: RecommendationOut | None = None
 
 
 class MatchMode(str, Enum):
