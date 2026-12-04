@@ -14,9 +14,12 @@ beside this file; doc placement lives in `docs.md`.
   has an `ask` pattern in `settings.json` for each usual shape — straight after
   `git`, after `-C` or `-c`, or behind a prefix — so auto mode cannot commit
   unseen through them. Like the gate below, that catches drift, not evasion.
-- Surface **design decisions before writing code** — API shape, enum semantics,
-  one endpoint vs two. The user has strong opinions here and catches better
-  designs than the first plan; picking silently wastes the work.
+- **Design decisions are the user's, settled in rounds.** Before writing code, put
+  each one — API shape, enum semantics, one endpoint vs two, a model's structure — as
+  options with their trade-offs, and keep asking while answers open new questions. A
+  recommendation goes on an option, never in place of the question: a choice stated with
+  a reason ("the data supports dropping X") is still made alone. What an implementing
+  subagent had to interpret goes back to the user too.
 - **Read the relevant `docs/features/` doc while planning**, before settling on an
   approach. They don't load automatically (root `CLAUDE.md` indexes them), and they
   are where a subsystem's current behaviour is written down whole — the constraint
