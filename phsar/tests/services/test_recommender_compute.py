@@ -1,7 +1,5 @@
-"""`recommender_compute` on small synthetic catalogues: the natural-history rule, who is a
-candidate and what picking it commits to, the readiness verdict, the features that carry a
-stated rule, and the row's caps. The prod numbers behind the constants are a study, not a
-test."""
+"""`recommender_compute`'s stated rules, each on the smallest synthetic catalogue that shows it.
+The prod numbers behind the constants are a study, not a test."""
 
 import json
 import math
@@ -45,9 +43,9 @@ def _media(media_id, anime_id, *, main=True, episodes=12, duration=1440, year=20
     )
 
 
-def _star(anime_id, features, *, uncertainty=0.0, sector=1, region=None, votes=1000.0):
+def _star(anime_id, features, *, uncertainty=0.0, sector=1, region=None, votes=1000.0, genres=(), top_percent=None):
     return rc.StarRow(anime_id, list(features), uncertainty, sector, anime_id if region is None else region,
-                      score=7.0, votes=votes, genres=(), studios=())
+                      score=7.0, votes=votes, genres=tuple(genres), studios=(), top_percent=top_percent)
 
 
 def _catalogue(stars, media):
@@ -470,3 +468,189 @@ def test_a_new_user_gets_the_catalogue_s_popular_picks():
     assert {p.kind for p in plain} == {"popular"}
     votes = [cat.votes[cat.row_of[p.anime_id]] for p in plain]
     assert votes == sorted(votes, reverse=True)
+
+
+# --- The observed-over-expected model -------------------------------------------------------------
+
+def _days(*pairs):
+    """Natural picks, one anime a day: (media id, days before T0)."""
+    return [_rating(m, T0 - d * DAY) for m, d in pairs]
+
+
+def test_consecutive_finishes_of_one_anime_are_one_run():
+    """Two seasons on different days are one pick with their hours summed; coming back to the
+    anime after another is a new one."""
+    media = [_media(10, 1), _media(11, 1, year=2025), _media(20, 2)]
+    cat = _catalogue([_star(1, [0.0]), _star(2, [1.0])], media)
+    led = _ledger(cat, _days((10, 9), (11, 7), (20, 5)))
+    assert [(int(cat.anime_id[r.row]), r.hours) for r in led.runs] == [(1, pytest.approx(2 * 12 * 1440 / 3600)), (2, pytest.approx(4.8))]
+    led = _ledger(cat, _days((10, 9), (20, 7), (11, 5)))
+    assert [int(cat.anime_id[r.row]) for r in led.runs] == [1, 2, 1]
+
+
+def test_the_estimator_pools_recency_weighted_picks_under_one_shrinkage():
+    """λ = (O + κm)/(E + κ): the prior with no data; a pick among the last ten counts whole,
+    one past the last fifty a quarter, and the import a quarter too."""
+    tally = rc._Tally([2.0, 1.0], 2.0, runs=60)
+    assert tally.lam(60).tolist() == [2.0, 1.0]
+    tally.record(59, np.array([1.0, 0.0]), np.array([0.5, 0.5]))
+    assert tally.lam(60).tolist() == pytest.approx([(1 + 4) / (0.5 + 2), 2 / (0.5 + 2)])
+    old = rc._Tally([1.0, 1.0], 2.0, runs=60)
+    old.record(0, np.array([1.0, 0.0]), np.array([0.5, 0.5]))
+    for j in range(1, 60):
+        old.record(j)
+    imported = (np.array([1.0, 0.0]), np.array([0.5, 0.5]))
+    fresh = rc._Tally([1.0, 1.0], 2.0, runs=60)
+    assert old.lam(60).tolist() == pytest.approx(fresh.lam(60, imported).tolist())
+    assert old.lam(60)[0] == pytest.approx((0.25 + 2) / (0.125 + 2))
+
+
+def test_genres_reduce_with_the_neutral_ones_silent():
+    """BL ×10, Comedy ×1, Romance ×2 read ×6.9: the mean of log λ weighted by |log λ|."""
+    loglam = np.log([10.0, 1.0, 2.0])
+    assert math.exp(rc.genre_reduce(np.array([[1.0, 1.0, 1.0]]), loglam)[0]) == pytest.approx(6.89, abs=0.01)
+    assert rc.genre_reduce(np.array([[0.0, 1.0, 0.0]]), loglam)[0] == 0.0
+
+
+def _verdict_catalogue():
+    """Mostly Top 1% anime, so each sits above a random candidate's chance with its MAL line still
+    past ×1.2; the rest Top 60% and one unscored, alike in everything else."""
+    tops = [1.0] * 12 + [60.0] * 8 + [None]
+    stars = [_star(a, [float(a)], top_percent=top) for a, top in enumerate(tops, start=1)]
+    return _catalogue(stars, [_media(a * 10, a) for a in range(1, len(tops) + 1)])
+
+
+def test_a_new_user_gets_new_but_not_bad_with_three_verdicts():
+    """With nothing picked, the site rank orders the catalogue: a Top 1% anime is likelier than a
+    random one and lifted ×1.43 by its MAL line, so Recommended; a Top 60% one is merely ranked;
+    the unscored one is over ten times less likely than a random pick. Every tile is unlisted
+    alike, so no watchlist line shows."""
+    cat = _verdict_catalogue()
+    tiles = rc.rank(cat, _ledger(cat, []), T0)
+    verdicts = [t.verdict for t in tiles]
+    assert verdicts == ["recommended"] * 12 + ["ranked"] * 8 + ["not_recommended"]
+    top = tiles[0]
+    assert top.heading == "mal" and [(ln.concept, round(ln.multiplier, 2)) for ln in top.lines] == [("mal", 1.43)]
+    assert top.lines[0].facts == {"top_percent": 1}
+    assert not any(ln.concept == "watchlist" for t in tiles for ln in t.lines)
+
+
+def test_likelier_than_random_is_not_enough_without_a_reason():
+    """Every candidate Top 1% but one Top 60%: the top ones sit above 1/n, but their MAL line,
+    centred over the catalogue, reads under ×1.2, so they are ranked, not recommended."""
+    stars = [_star(a, [float(a)], top_percent=1.0 if a > 1 else 60.0) for a in range(1, 21)]
+    cat = _catalogue(stars, [_media(a * 10, a) for a in range(1, 21)])
+    tiles = {t.anime_id: t for t in rc.rank(cat, _ledger(cat, []), T0)}
+    assert {tiles[a].verdict for a in range(2, 21)} == {"ranked"}
+
+
+def test_a_new_user_reads_the_population_priors():
+    """Nothing picked yet: a high-priority entry outranks a low one, which outranks the unlisted;
+    a finale ten days back outranks an unknown one, which outranks one three years back."""
+    media = [_media(a * 10, a) for a in range(1, 5)] + [
+        _media(50, 5, aired_from=date(2026, 7, 1), aired_to=date(2026, 9, 21)),
+        _media(60, 6, aired_from=date(2023, 7, 1), aired_to=date(2023, 9, 21)),
+    ]
+    cat = _catalogue([_star(a, [float(a)]) for a in range(1, 7)], media)
+    listing = [rc.ListingRow(10, 3, T0 - DAY, None), rc.ListingRow(20, 1, T0 - DAY, None)]
+    rank = {t.anime_id: t.rank for t in rc.rank(cat, _ledger(cat, [], listing), T0)}
+    assert rank[2] < rank[1] < rank[3]
+    assert rank[5] < rank[4] < rank[6]
+
+
+def test_a_users_own_picks_lift_the_genre_they_pick():
+    """Three natural picks of an Isekai among mostly dramas: the Isekai left outrank their drama
+    twins, each with a genre line naming it."""
+    stars = [_star(a, [float(a)], genres=("Isekai",) if a <= 6 else ("Drama",)) for a in range(1, 31)]
+    cat = _catalogue(stars, [_media(a * 10, a) for a in range(1, 31)])
+    tiles = rc.rank(cat, _ledger(cat, _days((10, 30), (20, 20), (30, 10))), T0)
+    assert {t.anime_id for t in tiles[:3]} == {4, 5, 6}
+    genre = next(ln for ln in tiles[0].lines if ln.concept == "genre")
+    assert genre.facts == {"genres": ["Isekai"]} and genre.multiplier > 1.2
+
+
+def _franchises():
+    """Anime 1's second season aired only after its first was watched; anime 2's was there all
+    along. Anime 3, 4 and 5 stand alone."""
+    media = [
+        _media(10, 1, aired_from=date(2025, 1, 1)), _media(11, 1, aired_from=date(2026, 8, 1)),
+        _media(20, 2, aired_from=date(2024, 1, 1)), _media(21, 2, aired_from=date(2024, 7, 1)),
+        *(_media(a * 10, a, aired_from=date(2024, 1, 1)) for a in (3, 4, 5)),
+    ]
+    stars = [_star(a, [float(a)], genres=("Drama",) if a % 2 else ("Comedy",), top_percent=10.0 * a) for a in range(1, 6)]
+    return _catalogue(stars, media)
+
+
+def test_momentum_counts_only_when_the_next_part_was_watchable():
+    """Anime 1's next season did not exist when the user left it, so how long ago that was is no
+    momentum: ×1, and its line names no last watch. Anime 2's did."""
+    cat = _franchises()
+    led = _ledger(cat, _days((10, 300), (20, 100), (30, 20)))
+    m = rc._replay(cat, led, T0)
+    at = {int(cat.anime_id[r]): i for i, r in enumerate(m.M.C.tolist())}
+    assert m.eligible[at[2]] and not m.eligible[at[1]]
+    assert m.static["momentum"][at[1]] == 0.0
+    assert rc._facts(at[1], "continuation", m, cat, 0.5) == {"continues": True}
+    assert rc._facts(at[2], "continuation", m, cat, 0.5) == {"continues": True, "last_watched_ago": 2}
+
+
+def test_taste_reads_neutral_on_a_continuation():
+    """A continuation's kind was decided when its first part started: genre, galaxy, MAL and
+    release read ×1 on it, and the fresh finale curve too, while its own kind's curve applies."""
+    cat = _franchises()
+    m = rc._replay(cat, _ledger(cat, _days((10, 300), (20, 100), (30, 20))), T0)
+    fresh_side = ("genre", "sector", "region", "mal", "release", "finale_fresh")
+    for f in fresh_side:
+        assert not m.static[f][m.cont].any(), f
+    assert m.static["genre"][~m.cont].any() and m.static["mal"][~m.cont].any()
+    assert not m.static["finale_sequel"][~m.cont].any()
+
+
+def test_the_next_part_takes_the_binge_rate():
+    """A finish asks only when a next part was there: anime 1's first season, before its second
+    aired, does not. The user went straight on after one of two finishes that did: 4/7 under the
+    Beta(3, 2) prior. Their last pick left one, so it leads the ranking at that chance, its line
+    reading the rate."""
+    cat = _franchises()
+    led = _ledger(cat, _days((10, 300), (11, 40), (20, 100), (21, 90), (30, 50)))
+    assert rc.binge_rate(cat, led) == (1, 1, pytest.approx(4 / 6))
+    cat = _catalogue(
+        [_star(a, [float(a)]) for a in range(1, 6)],
+        [_media(10, 1), _media(11, 1, year=2025), _media(20, 2), _media(21, 2, year=2025),
+         _media(30, 3), _media(40, 4), _media(50, 5), _media(51, 5, year=2025)],
+    )
+    led = _ledger(cat, _days((10, 9), (11, 8), (20, 7), (30, 6), (50, 5)))
+    assert rc.binge_rate(cat, led) == (2, 1, pytest.approx(4 / 7))
+    top = rc.rank(cat, led, T0)[0]
+    assert top.anime_id == 5 and top.verdict == "recommended"
+    assert [ln.facts for ln in top.lines if ln.concept == "next_part"] == [{"rate": pytest.approx(4 / 7)}]
+
+
+def _hot_catalogue():
+    """Anime 1 airing and 2 with a season due next season: both hot. Anime 3 finished."""
+    media = [
+        _media(10, 1, airing=True, aired_from=date(2026, 7, 13)),
+        _media(20, 2), _media(21, 2, unaired=True, year=2026, season="Fall"),
+        _media(30, 3, aired_to=date(2026, 3, 20)),
+    ]
+    return _catalogue([_star(a, [float(a)]) for a in (1, 2, 3)], media)
+
+
+def test_hot_anime_follow_the_rest_when_the_setting_is_off():
+    """Listed high, airing anime 1 outscores the rest: first with the setting on, behind the
+    anime that isn't hot with it off, flagged hot either way."""
+    cat = _hot_catalogue()
+    led = _ledger(cat, [], [rc.ListingRow(10, 1, T0 - DAY, None)])
+    on, off = rc.rank(cat, led, T0), rc.rank(cat, led, T0, hot=False)
+    assert on[0].anime_id == 1
+    assert off[0].anime_id == 3
+    assert {t.anime_id for t in off if t.hot} == {1, 2} == {t.anime_id for t in on if t.hot}
+
+
+def test_the_model_sees_the_logits_candidates():
+    """The same who-is-a-candidate as `recommend`, the hot ones flagged rather than dropped."""
+    cat = _hot_catalogue()
+    led = _ledger(cat, [_rating(30, T0 - 30 * DAY, status="on_hold")])
+    tiles = rc.rank(cat, led, T0)
+    assert {t.anime_id for t in tiles} == {p.anime_id for p in rc.recommend(cat, led, T0)}
+    assert {t.anime_id for t in tiles if not t.hot} == {p.anime_id for p in rc.recommend(cat, led, T0, hot=False)}

@@ -26,6 +26,7 @@ from app.daos.search_filters import (
     anime_main_studios,
     anime_mal_figures,
     display_title,
+    top_percent_ranking,
 )
 from app.daos.watchlist_dao import franchise_signals
 from app.models.anime import Anime
@@ -77,8 +78,8 @@ def _changes(model, user_id: int):
 
 class RecommendationDAO:
     async def catalogue(self, db: AsyncSession) -> tuple[list[StarRow], list[MediaRow]]:
-        """Every star with what the app says of its anime — MAL score and votes as the card
-        shows them, the majority genres, the main story's studios — and every media of a
+        """Every star with what the app says of its anime — MAL score, votes and "Top N%" as the
+        card shows them, the majority genres, the main story's studios — and every media of a
         starred anime, as the plain rows `recommender_compute` reads. The vector arrives as
         `real[]`, which converts an order of magnitude faster than pgvector's text form,
         parsed in Python."""
@@ -93,17 +94,19 @@ class RecommendationDAO:
         )).all():
             genres.setdefault(anime_id, []).append(name)
         studios = dict((await db.execute(select(anime_main_studios(on_map)))).tuples().all())
+        top = top_percent_ranking(per_anime=True)
         stars = [
             StarRow(
                 anime_id, list(features), uncertainty, sector, region,
                 *figures.get(anime_id, (None, None)),
                 genres=tuple(genres.get(anime_id, ())), studios=tuple(studios.get(anime_id, ())),
+                top_percent=top_percent,
             )
-            for anime_id, features, uncertainty, sector, region in (await db.execute(
+            for anime_id, features, uncertainty, sector, region, top_percent in (await db.execute(
                 select(
                     GalaxyStar.anime_id, cast(GalaxyStar.features, ARRAY(REAL)), GalaxyStar.uncertainty,
-                    GalaxyStar.sector_id, GalaxyStar.region_id,
-                ).order_by(GalaxyStar.anime_id)
+                    GalaxyStar.sector_id, GalaxyStar.region_id, top.c.top_percent,
+                ).outerjoin(top, top.c.id == GalaxyStar.anime_id).order_by(GalaxyStar.anime_id)
             )).all()
         ]
         rows = (await db.execute(

@@ -1,13 +1,15 @@
 """The recommender's numerics: a user's natural history, the candidates and what picking one
-commits to, the features a pooled conditional logit scores, the per-user calibrated row
-(the slate) and each pick's reason. docs/features/recommender.md describes the whole.
+commits to, and the rankings over them. The pooled conditional logit scores features into the
+per-user calibrated row (the slate), each pick with its reason, as docs/features/recommender.md
+describes. The observed-over-expected model (`rank`) reads per-user estimates instead; its
+section below says how.
 
 Like `galaxy_compute`, whose `distances` it compares stars with, it imports nothing else
 from the app: the rows arrive with the app's own definitions resolved
 (`recommender_service.load_inputs`), so it can run in a spawned child and replay any past
 moment.
 
-The tuned constants below were measured on the prod data:
+The logit's tuned constants were measured on the prod data:
 compound-docs/2026-11-12-v0.16.6-recommender.md.
 """
 
@@ -16,7 +18,8 @@ import math
 from bisect import bisect_left
 from collections import defaultdict
 from datetime import date, timedelta
-from typing import NamedTuple
+from functools import cache, partial
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -94,7 +97,7 @@ def family(name: str) -> str:
     return "F6x" if "_x_" in name else name.split("_")[0]
 
 
-HARNESS = ("F3", "F4", "F6x")  # what `decide(harness=True)` adds: measured, never ranked
+HARNESS = ("F3", "F4", "F6x")  # what `decide(harness=True)` adds: never ranked
 # The intensity interactions are already scaled; which features stay raw and why:
 # docs/features/recommender.md, "The ranking".
 SCALED = np.array([family(name) not in ("F6x", "W") for name in NAMES])
@@ -112,9 +115,8 @@ for _name, _j in COLUMN.items():
     if _kind:
         _REASON_COLUMNS[_kind].append(_j)
 
-# The reviewed output of `scripts/backtest_recommender.py --fit --dumps`; its keys are what ranks.
-# Which features stay out and why: docs/features/recommender.md, "The ranking"; the compound doc
-# has its numbers.
+# Its keys are what ranks. Where the weights come from and why the rest stay out:
+# docs/features/recommender.md, "The ranking"; the compound doc has their numbers.
 WEIGHTS: dict[str, float] = {
     "F1_sim_decay10": 0.33, "F2_sector_lag1": -0.11, "F2_region_lag1": 0.06, "F2_genreJac_lag1": 0.17,
     "F2_studio_lag1": 0.13, "F2_len_lag1": 0.01, "F2_age_lag1": 0.1, "F5_knn_pct": -0.24,
@@ -166,6 +168,7 @@ class StarRow(NamedTuple):
     votes: float | None
     genres: tuple[str, ...]  # its majority genres and themes
     studios: tuple[str, ...]  # behind its main story
+    top_percent: float | None = None  # the "Top N%" badge, None when unscored
 
 
 class RatingRow(NamedTuple):
@@ -298,11 +301,23 @@ class Catalogue(NamedTuple):
     unaired: np.ndarray
     ready: list["ReadyItem"]  # each media's readiness facts, its watch status left to the user
     main_of: list[list[int]]  # per star, its main-story media positions
+    genre_names: list[str]  # the `genres` columns
+    top_percent: np.ndarray  # per star, NaN when unscored
+    mal_band: np.ndarray  # (star, band) soft membership in `MAL_BANDS`' bands, the last one unscored
+    gem: np.ndarray  # per star: the Hidden gems carousel's rule holds
+    sector_ix: np.ndarray  # per star, its sector and region as 0-based indices
+    region_ix: np.ndarray
+    story_hours: np.ndarray  # per star, its aired main story's hours and earliest start, as an
+    story_start: np.ndarray  # import's anime is weighed when its whole story was the commitment
+    first_aired: np.ndarray  # per star, the day its main story first aired
 
 
-def catalogue(stars: list[StarRow], media: list[MediaRow], chronological) -> Catalogue:
+def catalogue(
+    stars: list[StarRow], media: list[MediaRow], chronological, hidden_gem: dict[str, float] | None = None,
+) -> Catalogue:
     """`chronological(season_year, season_name, mal_id)` is the project's media order
-    (`filter_service.chronological_media_key`), passed in so this module stays app-free."""
+    (`filter_service.chronological_media_key`) and `hidden_gem` the Hidden gems carousel's
+    params, both passed in so this module stays app-free; without the rule no anime is a gem."""
     row_of = {s.anime_id: i for i, s in enumerate(stars)}
     media = sorted(
         (m for m in media if m.anime_id in row_of),
@@ -329,14 +344,28 @@ def catalogue(stars: list[StarRow], media: list[MediaRow], chronological) -> Cat
     main_of: list[list[int]] = [[] for _ in range(n)]
     for p in np.flatnonzero(main).tolist():
         main_of[rows[p]].append(p)
-    return Catalogue(
+    top = np.array([s.top_percent for s in stars], dtype=float)
+    band = np.zeros((n, len(MAL_BANDS) + 2))
+    band[~np.isnan(top), :-1] = _soft_classes(top[~np.isnan(top)], MAL_BANDS, MAL_SOFT)
+    band[np.isnan(top), -1] = 1
+    votes = np.array([s.votes or 0.0 for s in stars], dtype=float)
+    gem = np.zeros(n, dtype=bool)
+    if hidden_gem:
+        gem = (~mal_missing & (mal >= hidden_gem["score_min"])
+               & (votes >= hidden_gem["scored_by_min"]) & (votes <= hidden_gem["scored_by_max"]))
+    aired_day = np.array([float((m.aired_from - EPOCH).days) if m.aired_from else math.nan for m in media])
+    unaired = np.array([m.unaired for m in media], dtype=bool)
+    first_aired = np.full(n, np.inf)
+    np.minimum.at(first_aired, rows[main], np.where(np.isnan(aired_day), np.where(unaired, np.inf, -np.inf), aired_day)[main])
+    sector = np.array([s.sector for s in stars], dtype=np.int64)
+    region = np.array([s.region for s in stars], dtype=np.int64)
+    cat = Catalogue(
         anime_id=np.array([s.anime_id for s in stars], dtype=np.int64), row_of=row_of,
         features=np.array([s.features for s in stars], dtype=np.float64) if n else np.zeros((0, 0)),
         uncertainty=np.array([s.uncertainty for s in stars], dtype=np.float64),
-        sector=np.array([s.sector for s in stars], dtype=np.int64),
-        region=np.array([s.region for s in stars], dtype=np.int64),
+        sector=sector, region=region,
         mal=mal, mal_missing=mal_missing.astype(float),
-        votes=np.log1p(np.array([s.votes or 0.0 for s in stars], dtype=float)),
+        votes=np.log1p(votes),
         genres=genres, studios=studios,
         position_of={m.media_id: i for i, m in enumerate(media)},
         media_row=rows, main=main, hours=hours,
@@ -346,15 +375,19 @@ def catalogue(stars: list[StarRow], media: list[MediaRow], chronological) -> Cat
         start=np.array([_start_day(m) for m in media]),
         finale=np.array([_finale_day(m) for m in media]),
         finale_dated=np.array([bool(m.aired_to or (m.episodes == 1 and m.aired_from)) for m in media], dtype=bool),
-        aired_day=np.array([float((m.aired_from - EPOCH).days) if m.aired_from else math.nan for m in media]),
-        unaired=np.array([m.unaired for m in media], dtype=bool),
+        aired_day=aired_day, unaired=unaired,
         ready=[
             ReadyItem(m.main, "airing" if m.airing else "unaired" if m.unaired else "aired",
                       m.season_key, None, m.total_watch_time)
             for m in media
         ],
-        main_of=main_of,
+        main_of=main_of, genre_names=list(genre_col),
+        top_percent=top, mal_band=band, gem=gem,
+        sector_ix=np.unique(sector, return_inverse=True)[1], region_ix=np.unique(region, return_inverse=True)[1],
+        story_hours=np.zeros(n), story_start=np.zeros(n), first_aired=first_aired,
     )
+    hours_, start_, _, _ = _commitment(cat, cat.main & ~cat.unaired, n)
+    return cat._replace(story_hours=np.maximum(hours_, MIN_HOURS), story_start=start_)
 
 
 # --- A user's history --------------------------------------------------------------------------
@@ -364,8 +397,18 @@ class Event(NamedTuple):
     t: float
     row: int
     hours: float
-    rating: float  # the mean of its media's ratings, for the backtest's liked picks
     media: tuple[int, ...]  # catalogue positions
+    end: float  # when its last media finished
+
+
+class Run(NamedTuple):
+    """Consecutive natural events of one anime, whatever the days between: one pick, its
+    watch time summed. The pick clock ticks per run, and every decision starts one."""
+    row: int
+    t: float
+    hours: float
+    first: int  # its first and last event in `Ledger.natural`
+    last: int
 
 
 class Ledger(NamedTuple):
@@ -377,6 +420,7 @@ class Ledger(NamedTuple):
     rating: np.ndarray
     status: np.ndarray  # each rated media's `WatchStatus` value
     natural: list[Event]
+    runs: list[Run]
     start: int | None  # the first natural day
     pick_length: np.ndarray  # each natural pick's length, release-age and finale bucket at its
     pick_age: np.ndarray  # time, and whether it continued a started anime
@@ -453,7 +497,7 @@ def ledger(
     listed_from: float = math.inf,
 ) -> Ledger:
     """`override` is the chosen start's event time (`natural_ratings`). `franchise` maps anime
-    ids to `franchise_signals`; the backtest replays them as they stand today. `listed_from` is
+    ids to `franchise_signals`; a past moment reads them as they stand today. `listed_from` is
     when `listings` start to hold the whole watchlist history: a pick before it, or with no
     such history, has an unknown listing."""
     rated = [r for r in ratings if r.media_id in cat.position_of]
@@ -469,8 +513,8 @@ def ledger(
         grouped[(row_of[i], day_of[i])].append(i)
     ratings_ = np.array([r.rating for r in rated], dtype=float)
     events = sorted(
-        Event(t=float(t[ix].min()), row=row, hours=float(hours[ix].sum()),
-              rating=float(ratings_[ix].mean()), media=tuple(position[ix].tolist()))
+        Event(t=float(t[ix].min()), row=row, hours=float(hours[ix].sum()), media=tuple(position[ix].tolist()),
+              end=float(t[ix].max()))
         for (row, _), ix in grouped.items()
     )
     status = np.array([r.status for r in rated], dtype="U9")
@@ -498,8 +542,14 @@ def ledger(
         else math.nan
         for e in events
     ])
+    runs: list[Run] = []
+    for i, e in enumerate(events):
+        if runs and runs[-1].row == e.row:
+            runs[-1] = runs[-1]._replace(hours=runs[-1].hours + e.hours, last=i)
+        else:
+            runs.append(Run(e.row, e.t, e.hours, i, i))
     return Ledger(
-        position=position, t=t, rating=ratings_, status=status, natural=events, start=start,
+        position=position, t=t, rating=ratings_, status=status, natural=events, runs=runs, start=start,
         pick_length=np.array(lengths, dtype=np.int64), pick_age=np.array(ages, dtype=np.int64),
         pick_finale=np.array(finales, dtype=np.int64),
         pick_cont=np.array(conts, dtype=bool), listed=listed, pick_listed=pick_listed, listed_from=listed_from,
@@ -584,16 +634,24 @@ def readiness(items: list[ReadyItem], franchise_airing: bool, franchise_upcoming
 
 def _verdicts(
     cat: Catalogue, C: np.ndarray, led: Ledger, listed: np.ndarray, planned: np.ndarray, status_of: dict[int, str], t: float,
+    *, full: bool = True,
 ) -> np.ndarray:
-    """Each candidate's verdict, as docs/features/recommender.md, "Candidates", gives it."""
+    """Each candidate's verdict, as docs/features/recommender.md, "Candidates", gives it. Without
+    `full`, only whether it is waiting ("" otherwise): all a past moment's candidates need."""
     selection: dict[int, list[int]] = defaultdict(list)
     for p in listed.tolist():
         selection[int(cat.media_row[p])].append(p)
     next_key = next_season_key(t)
     out = []
     for r in C.tolist():
-        items = [cat.ready[p]._replace(watch_status=status_of.get(p)) for p in (selection[r] if planned[r] else cat.main_of[r])]
-        out.append(readiness(items, *led.franchise.get(r, (False, None)), next_key) if something_to_watch(items, next_key) else "waiting")
+        items = [
+            cat.ready[p]._replace(watch_status=status_of[p]) if p in status_of else cat.ready[p]
+            for p in (selection[r] if planned[r] else cat.main_of[r])
+        ]
+        if not something_to_watch(items, next_key):
+            out.append("waiting")
+        else:
+            out.append(readiness(items, *led.franchise.get(r, (False, None)), next_key) if full else "")
     return np.array(out, dtype="U10")
 
 
@@ -1046,3 +1104,874 @@ def recommend(
         detail = f"P{dec.priority[i]}" if kind == "watchlist" else fresh_detail(dec, w, i, now) if kind == "fresh" else None
         picks.append(Pick(int(cat.anime_id[dec.rows[i]]), rank, kind, ref, detail))
     return picks
+
+
+# --- The observed-over-expected model -------------------------------------------------------------
+# Every number is a per-user estimate with a meaning: per factor, how much more often the user
+# picked a class than chance among what was available at each past pick would have,
+# λ = (O + κ·m)/(E + κ), shrunk toward a prior m by κ expected picks. Factors are estimated in
+# `ORDER`, each one's E under the ones before it, so each carries only what they leave
+# unexplained. `rank` is its entry point; the constants are set by eye on the row, not fitted, and
+# the reasoning behind each is in compound-docs/2026-11-12-v0.16.6-recommender.md, "The rework".
+
+KAPPA_TASTE = 2.0  # κ for a factor whose prior is flat (×1)
+KAPPA_STRUCT = 1.0  # κ for a factor with a population prior: the user's own picks take over sooner
+PRIORITY_PRIOR = (0.5, 20.0, 6.0, 2.0)  # unlisted, high, medium, low
+CONTINUATION_PRIOR = (1.0, 3.0)  # fresh start, continuation
+FINALE_PRIOR = ((30, 10.0), (90, 3.0), (365, 1.0), (math.inf, 0.5))  # days since the finale → lift
+ENTRY_AGE_PRIOR = ((1, 10.0), (30, 2.0))  # runs since listed → lift, log-linear between
+BINGE_PRIOR = (3.0, 2.0)  # Beta(went straight on, did not)
+MIN_HOURS = 0.05  # a length's floor, so its log stays finite
+# The Top N% bands, and the fixed lift each gives every candidate (unscored last): a new or light
+# user gets "new but not bad" until their own MAL residual takes over.
+MAL_BANDS = (5, 10, 20, 35, 50, 75, 85)
+SITE_RANK = (3.0, 2.2, 1.6, 1.2, 1.0, 1.0, 0.6, 1 / 3, 1 / 5)
+MAL_SOFT = 2.5  # Top N% points each band edge ramps over, either side
+LENGTH_BUCKETS = (5.0, 10.0)  # hours: the edges of the buckets the length dueness reads
+LENGTH_SOFT = 1.0  # hours each bucket edge ramps over, either side
+# Kernel widths, each about one step a person would notice: finale on log(days + 8), release on
+# years² (recent years blur into one era, the past spreads out), length on log hours, entry age
+# and momentum on log(1 + runs), dueness on log(runs since × rate).
+BANDWIDTH = {"finale": 0.5, "release": 10.0, "length": 0.35, "entry_age": 0.5, "momentum": 0.5, "dueness": 0.4}
+AIRING_AHEAD = 7  # days: a finale further ahead reads as airing
+# Recency weights: runs within `RECENT_RUNS[0]` of the decision, then up to `RECENT_RUNS[1]`, then
+# older runs with the import.
+RECENT_RUNS = (10, 50)
+RECENCY = (1.0, 0.5, 0.25)
+BONUS = {"predicted_score": 1.5, "favourite": 1.3, "hidden_gem": 1.3}
+FAVOURITE_NEIGHBOURS = 10  # the candidates nearest each favourite that read as near it
+LINE_FLOOR = (1.2, 0.83)  # a concept between these multipliers is no reason
+LINES = 5
+NOT_RECOMMENDED = 10  # this many times less likely than a random candidate
+
+ORDER = (
+    "priority", "list", "entry_age", "continuation", "momentum", "finale_fresh", "finale_sequel",
+    "release", "genre", "sector", "region", "length", "site", "mal",
+)
+TASTE = ("release", "genre", "sector", "region", "length", "mal")  # counted in the import too
+# A continuation's kind was decided when its first part started: these read ×1 on one, and are
+# estimated over fresh starts only. Each finale curve reads only its own kind.
+FRESH_SIDE = frozenset({"release", "genre", "sector", "region", "mal", "finale_fresh"})
+DUE = ("genre", "sector", "region", "length", "list", "mal", "release", "finale_fresh", "finale_sequel", "continuation")
+CONCEPTS = (
+    "watchlist", "continuation", "finale", "release", "genre", "galaxy", "length", "mal",
+    "predicted_score", "favourite", "hidden_gem", "next_part",
+)
+CONCEPT = {
+    "priority": "watchlist", "list": "watchlist", "entry_age": "watchlist", "continuation": "continuation",
+    "momentum": "continuation", "finale_fresh": "finale", "finale_sequel": "finale", "release": "release",
+    "genre": "genre", "sector": "galaxy", "region": "galaxy", "length": "length", "site": "mal", "mal": "mal",
+}
+
+
+class _Grid:
+    """A uniform grid under a Gaussian kernel of sd `bw`, peak 1: a pick counts 1 at its own value
+    and less, with distance, at its neighbours'."""
+
+    def __init__(self, lo: float, hi: float, bw: float):
+        self.lo, self.bw, self.step = lo, bw, bw / 4
+        self.g = np.arange(lo, hi + self.step / 2, self.step)
+        half = math.ceil(4 * bw / self.step)
+        self.taps = np.exp(-0.5 * ((np.arange(-half, half + 1) * self.step) / bw) ** 2)
+
+    def density(self, u: np.ndarray, w: np.ndarray | None = None) -> np.ndarray:
+        n = len(self.g)
+        if not len(u):
+            return np.zeros(n)
+        w = np.ones(len(u)) if w is None else w
+        pos = np.clip((u - self.lo) / self.step, 0, n - 1)
+        i = np.minimum(np.floor(pos).astype(np.int64), n - 2)
+        f = pos - i
+        hist = np.bincount(i, w * (1 - f), minlength=n) + np.bincount(i + 1, w * f, minlength=n)
+        return np.convolve(hist, self.taps, mode="same")
+
+    def at(self, curve: np.ndarray, u: np.ndarray) -> np.ndarray:
+        return np.interp(u, self.g, curve)
+
+
+# Per factor, both finale curves on one grid. Lowercase: `version` hashes the constants, and a
+# grid's repr names its address.
+_finale_grid = _Grid(0, 10.5, BANDWIDTH["finale"])
+_grid = {
+    "entry_age": _Grid(0, 7, BANDWIDTH["entry_age"]), "momentum": _Grid(0, 7, BANDWIDTH["momentum"]),
+    "finale_fresh": _finale_grid, "finale_sequel": _finale_grid, "release": _Grid(0, 5000, BANDWIDTH["release"]),
+    "length": _Grid(-3, 7.5, BANDWIDTH["length"]), "dueness": _Grid(-10, 8, BANDWIDTH["dueness"]),
+}
+_SITE_LOG = np.log(SITE_RANK)
+_FLOOR_LOG = tuple(math.log(x) for x in LINE_FLOOR)
+
+
+def _soft_classes(x: np.ndarray, edges, half: float) -> np.ndarray:
+    """Membership in the classes `edges` cut, each edge a linear ramp over ±`half`."""
+    F = np.stack([np.clip((x - (e - half)) / (2 * half), 0, 1) for e in edges], 1)
+    W = np.empty((len(x), len(edges) + 1))
+    W[:, 0] = 1 - F[:, 0]
+    W[:, 1:-1] = F[:, :-1] - F[:, 1:]
+    W[:, -1] = F[:, -1]
+    return np.nan_to_num(W)
+
+
+def _onehot(ix: np.ndarray, k: int) -> np.ndarray:
+    W = np.zeros((len(ix), k))
+    ok = ix >= 0
+    W[np.flatnonzero(ok), ix[ok]] = 1
+    return W
+
+
+def _kvec(grid: _Grid, u: np.ndarray, cls: np.ndarray, extra: int, w: np.ndarray | None = None) -> np.ndarray:
+    """Kernel mass on the grid for the items with `cls` < 0, and one class each past it for the rest."""
+    w = np.ones(len(u)) if w is None else w
+    on = cls < 0
+    v = np.zeros(len(grid.g) + extra)
+    v[: len(grid.g)] = grid.density(u[on], w[on])
+    if extra and (~on).any():
+        v[len(grid.g):] = np.bincount(cls[~on], w[~on], minlength=extra)
+    return v
+
+
+def _klog(grid: _Grid, loglam: np.ndarray, u: np.ndarray, cls: np.ndarray) -> np.ndarray:
+    G = len(grid.g)
+    out = grid.at(loglam[:G], np.where(cls < 0, u, grid.lo))
+    out[cls >= 0] = loglam[G + cls[cls >= 0]]
+    return out
+
+
+def genre_reduce(G: np.ndarray, loglam: np.ndarray) -> np.ndarray:
+    """A candidate's genres as one log λ: their mean weighted by |log λ|, so a neutral genre is
+    silent — BL ×10, Comedy ×1, Romance ×2 read ×6.9."""
+    L = G * loglam[None, :]
+    den = np.abs(L).sum(1)
+    return np.where(den > 0, (np.abs(L) * L).sum(1) / np.where(den > 0, den, 1), 0.0)
+
+
+def _release_u(start: np.ndarray, t: float) -> tuple[np.ndarray, np.ndarray]:
+    """Years since a release start, squared; class 0 when the start is unknown."""
+    y = np.maximum((_day(t) - start) / 365.25, 0)
+    return np.nan_to_num(y ** 2), np.where(np.isnan(start), 0, -1)
+
+
+def _finale_u(finale: np.ndarray, t: float) -> tuple[np.ndarray, np.ndarray]:
+    """log(days since the finale + 8), a finale within the week reading fresh; class 0 airing (the
+    finale further ahead), 1 unknown."""
+    since = _day(t) - finale
+    cls = np.where(np.isnan(since), 1, np.where(since < -AIRING_AHEAD, 0, -1))
+    return np.log(np.nan_to_num(np.maximum(since, -AIRING_AHEAD), nan=0, neginf=0) + 8), cls
+
+
+def _finale_prior() -> np.ndarray:
+    """`FINALE_PRIOR`'s steps as a smooth curve over the finale grid, then airing and unknown at 1."""
+    g = _finale_grid
+    days = np.exp(g.g) - 8
+    step = np.full(len(g.g), math.log(FINALE_PRIOR[-1][1]))
+    for edge, lift in reversed(FINALE_PRIOR):
+        step[days <= edge] = math.log(lift)
+    pad = len(g.taps) // 2
+    smooth = np.convolve(np.pad(step, pad, mode="edge"), g.taps / g.taps.sum(), mode="valid")
+    return np.r_[np.exp(smooth), 1.0, 1.0]
+
+
+def _entry_age_prior() -> np.ndarray:
+    (r0, m0), (r1, m1) = ENTRY_AGE_PRIOR
+    return np.exp(np.interp(_grid["entry_age"].g, [math.log1p(r0), math.log1p(r1)], [math.log(m0), math.log(m1)]))
+
+
+def _norm(logw: np.ndarray) -> np.ndarray:
+    w = np.exp(logw - logw.max())
+    return w / w.sum()
+
+
+def _centre(ll: np.ndarray, w: np.ndarray, groups: np.ndarray) -> np.ndarray:
+    """Divide λ by its `w`-weighted mean within each group, so a fixed shape moves no group as a
+    whole: site rank must not lift sequels, which mostly exist for shows that did well."""
+    out = ll.copy()
+    for g in np.unique(groups).tolist():
+        sub = groups == g
+        out[sub] -= math.log(float((w[sub] * np.exp(out[sub])).sum() / w[sub].sum()))
+    return out
+
+
+def own_percentiles(cat: Catalogue, rated: np.ndarray, scores: np.ndarray, dropped: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The anime the user rated (star rows), and per star their mean score as an own percentile —
+    a dropped media held to their tenth percentile, an unrated anime at 0.5."""
+    own = np.full(len(cat.anime_id), 0.5)
+    if len(scores):
+        scores = np.where(dropped, np.minimum(scores, np.percentile(scores, 10)), scores)
+    RA, rated_at = np.unique(cat.media_row[rated], return_inverse=True)
+    if len(RA):
+        mean_score = np.bincount(rated_at, weights=scores) / np.bincount(rated_at)
+        own[RA] = (_rank(mean_score) - 0.5) / len(RA)
+    return RA, own
+
+
+class _Tally:
+    """One factor's O and E, summed per run: λ at any decision pools them with `RECENCY`'s
+    weights, and a taste facet's import at the oldest weight, under one shrinkage toward the
+    prior — so a window counts by its own evidence and nothing is shrunk twice."""
+
+    def __init__(self, prior, kappa: float, runs: int):
+        self.prior = np.asarray(prior, dtype=float)
+        self.kappa = kappa
+        self.O = np.zeros((runs + 1, len(self.prior)))
+        self.E = np.zeros_like(self.O)
+
+    def record(self, j: int, obs=0.0, exp=0.0) -> None:
+        self.O[j + 1] = self.O[j] + obs
+        self.E[j + 1] = self.E[j] + exp
+
+    def pooled(self, j: int, imported: tuple[np.ndarray, np.ndarray] | None = None) -> tuple[np.ndarray, np.ndarray]:
+        a, b = max(j - RECENT_RUNS[1], 0), max(j - RECENT_RUNS[0], 0)
+        recent, middle, old = RECENCY
+        obs = old * self.O[a] + middle * (self.O[b] - self.O[a]) + recent * (self.O[j] - self.O[b])
+        exp = old * self.E[a] + middle * (self.E[b] - self.E[a]) + recent * (self.E[j] - self.E[b])
+        if imported is not None:
+            obs, exp = obs + old * imported[0], exp + old * imported[1]
+        return obs, exp
+
+    def lam(self, j: int, imported=None, prior: np.ndarray | None = None) -> np.ndarray:
+        m = self.prior if prior is None else prior
+        obs, exp = self.pooled(j, imported)
+        return (obs + self.kappa * m) / (exp + self.kappa)
+
+
+class _Moment(NamedTuple):
+    t: float
+    C: np.ndarray  # the candidates' star rows
+    verdict: np.ndarray  # judged only at now: before it, "" for every candidate
+    s: State
+    priority: np.ndarray  # per star, 0 unlisted
+    touched: np.ndarray  # per star, when last listed or changed
+    tag_of: dict[int, int]  # per listed star, the index of its best entry's list
+    rated: np.ndarray
+    status: np.ndarray
+    before: np.ndarray
+
+
+def _moment(cat: Catalogue, led: Ledger, t: float, exclude: int | None, tag_ix: dict[str, int], *, now: bool) -> _Moment:
+    """The candidates at `t` as `decide` finds them, hot ones kept for the tiers, less `exclude`:
+    whether the user went straight on after a run is the binge rate's question, not theirs. Only
+    `now`'s are judged whole: before it, a verdict only tells waiting apart."""
+    before = led.t < t
+    rated, status = led.position[before], led.status[before]
+    active, priority, touched = listing(cat, led, t)
+    lp = np.array([p for p, *_ in active], dtype=np.int64)
+    s = state(cat, t, rated, status, lp)
+    C = np.flatnonzero(s.candidate)
+    v = _verdicts(cat, C, led, lp, s.planned, dict(zip(rated.tolist(), status.tolist(), strict=True)), t, full=now)
+    keep = v != "waiting"
+    if exclude is not None:
+        keep &= exclude != C
+    best: dict[int, tuple] = {}
+    for p, prio, since, tag in active:
+        r = int(cat.media_row[p])
+        key = (prio, -since)
+        if r not in best or key < best[r][0]:
+            best[r] = (key, tag_ix[tag or ""])
+    return _Moment(t, C[keep], v[keep], s, priority, touched, {r: b[1] for r, b in best.items()}, rated, status, before)
+
+
+def _import_level(cat: Catalogue, rows: np.ndarray, days: np.ndarray) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """The taste facets' O and E over the import: each anime rated outside the natural order, on
+    the day it was first rated, against the catalogue aired by then, each facet's E weighted by
+    the import's λ of the facets before it (MAL's under the fixed site rank too)."""
+    by_day: dict[int, list[int]] = defaultdict(list)
+    for r, d in zip(rows.tolist(), days.tolist(), strict=True):
+        by_day[d].append(r)
+    days_: list[dict] = []
+    for d, rs in by_day.items():
+        idx = np.flatnonzero(cat.first_aired <= d)
+        if len(idx):
+            days_.append({
+                "idx": idx, "rs": np.array(rs, dtype=np.int64), "logW": np.zeros(len(idx)),
+                "rel": _release_u(cat.story_start[idx], d * DAY), "rel_a": _release_u(cat.story_start[rs], d * DAY),
+            })
+    nS, nR = int(cat.sector_ix.max(initial=-1)) + 1, int(cat.region_ix.max(initial=-1)) + 1
+    out: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for f in TASTE:
+        if f == "mal":
+            for x in days_:
+                x["logW"] = x["logW"] + cat.mal_band[x["idx"]] @ _SITE_LOG
+        obs: np.ndarray | float = 0.0
+        exp: np.ndarray | float = 0.0
+        for x in days_:
+            idx, rs, w = x["idx"], x["rs"], _norm(x["logW"])
+            m = len(rs)
+            if f == "release":
+                (ua, ca), (uc, cc) = x["rel_a"], x["rel"]
+                obs = obs + _kvec(_grid["release"], ua, ca, 1)
+                exp = exp + m * _kvec(_grid["release"], uc, cc, 1, w)
+            elif f == "sector":
+                obs = obs + _onehot(cat.sector_ix[rs], nS).sum(0)
+                exp = exp + m * np.bincount(cat.sector_ix[idx], w, minlength=nS)
+            elif f == "region":
+                obs = obs + _onehot(cat.region_ix[rs], nR).sum(0)
+                within = np.zeros((nS, nR))
+                np.add.at(within, (cat.sector_ix[idx], cat.region_ix[idx]), w)
+                within /= np.maximum(within.sum(1, keepdims=True), 1e-300)
+                exp = exp + within[cat.sector_ix[rs]].sum(0)
+            elif f == "genre":
+                obs = obs + cat.genres[rs].sum(0)
+                exp = exp + m * (cat.genres[idx] * w[:, None]).sum(0)
+            elif f == "length":
+                obs = obs + _grid["length"].density(np.log(cat.story_hours[rs]))
+                exp = exp + m * _grid["length"].density(np.log(cat.story_hours[idx]), w)
+            else:
+                obs = obs + cat.mal_band[rs].sum(0)
+                exp = exp + m * (cat.mal_band[idx] * w[:, None]).sum(0)
+        out[f] = (np.asarray(obs, dtype=float), np.asarray(exp, dtype=float))
+        ll = np.log((out[f][0] + KAPPA_TASTE) / (out[f][1] + KAPPA_TASTE))
+        for x in days_:
+            idx = x["idx"]
+            if f == "release":
+                s = _klog(_grid["release"], ll, *x["rel"])
+            elif f == "sector":
+                s = ll[cat.sector_ix[idx]]
+            elif f == "region":  # E within the sector already centres it
+                s = ll[cat.region_ix[idx]]
+            elif f == "genre":
+                s = genre_reduce(cat.genres[idx].astype(float), ll)
+            elif f == "length":
+                s = _klog(_grid["length"], ll, np.log(cat.story_hours[idx]), np.full(len(idx), -1))
+            else:
+                s = cat.mal_band[idx] @ ll
+            x["logW"] = x["logW"] + s
+    return out
+
+
+def _continuing_after(cat: Catalogue, led: Ledger, T: float) -> np.ndarray:
+    """Per star, whether a next part was watchable right after `T`."""
+    b = led.t <= T
+    return state(cat, T, led.position[b], led.status[b]).continuation
+
+
+def binge_rate(cat: Catalogue, led: Ledger) -> tuple[int, int, float]:
+    """At every natural finish that left a next part watchable, did the user go straight on? The
+    finishes, the times they did, and the rate under `BINGE_PRIOR`."""
+    ev = led.natural
+    n = k = 0
+    for i, e in enumerate(ev[:-1]):
+        if _continuing_after(cat, led, e.end)[e.row]:
+            n += 1
+            k += ev[i + 1].row == e.row
+    a, b_ = BINGE_PRIOR
+    return n, k, (k + a) / (n + a + b_)
+
+
+def _bonuses(cat: Catalogue, led: Ledger, M: _Moment, cont: np.ndarray) -> tuple[dict[str, np.ndarray], np.ndarray, np.ndarray]:
+    """The fixed bonuses' log multipliers, and per candidate the score the predicted-score bonus
+    read and the favourite it sits near (-1 when none)."""
+    C, n = M.C, len(M.C)
+    RA, own = own_percentiles(cat, M.rated, led.rating[M.before], M.status == "dropped")
+    pct = own[RA]
+    predicted = np.full(n, 0.5)
+    near = np.full(n, -1, dtype=np.int64)
+    if len(RA):
+        D = distances(cat.features[RA], cat.uncertainty[RA], cat.features[C], cat.uncertainty[C])
+        D[RA[:, None] == C[None, :]] = np.inf
+        k = min(KNN, len(RA))
+        predicted = pct[np.argpartition(D, k - 1, axis=0)[:k]].mean(0)
+        favourites = np.flatnonzero(pct >= FAVOURITE)
+        if len(favourites):
+            kk = min(FAVOURITE_NEIGHBOURS, n)
+            nearest = np.argpartition(D[favourites], kk - 1, axis=1)[:, :kk]
+            for fi, cands in zip(favourites.tolist(), nearest.tolist(), strict=True):
+                for c in cands:
+                    if np.isfinite(D[fi, c]) and (near[c] < 0 or D[fi, c] < D[np.searchsorted(RA, near[c]), c]):
+                        near[c] = RA[fi]
+    p = np.where(cont, own[C], predicted)
+    med, top = float(np.median(p)), float(p.max())
+    ramp = np.clip((p - med) / (top - med), 0, 1) if top > med else np.zeros(n)
+    bonus = {
+        "predicted_score": ramp * math.log(BONUS["predicted_score"]),
+        "favourite": (near >= 0) * math.log(BONUS["favourite"]),
+        "hidden_gem": cat.gem[C] * math.log(BONUS["hidden_gem"]),
+    }
+    return bonus, p, near
+
+
+class _Now(NamedTuple):
+    """The model at `now`, per candidate: what `rank` orders and explains."""
+    M: _Moment
+    j: int  # the runs before now
+    static: dict[str, np.ndarray]  # log λ per factor
+    due: dict[str, np.ndarray]  # log dueness per facet
+    bonus: dict[str, np.ndarray]
+    predicted: np.ndarray
+    near: np.ndarray
+    listed: np.ndarray
+    cont: np.ndarray
+    eligible: np.ndarray
+    momentum_runs: np.ndarray
+    entry_runs: np.ndarray
+    tag_c: np.ndarray
+    tags: list[str]
+    genre_lam: np.ndarray
+    enc: dict
+    mal_since: np.ndarray  # runs since each MAL band was picked
+    due_top: dict[str, tuple[np.ndarray, np.ndarray]]  # per facet, the value dominating each candidate's dueness and its runs since
+
+
+def _visit(j: int, run: Run, M: _Moment, cat: Catalogue, led: Ledger, last: dict, visits: dict, in_C: bool) -> None:
+    """Record what run `j` picked, for every later "runs since last picked". A taste clock ticks
+    on fresh starts only, and each kind's finale clock on its own picks."""
+    row, t = run.row, run.t
+    fresh = not bool(M.s.continuation[row])
+    if in_C:
+        hours, start, finale = M.s.hours[row], M.s.start[row], M.s.finale[row]
+    else:  # no candidate then: its own media's span, as `ledger` does
+        own = [p for e in led.natural[run.first: run.last + 1] for p in e.media]
+        hours, start, finale = run.hours, np.fmin.reduce(cat.start[own]), np.fmax.reduce(cat.finale[own])
+    if fresh:
+        last["genre"][cat.genres[row]] = j
+        last["sector"][cat.sector_ix[row]] = j
+        last["region"][cat.region_ix[row]] = j
+        last["mal"][cat.mal_band[row] > 0] = j
+        u, cls = _release_u(np.array([start]), t)
+        visits["release"][0].append(float(u[0]))
+        visits["release"][1].append(int(cls[0]))
+    last["length"][_soft_classes(np.array([hours]), LENGTH_BUCKETS, LENGTH_SOFT)[0] > 0] = j
+    if row in M.tag_of:  # listed then, which needs the log to be whole
+        last["list"][M.tag_of[row]] = j
+    last["continuation"][int(not fresh)] = j
+    u, cls = _finale_u(np.array([finale]), t)
+    side = visits["finale_fresh" if fresh else "finale_sequel"]
+    side[0].append(float(u[0]))
+    side[1].append(int(cls[0]))
+
+
+def _replay(cat: Catalogue, led: Ledger, now: float) -> _Now | None:
+    """Walk the user's runs in order, scoring each decision with what came before it and then
+    adding its pick's O and E; return the model at `now`, None when nothing is a candidate."""
+    runs = led.runs
+    R = len(runs)
+    run_t0 = np.array([r.t for r in runs], dtype=float)
+    tags = sorted({tag or "" for *_, tag in led.listed}) or [""]
+    tag_ix = {t: i for i, t in enumerate(tags)}
+    nG, nB, nT = cat.genres.shape[1], cat.mal_band.shape[1], len(tags)
+    nS, nR = int(cat.sector_ix.max(initial=-1)) + 1, int(cat.region_ix.max(initial=-1)) + 1
+    finale_prior = _finale_prior()
+    est = {
+        "priority": _Tally(PRIORITY_PRIOR, KAPPA_STRUCT, R),
+        "list": _Tally(np.ones(nT), KAPPA_TASTE, R),
+        "entry_age": _Tally(_entry_age_prior(), KAPPA_STRUCT, R),
+        "continuation": _Tally(CONTINUATION_PRIOR, KAPPA_STRUCT, R),
+        "momentum": _Tally(np.ones(len(_grid["momentum"].g)), KAPPA_TASTE, R),
+        "finale_fresh": _Tally(finale_prior, KAPPA_STRUCT, R),
+        "finale_sequel": _Tally(finale_prior, KAPPA_STRUCT, R),
+        "release": _Tally(np.ones(len(_grid["release"].g) + 1), KAPPA_TASTE, R),
+        "genre": _Tally(np.ones(nG), KAPPA_TASTE, R),
+        "sector": _Tally(np.ones(nS), KAPPA_TASTE, R),
+        "region": _Tally(np.ones(nR), KAPPA_TASTE, R),
+        "length": _Tally(np.ones(len(_grid["length"].g)), KAPPA_TASTE, R),
+        "mal": _Tally(np.ones(nB), KAPPA_TASTE, R),
+    }
+    due = {f: _Tally(np.ones(len(_grid["dueness"].g) + 1), KAPPA_TASTE, R) for f in DUE}
+
+    natural_pos = {p for e in led.natural for p in e.media}
+    first: dict[int, float] = {}
+    for p, t_ in zip(led.position.tolist(), led.t.tolist(), strict=True):
+        if p not in natural_pos:
+            r = int(cat.media_row[p])
+            first[r] = min(first.get(r, math.inf), t_)
+    imported = sorted((t_, r) for r, t_ in first.items())
+    imp_t = np.array([t_ for t_, _ in imported], dtype=float)
+    imp_r = np.array([r for _, r in imported], dtype=np.int64)
+    levels: dict[int, dict] = {}
+
+    def imports_at(t: float) -> tuple[dict, np.ndarray]:
+        k = int(np.searchsorted(imp_t, t, side="left"))
+        if k not in levels:
+            levels[k] = _import_level(cat, imp_r[:k], np.floor(imp_t[:k] / DAY).astype(np.int64)) if k else {}
+        return levels[k], imp_r[:k]
+
+    watchable_after = cache(partial(_continuing_after, cat, led))
+
+    last = {
+        "genre": np.full(nG, -1), "sector": np.full(nS, -1), "region": np.full(nR, -1),
+        "length": np.full(len(LENGTH_BUCKETS) + 1, -1), "mal": np.full(nB, -1), "list": np.full(nT, -1),
+        "continuation": np.full(2, -1),
+    }
+    visits: dict[str, tuple[list, list]] = {f: ([], []) for f in ("release", "finale_fresh", "finale_sequel")}
+    for j in range(R + 1):
+        at_now = j == R
+        t = now if at_now else runs[j].t
+        M = _moment(cat, led, t, runs[j - 1].row if 0 < j < R else None, tag_ix, now=at_now)
+        C, n = M.C, len(M.C)
+        if at_now and not n:
+            return None
+        if not at_now and runs[j].row not in C:  # a pick that was no candidate: nothing to weigh
+            for tally in (*est.values(), *due.values()):
+                tally.record(j)
+            _visit(j, runs[j], M, cat, led, last, visits, False)
+            continue
+
+        logged = t >= led.listed_from
+        prio = M.priority[C].astype(np.int64)
+        listed = prio > 0
+        tag_c = np.array([M.tag_of.get(int(r), -1) for r in C], dtype=np.int64)
+        cont = M.s.continuation[C]
+        fresh = ~cont
+        n_before = int(np.searchsorted(run_t0, t, side="left"))
+        entry_runs = n_before - np.searchsorted(run_t0, np.where(listed, M.touched[C], t), side="left")
+        last_seen = np.full(len(cat.anime_id), -math.inf)
+        np.maximum.at(last_seen, cat.media_row[M.rated], led.t[M.before])
+        # Momentum counts only when the next part was already watchable when the user last
+        # watched the franchise: how fast the studio made it cannot be the user's momentum.
+        eligible = np.zeros(n, dtype=bool)
+        momentum_runs = np.zeros(n)
+        for i in np.flatnonzero(cont).tolist():
+            T = float(last_seen[C[i]])
+            if -math.inf < T and watchable_after(T)[C[i]]:
+                eligible[i] = True
+                momentum_runs[i] = n_before - np.searchsorted(run_t0, T, side="right")
+        finale = _finale_u(M.s.finale[C], t)
+        enc: dict = {
+            "priority": _onehot(prio, 4),
+            "list": _onehot(np.where(listed, tag_c, -1), nT),
+            "entry_age": (np.log1p(np.maximum(entry_runs, 0)).astype(float), np.full(n, -1)),
+            "continuation": _onehot(cont.astype(np.int64), 2),
+            "momentum": (np.log1p(np.maximum(momentum_runs, 0)), np.full(n, -1)),
+            "finale_fresh": finale, "finale_sequel": finale,
+            "release": _release_u(M.s.start[C], t),
+            "genre": cat.genres[C].astype(float),
+            "sector": _onehot(cat.sector_ix[C], nS),
+            "region": _onehot(cat.region_ix[C], nR),
+            "length": (np.log(np.maximum(M.s.hours[C], MIN_HOURS)), np.full(n, -1)),
+            "mal": cat.mal_band[C],
+        }
+
+        # The candidates each factor reads; it is ×1 on the rest.
+        scope = {
+            **dict.fromkeys(FRESH_SIDE, fresh), "finale_sequel": cont, "list": listed, "entry_age": listed,
+            "momentum": eligible,
+        }
+
+        level, imp_rows = imports_at(t)
+        logW = np.zeros(n)
+        before_f: dict[str, np.ndarray] = {}
+        static: dict[str, np.ndarray] = {}
+        lams: dict[str, np.ndarray] = {}
+        for f in ORDER:
+            before_f[f] = logW
+            w = np.exp(logW - logW.max())
+            if f == "site":  # fixed, every candidate, centred within each kind
+                static[f] = _centre(enc["mal"] @ _SITE_LOG, w, cont.astype(np.int64))
+                logW = logW + static[f]
+                continue
+            prior = None
+            parent = scope.get(f) if isinstance(enc[f], tuple) else None
+            if parent is not None and parent.any():  # a nested factor's prior shape averages ×1 over its parent
+                m_b = np.exp(_klog(_grid[f], np.log(est[f].prior), *enc[f]))
+                prior = est[f].prior / float((w[parent] * m_b[parent]).sum() / w[parent].sum())
+            lam = est[f].lam(j, level.get(f), prior)
+            lams[f] = lam
+            e, ll = enc[f], np.log(lam)
+            if f == "genre":
+                x = genre_reduce(e, ll)
+            elif isinstance(e, tuple):
+                x = _klog(_grid[f], ll, *e)
+            else:
+                x = e @ ll
+            if f in scope:
+                x = np.where(scope[f], x, 0.0)
+            static[f] = x
+            logW = logW + x
+        W_all = np.exp(logW - logW.max())
+        W_sum = W_all.sum()
+
+        # Dueness: x = runs since last picked × the user's rate for that value, under every static factor.
+        seen = {f: np.zeros(len(v), dtype=bool) for f, v in last.items()}
+        seen["genre"] = cat.genres[imp_rows].any(0)
+        seen["sector"][cat.sector_ix[imp_rows]] = True
+        seen["region"][cat.region_ix[imp_rows]] = True
+        seen["length"] = _soft_classes(cat.story_hours[imp_rows], LENGTH_BUCKETS, LENGTH_SOFT).any(0)
+        seen["mal"] = cat.mal_band[imp_rows].any(0)
+        membership = {
+            "genre": enc["genre"], "sector": enc["sector"], "region": enc["region"],
+            "length": _soft_classes(M.s.hours[C], LENGTH_BUCKETS, LENGTH_SOFT), "mal": enc["mal"],
+            "list": enc["list"], "continuation": enc["continuation"],
+        }
+        # Per facet, each (candidate, value) pair: the candidate, its weight in the value, the
+        # value's log x, the value and its runs since.
+        items: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = {}
+        mal_since = np.zeros(nB)
+        for f, Wm in membership.items():
+            rate = (Wm * (W_all * scope[f] if f in scope else W_all)[:, None]).sum(0) / W_sum
+            since = np.where(last[f] >= 0, j - last[f], np.where(seen[f], j + 1, 0))
+            lx = np.where(since > 0, np.log(np.maximum(since * rate, 1e-300)), np.nan)
+            c, v = np.nonzero(Wm)
+            items[f] = (c, Wm[c, v], lx[v], v, since[v])
+            if f == "mal":
+                mal_since = since
+        for f in ("release", "finale_fresh", "finale_sequel"):
+            u, cls = enc[f]
+            pu, pc = (np.array(x) for x in visits[f])
+            since = np.zeros(n)
+            bw = _grid[f].bw
+            if len(pu):  # a visit counts within one width, or in the same class
+                match = np.where((cls[:, None] < 0) & (pc[None, :] < 0), np.abs(u[:, None] - pu[None, :]) <= bw, cls[:, None] == pc[None, :])
+                k_last = len(pu) - 1 - np.argmax(match[:, ::-1], axis=1)
+                since = np.where(match.any(1), j - k_last, 0)
+            on = cls < 0
+            order = np.argsort(u[on])
+            Wk = W_all * scope[f]
+            us, cw = u[on][order], np.r_[0, np.cumsum(Wk[on][order])]
+            mass = np.zeros(n)
+            mass[on] = cw[np.searchsorted(us, u[on] + bw, side="right")] - cw[np.searchsorted(us, u[on] - bw, side="left")]
+            for k in np.unique(cls[~on]).tolist():
+                mass[cls == k] = Wk[cls == k].sum()
+            lx = np.where(since > 0, np.log(np.maximum(since * mass / W_sum, 1e-300)), np.nan)
+            items[f] = (np.arange(n), np.ones(n), lx, np.full(n, -1), since.astype(float))
+        dueness: dict[str, np.ndarray] = {}
+        due_top: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        for f in DUE:
+            c, w_, lx, value, ago = items[f]
+            logD = np.log(due[f].lam(j))
+            li = np.where(np.isnan(lx), logD[-1], _grid["dueness"].at(logD[:-1], np.nan_to_num(lx)))
+            num, den = np.zeros(n), np.zeros(n)
+            weight = np.abs(li) if f == "genre" else w_  # genres reduce as `genre_reduce` does
+            np.add.at(num, c, weight * li)
+            np.add.at(den, c, weight)
+            dueness[f] = np.where(den > 0, num / np.where(den > 0, den, 1), 0.0)
+            if f in scope:
+                dueness[f] = np.where(scope[f], dueness[f], 0.0)
+            if at_now and len(c):  # per candidate, the value dominating its dueness
+                o = np.lexsort((-np.abs(li) * w_, c))
+                top = o[np.r_[True, c[o][1:] != c[o][:-1]]]
+                val, sn = np.full(n, -1), np.full(n, -1.0)
+                val[c[top]], sn[c[top]] = value[top], ago[top]
+                due_top[f] = (val, sn)
+
+        if at_now:
+            bonus, predicted, near = _bonuses(cat, led, M, cont)
+            return _Now(
+                M, j, static, dueness, bonus, predicted, near, listed, cont, eligible, momentum_runs, entry_runs,
+                tag_c, tags, lams["genre"], enc, mal_since, due_top,
+            )
+
+        # This decision's O and E, now that its estimate has been used: each factor among the
+        # candidates it reads, when the pick is one of them, so a parent is never counted twice;
+        # the watchlist's only while its log is whole. A region among its sector's.
+        pi = int(np.flatnonzero(np.equal(C, runs[j].row))[0])
+        within: dict[str, np.ndarray | None] = {}
+        for f in {**est, **due}:
+            mask = scope.get(f)
+            reads = (mask is None or bool(mask[pi])) and (logged or CONCEPT[f] != "watchlist")
+            within[f] = None if not reads else np.arange(n) if mask is None else np.flatnonzero(mask)
+        if within["region"] is not None:
+            sector_c = cat.sector_ix[C]
+            within["region"] = np.flatnonzero(fresh & (sector_c == sector_c[pi]))
+        for f, tally in est.items():
+            sub = within[f]
+            if sub is None:
+                tally.record(j)
+                continue
+            w = _norm(before_f[f][sub])
+            e = enc[f]
+            if isinstance(e, tuple):
+                u, cls = e
+                extra = len(tally.prior) - len(_grid[f].g)
+                tally.record(j, _kvec(_grid[f], u[[pi]], cls[[pi]], extra), _kvec(_grid[f], u[sub], cls[sub], extra, w))
+            else:
+                tally.record(j, e[pi], w @ e[sub])
+        for f, tally in due.items():
+            c, w_, lx, *_ = items[f]
+            sub = within[f]
+            if sub is None:
+                tally.record(j)
+                continue
+            insub = np.zeros(n, dtype=bool)
+            insub[sub] = True
+            Pb = np.where(insub, W_all, 0.0)
+            Pb = Pb / Pb.sum()
+            sel = insub[c]
+            pe, lxs = Pb[c[sel]] * w_[sel], lx[sel]
+            dated = ~np.isnan(lxs)
+            E = np.r_[_grid["dueness"].density(lxs[dated], pe[dated]), pe[~dated].sum()]
+            mine = c == pi
+            lxo, wo = lx[mine], w_[mine]
+            dated = ~np.isnan(lxo)
+            tally.record(j, np.r_[_grid["dueness"].density(lxo[dated], wo[dated]), wo[~dated].sum()], E)
+        _visit(j, runs[j], M, cat, led, last, visits, True)
+    return None  # unreachable: the loop returns at now
+
+
+class Line(NamedTuple):
+    """One concept's reason on a tile: its multiplier and what it names, for the frontend to
+    word. `timing` is set when the concept's dueness alone passes the line floor, so a timing
+    effect never reads as taste."""
+    concept: str
+    multiplier: float
+    facts: dict[str, Any]
+    timing: dict[str, Any] | None
+
+
+class Tile(NamedTuple):
+    anime_id: int
+    rank: int
+    verdict: str  # "recommended", "ranked" or "not_recommended"
+    hot: bool
+    heading: str | None  # the concept lifting it most, None when none does
+    lines: tuple[Line, ...]
+
+
+def _band(top_percent: float) -> int:
+    """The hard MAL band the tile's label shows (inclusive upper edges), unscored last."""
+    return len(MAL_BANDS) + 1 if math.isnan(top_percent) else bisect_left(MAL_BANDS, top_percent)
+
+
+def _year(day: float) -> int:
+    return (EPOCH + timedelta(days=int(day))).year
+
+
+def _facts(i: int, concept: str, m: _Now, cat: Catalogue, rate: float) -> dict[str, Any]:
+    """What a concept's line names for candidate `i`. Ids, not names, for what can be renamed or
+    depends on the reader's title language."""
+    M = m.M
+    r = int(M.C[i])
+    if concept == "watchlist":
+        if not m.listed[i]:
+            return {"priority": 0}
+        tag = m.tags[m.tag_c[i]] if m.tag_c[i] >= 0 else ""
+        return {"priority": int(M.priority[r]), "list": tag or None, "listed_ago": int(m.entry_runs[i])}
+    if concept == "continuation":
+        if not m.cont[i]:
+            return {"continues": False}
+        if not m.eligible[i]:
+            return {"continues": True}
+        k = int(m.momentum_runs[i])
+        return {"continues": True, "in_import": True} if k >= m.j else {"continues": True, "last_watched_ago": k + 1}
+    if concept == "finale":
+        cls = int(m.enc["finale_fresh"][1][i])  # 0 airing, 1 undated
+        return {"days": int(_day(M.t) - M.s.finale[r]) if cls < 0 else None, "airing": cls == 0}
+    if concept == "release":
+        start = M.s.start[r]
+        return {"year": None if np.isnan(start) else _year(start)}
+    if concept == "genre":
+        ll = np.log(m.genre_lam)
+        own = sorted(np.flatnonzero(cat.genres[r]).tolist(), key=lambda g: -abs(ll[g]))[:2]
+        return {"genres": [cat.genre_names[g] for g in own]}
+    if concept == "galaxy":
+        return {"sector": int(cat.sector[r]), "region": int(cat.region[r])}
+    if concept == "length":
+        return {"hours": float(M.s.hours[r])}
+    if concept == "mal":
+        top = cat.top_percent[r]
+        return {"top_percent": None if np.isnan(top) else round(float(top))}
+    if concept == "predicted_score":
+        return {"percentile": float(m.predicted[i]), "own": bool(m.cont[i])}
+    if concept == "favourite":
+        return {"anime_id": int(cat.anime_id[m.near[i]])}
+    if concept == "hidden_gem":
+        return {"score": float(cat.mal[r]), "votes": round(float(np.expm1(cat.votes[r])))}
+    return {"rate": rate}  # next_part
+
+
+def _timing(i: int, concept: str, m: _Now, cat: Catalogue) -> dict[str, Any] | None:
+    """The clock of the value dominating a concept's dueness, when that dueness alone passes the
+    line floor: which facet, what was picked, and how many anime ago (None: never; `in_import`:
+    only in the import)."""
+    facets = [f for f in DUE if CONCEPT[f] == concept]
+    up, down = _FLOOR_LOG
+    if not facets or down < sum(m.due[f][i] for f in facets) < up:
+        return None
+    f = max(facets, key=lambda f: abs(m.due[f][i]))
+    r = int(m.M.C[i])
+    what: dict[str, Any] = {}
+    if f == "mal":
+        band = _band(cat.top_percent[r])
+        since = int(m.mal_since[band])
+        edges = (0, *MAL_BANDS, 100)
+        what["band"] = None if band > len(MAL_BANDS) else [edges[band], edges[band + 1]]
+    else:
+        value, since = int(m.due_top[f][0][i]), int(m.due_top[f][1][i])
+        if f == "genre":
+            what["genre"] = cat.genre_names[value]
+        elif f == "continuation":
+            what["continuation"] = value == 1
+        elif f == "release":
+            u, cls = m.enc["release"]
+            if cls[i] != 0:  # the start years the release kernel counts: ages a with |a² − u| ≤ bw
+                bw, today = BANDWIDTH["release"], _day(m.M.t)
+                what["from"] = _year(today - math.sqrt(u[i] + bw) * 365.25)
+                what["to"] = _year(today - math.sqrt(max(0.0, u[i] - bw)) * 365.25)
+        elif f in ("finale_fresh", "finale_sequel"):
+            what["state"] = ("airing", "undated")[int(m.enc[f][1][i])] if m.enc[f][1][i] >= 0 else "fresh"
+    return {
+        "facet": f, **what,
+        "ago": since if 0 < since <= m.j else None,
+        "in_import": since == m.j + 1,
+    }
+
+
+def _lines(i: int, logs: dict[str, float], m: _Now, cat: Catalogue, rate: float) -> tuple[Line, ...]:
+    """Up to `LINES` concepts past the line floor, largest first, with at least one up and one
+    down whenever there are any."""
+    up, down = _FLOOR_LOG
+    shown = sorted((c for c, v in logs.items() if v >= up or v <= down), key=lambda c: -abs(logs[c]))
+    picked = shown[:LINES]
+    for sign in (1, -1):
+        side = [c for c in shown if sign * logs[c] > 0]
+        if side and not any(sign * logs[c] > 0 for c in picked):
+            picked[-1] = side[0]
+    picked.sort(key=lambda c: -abs(logs[c]))
+    return tuple(
+        Line(c, math.exp(logs[c]), _facts(i, c, m, cat, rate), _timing(i, c, m, cat))
+        for c in picked
+    )
+
+
+def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True) -> list[Tile]:
+    """The user's whole ranking at `now`: every candidate with its verdict and its reasons. With
+    `hot` on, all of them by score; off, the anime that aren't hot by score, then the hot ones."""
+    m = _replay(cat, led, now)
+    if m is None:
+        return []
+    n = len(m.M.C)
+    conc = {c: np.zeros(n) for c in CONCEPTS}
+    for parts in (m.static, m.due):
+        for f, v in parts.items():
+            conc[CONCEPT[f]] += v
+    for c, v in m.bonus.items():
+        conc[c] += v
+    total = np.sum(list(conc.values()), axis=0)
+    rate = binge_rate(cat, led)[2]
+
+    # The run in progress: its next part's score is set so its chance of being next is the
+    # user's binge rate. It is judged apart, since its fixed chance would deflate every other.
+    binge = None
+    if led.natural and n > 1:
+        hit = np.flatnonzero(led.natural[-1].row == m.M.C)
+        if len(hit) and m.cont[hit[0]]:
+            binge = int(hit[0])
+            others = np.delete(total, binge)
+            top = others.max()
+            score = top + math.log(rate * np.exp(others - top).sum() / (1 - rate))
+            conc["next_part"][binge] = score - total[binge]
+            total[binge] = score
+
+    # A concept the same on every candidate explains no tile over another.
+    shown = [c for c in CONCEPTS if np.ptp(conc[c]) != 0]
+    rest = np.delete(np.arange(n), binge) if binge is not None else np.arange(n)
+    p = np.zeros(n)
+    p[rest] = _norm(total[rest])
+    lifted = np.any([conc[c] >= _FLOOR_LOG[0] for c in shown], axis=0)
+    chance = 1 / len(rest)
+    verdict = np.where(
+        (p > chance) & lifted, "recommended", np.where(p < chance / NOT_RECOMMENDED, "not_recommended", "ranked"),
+    ).astype(object)
+    if binge is not None:
+        verdict[binge] = "recommended"
+
+    is_hot = m.M.verdict == "hot"
+    by_score = np.argsort(-total, kind="stable")
+    order = by_score if hot else np.r_[by_score[~is_hot[by_score]], by_score[is_hot[by_score]]]
+    tiles = []
+    for position, i in enumerate(order.tolist(), start=1):
+        logs = {c: float(conc[c][i]) for c in shown}
+        lifting = [c for c in shown if logs[c] > 0]
+        tiles.append(Tile(
+            anime_id=int(cat.anime_id[m.M.C[i]]), rank=position, verdict=str(verdict[i]), hot=bool(is_hot[i]),
+            heading=max(lifting, key=logs.__getitem__) if lifting else None,
+            lines=_lines(i, logs, m, cat, rate),
+        ))
+    return tiles

@@ -248,3 +248,9 @@ def test_listings_follow_the_log():
         rc.ListingRow(1, 3, t, t + 2, "A"), rc.ListingRow(2, 2, t + 1, t + 3, None),
         rc.ListingRow(1, 1, t + 2, t + 4, "A"), rc.ListingRow(1, 2, t + 5, None, "B"),
     ]
+
+
+def test_the_hidden_gem_bonus_reads_every_filter_of_its_carousel():
+    """The bonus re-checks the carousel's rule over the catalogue: a filter added to the
+    carousel has to reach `recommender_compute.catalogue` too."""
+    assert set(recommender_service.HIDDEN_GEM) - {"sort"} == {"score_min", "scored_by_min", "scored_by_max"}

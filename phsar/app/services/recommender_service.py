@@ -20,12 +20,16 @@ from app.daos.search_filters import utc_today
 from app.exceptions import RatingNotFoundError
 from app.schemas.media_filter_schema import CatalogueSearchFilters, SortKey
 from app.schemas.rating_schema import HistoryStart, HistoryStartRating
+from app.seeders.browse_seeder import CAROUSELS
 from app.services import recommender_compute as rc
 from app.services.filter_service import chronological_media_key
 from app.services.user_settings_service import settings_row
 
 rating_dao = RatingDAO()
 recommendation_dao = RecommendationDAO()
+# The hidden-gem bonus reads the Hidden gems carousel's own thresholds, and a test pins the filters
+# it checks to the carousel's, so the two can't drift.
+HIDDEN_GEM = next(c for c in CAROUSELS if c.key == "hidden-gems").params
 
 
 class History(NamedTuple):
@@ -38,7 +42,7 @@ class History(NamedTuple):
 async def load_catalogue(db: AsyncSession) -> rc.Catalogue:
     """The catalogue as the map sees it, built in a thread: it is CPU work."""
     stars, media = await recommendation_dao.catalogue(db)
-    return await anyio.to_thread.run_sync(rc.catalogue, stars, media, chronological_media_key)
+    return await anyio.to_thread.run_sync(rc.catalogue, stars, media, chronological_media_key, HIDDEN_GEM)
 
 
 async def load_log_start(db: AsyncSession) -> float:
@@ -61,11 +65,6 @@ async def load_history(db: AsyncSession, user_id: int) -> History:
         for e in await recommendation_dao.watchlist_events(db, user_id)
     ])
     return History(ratings, listings, await recommendation_dao.franchise(db, user_id))
-
-
-async def load_histories(db: AsyncSession) -> dict[int, History]:
-    """Every user with ratings: what the harness replays."""
-    return {user_id: await load_history(db, user_id) for user_id in sorted(await rating_dao.get_unique_in_field(db, "user_id"))}
 
 
 async def load_inputs(

@@ -9,8 +9,7 @@ and compares anime on the [galaxy map](galaxy.md)'s distance.
 `daos/recommendation_dao.py`
 (the catalogue as the map sees it, the franchise signals readiness reads, the stored ranking
 and the watchlist's log), `RatingDAO.history`. `models/recommendation.py` and
-`models/watchlist_event.py` hold what is stored; `services/recommender_eval.py` fits and
-measures it. Search serves it.
+`models/watchlist_event.py` hold what is stored. Search serves it.
 
 ## The natural history
 
@@ -83,7 +82,7 @@ user. The watchlist's features stay raw: a list holds a handful of the candidate
 column that sparse standardises to values that swamp every other feature. Per-user behaviour
 enters through the user's own history and propensities, not through per-user weights.
 
-The families (`NAMES`), each read from the history before the moment ranked:
+The families `WEIGHTS` ranks, each read from the history before the moment ranked:
 
 - **recent picks**: galaxy similarity to the last picks and a decayed mean over more of them,
   plus matches on sector, region, studio, genres, length and release age with the last
@@ -103,15 +102,11 @@ The families (`NAMES`), each read from the history before the moment ranked:
 start — and reads as empty before it. Today's list replayed at a past moment holds only what
 was not picked since, so it would teach the model that listed means not picked.
 
-Due-ness, trends and watch intensity are computed only on request (`harness`), for measuring
-rather than ranking. So are the features of the ranked families that `WEIGHTS` leaves out:
-none adds signal of its own once the rest are in, and without them the weights hold steadier
-from one fit to the next.
-
 **The final score adds an enjoyment tilt**, `ALPHA` times the kNN estimate.
 
-**`WEIGHTS` are a reviewed fit**: the harness's pooled fit over every user's natural picks
-(below), committed as constants and refit as the data grows.
+**`WEIGHTS` are a reviewed fit**: the conditional logit fitted over every user's natural
+picks, committed as constants. A feature of the ranked families it leaves out adds no signal of
+its own once the rest are in.
 
 ## The row
 
@@ -178,33 +173,6 @@ the top `ROW` opens one, staying there extends it — its `modified_at` and best
 leaving it ends it by not being extended. A recompute that changes nothing in the top writes
 no row, so the log grows with turnover, not with reads, and keeps what was shown and not
 picked beside what was.
-
-## Measuring it
-
-`recommender_eval` replays every user's natural history: each pick after the first `LAGS` is a
-decision among the candidates of its moment, with the features `decide` gives them then. A
-pick that was no candidate then — a side story alone — has nothing to rank.
-
-- **The fit** is the conditional logit over each decision's full candidate set, L2 `LAMBDA`,
-  on the features `WEIGHTS` ranks.
-- **The splits**: the time split tests each user's latest decisions on a fit to their earlier
-  ones and everyone else's; leave-one-user-out tests each user on a fit to the others. Each
-  reports the pick's rank under the logit alone, under the ranking's score and in the row —
-  median and hit@`ROW`, also over the picks the user rated at or above their median — and the
-  held-out NLL, for given weights and a fresh fit — and on the logit alone for the similarity
-  baseline.
-- **Ablations**: what each family adds, the shipped set fitted with and without it, with a
-  paired sign-flip p on the NLL. The harness-only families and the unranked features are
-  measured as additions, and `W_backlog` alone as well: it ships only while removing it raises
-  the held-out NLL in every split.
-- **Per-user weights**, pulled toward the pooled ones, on the time split.
-- **The watchlist**: from `listed_from` on, the share of picks listed at the time, their lift
-  by priority, entry age and list over what choosing at random among the candidates gives,
-  and the conversion hazard per listed-anime-day. Each figure carries its n: they arrive thin
-  and firm up as the history grows.
-
-`scripts/backtest_recommender.py` prints the report, and can rebuild the watchlist's past from
-the backups, back before the log began.
 
 ---
 
