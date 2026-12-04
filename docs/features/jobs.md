@@ -6,7 +6,7 @@ decisions are in the linked compound-docs.
 **Code**: `services/job_submission_service.py` (user submission) →
 `services/job_worker.py` (the worker) → `services/scrape_dispatcher.py`,
 `services/seasonal_sweep_dispatcher.py`, `services/backup_dispatcher.py`,
-`services/galaxy_dispatcher.py`, `services/recommender_dispatcher.py` (handlers)
+`services/galaxy_dispatcher.py` (handlers)
 → `services/progress_reporter.py` (progress) → `models/job.py`, `daos/job_dao.py`.
 
 ## The worker
@@ -46,7 +46,6 @@ row to `failed`, so a mid-job restart can't strand a row forever.
 | `backup` | `pg_dump` + verify + retention | no |
 | `restore` | Restores a dump | yes (request-scoped) |
 | `galaxy_rebuild` | Refits the [galaxy](galaxy.md) map in a child process and swaps it in | no |
-| `recommender_eval` | Measures the [recommender](recommender.md#the-weekly-job) in a child process and applies its weekly refit unless a guard holds it back | no |
 
 `restore` has no dispatcher and is never queued or drained: its row is written
 afterwards with its final status already set, as an audit record. Every other kind
@@ -218,17 +217,16 @@ crash-safety argument doesn't apply and a shorter maintenance window wins.
 
 ## Scheduling
 
-One cron call a night, `POST /admin/jobs/schedule-nightly` (root `CLAUDE.md` has the
-setup), decides what runs:
+One cron call a night, `POST /admin/jobs/schedule-nightly` ([root `CLAUDE.md`](../../CLAUDE.md#scheduled-jobs)
+has the setup), decides what runs:
 
 | Job | When | Queued |
 |---|---|---|
-| `backup` | every night | at once — `pg_dump` reads an MVCC snapshot, so it needs no banner |
+| `backup` | every night | at once |
 | `update_sweep` | every night | at `now + delay_minutes` |
 | `seasonal_sweep` | Sundays (UTC) | with the update sweep |
 | `upcoming_sweep` | Wednesdays (UTC) in Mar/Jun/Sep/Dec | with the update sweep, so next-quarter shows surface about a month early |
-| `galaxy_rebuild` | nights the map is due ([galaxy](galaxy.md) says when) | with the sweeps, created after them |
-| `recommender_eval` | Mondays (UTC) | with the sweeps, created last, so it reads the night's map ([recommender](recommender.md#the-weekly-job)) |
+| `galaxy_rebuild` | nights the map is due ([galaxy](galaxy.md) says when) | with the sweeps, created last so it reads their refreshed scores |
 
 The two season sweeps sit on different weekdays so one night never runs both. The
 worker drains the backup first, then the rest by FIFO; the sweeps' order among

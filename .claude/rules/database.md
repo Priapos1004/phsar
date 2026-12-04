@@ -133,6 +133,12 @@ doesn't show it, only a real database does.
 `pg_restore --clean` only drops what the dump contains, so restoring a dump older than
 the object leaves it orphaned, and a bare `CREATE` then fails the next boot's upgrade.
 
+## Removing a landed migration downgrades every database at it first
+
+Alembic cannot step back from a revision whose file is gone, so reverting or deleting a
+commit that holds a migration strands any database stamped at it. Downgrade each one past
+it while the file still exists.
+
 ## A trigger lives in its migration, and a test is its only guard
 
 A trigger's function is written inside the migration that creates it, which makes the

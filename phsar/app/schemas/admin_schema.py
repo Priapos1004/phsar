@@ -225,7 +225,6 @@ class NightlyScheduleResponse(BaseModel):
     seasonal_sweep_uuid: UUID | None = None
     upcoming_sweep_uuid: UUID | None = None
     galaxy_rebuild_uuid: UUID | None = None
-    recommender_eval_uuid: UUID | None = None
     scheduled_at: datetime
 
 
