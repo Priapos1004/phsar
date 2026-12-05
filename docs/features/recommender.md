@@ -221,6 +221,14 @@ when it changed, it takes a lock on the user's state row, checks again, computes
 replaces the rows and commits. A second request arriving meanwhile waits on the lock and finds
 the ranking fresh.
 
+**A recompute resumes from the past the last one kept** (`recommendation_resume`): each past
+run's estimates read only what came before it, so the replay starts at the first run an edit
+reaches, or at now when nothing changed, as far back as `RECENT_RUNS[1]` runs. An edit further
+back replays in full, as do another `version()`, a change to what the kept past is shaped by
+(`_shape`) and an empty one, as a [restore](backups.md#creating-a-dump) leaves it; a full replay
+is a resume from nothing, so the two rank exactly alike. Past moments keep the candidates the
+replay that kept them saw, until a full replay.
+
 **The row's exposure is logged as stretches** (`recommendation_exposure`): an anime entering
 the row opens one under its heading's concept, staying there extends it — its `modified_at`
 and best position in the row — and leaving it ends it by not being extended. A recompute that

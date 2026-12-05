@@ -695,6 +695,7 @@ erDiagram
     users ||--o{ watchlist : "user_id CASCADE"
     users ||--o{ watchlist_events : "user_id CASCADE"
     users ||--o| discover_progress : "user_id CASCADE"
+    users ||--o| recommendation_resume : "user_id CASCADE"
     users ||--o| recommendation_state : "user_id CASCADE"
     users ||--o| user_settings : "user_id CASCADE"
     anime {
@@ -912,6 +913,11 @@ erDiagram
         integer anime_id FK
         integer best_rank
         recommendation_concept concept
+    }
+    recommendation_resume {
+        integer id PK
+        integer user_id FK, UK
+        bytea state
     }
     recommendation_state {
         integer id PK

@@ -92,9 +92,22 @@ async def ensure_fresh(db: AsyncSession, user_id: int) -> None:
         return
     cat, led = await load_inputs(db, user_id, history_start=inputs.history_start)
     now = time.time()
-    tiles = await anyio.to_thread.run_sync(partial(rc.rank, cat, led, now, hot=inputs.recommend_hot))
+    kept = await recommendation_dao.kept(db, user_id)
+    tiles, keep = await anyio.to_thread.run_sync(partial(_rank, cat, led, now, inputs.recommend_hot, kept))
     await recommendation_dao.replace(db, user_id, tiles, key, datetime.fromtimestamp(now, UTC))
+    if keep is not None:
+        await recommendation_dao.keep(db, user_id, keep)
     await db.commit()
+
+
+def _rank(
+    cat: rc.Catalogue, led: rc.Ledger, now: float, hot: bool, kept: bytes | None,
+) -> tuple[list[rc.Tile], bytes | None]:
+    """`rank`, resumed from the past the last ranking kept, and the past this one keeps, None when
+    it is that one unchanged: one thread, since reading and writing that past is CPU work too."""
+    past = rc.Resume.from_bytes(kept) if kept else None
+    ranking = rc.rank(cat, led, now, hot=hot, kept=past)
+    return ranking.tiles, None if ranking.kept is past else ranking.kept.to_bytes()
 
 
 async def ensure_fresh_for(db: AsyncSession, user_id: int, sort: SortKey | None, filters: CatalogueSearchFilters) -> None:

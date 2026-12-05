@@ -1,6 +1,7 @@
 """`recommender_compute`'s stated rules, each on the smallest synthetic catalogue that shows it.
 The prod numbers behind the constants are a study, not a test."""
 
+import io
 import json
 import math
 import typing
@@ -212,8 +213,8 @@ def test_the_hot_setting_leaves_out_hot_anime_and_waiting_ones_never_show():
     cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4)], media)
     rewatch = [rc.ListingRow(40, 1, T0 - DAY, None), rc.ListingRow(41, 1, T0 - DAY, None)]
     led = _ledger(cat, [_rating(40, T0 - 30 * DAY)], rewatch)
-    assert {t.anime_id for t in rc.rank(cat, led, T0, hot=False) if not t.hot} == {3}
-    assert {t.anime_id for t in rc.rank(cat, led, T0)} == {1, 2, 3}
+    assert {t.anime_id for t in rc.rank(cat, led, T0, hot=False).tiles if not t.hot} == {3}
+    assert {t.anime_id for t in rc.rank(cat, led, T0).tiles} == {1, 2, 3}
 
 
 def test_a_listed_unaired_sequel_leaves_the_aired_season_a_candidate():
@@ -223,7 +224,7 @@ def test_a_listed_unaired_sequel_leaves_the_aired_season_a_candidate():
     media = [_media(10, 1, year=2020), _media(11, 1, year=2021), _media(12, 1, unaired=True, year=None, season=None)]
     cat = _catalogue([_star(1, [0.0])], media)
     led = _ledger(cat, [_rating(10, T0 - 30 * DAY)], [rc.ListingRow(12, 1, T0 - DAY, None)])
-    assert [t.anime_id for t in rc.rank(cat, led, T0)] == [1]
+    assert [t.anime_id for t in rc.rank(cat, led, T0).tiles] == [1]
 
 
 def test_a_hot_anime_with_nothing_to_start_now_waits():
@@ -236,7 +237,7 @@ def test_a_hot_anime_with_nothing_to_start_now_waits():
     led = _ledger(cat, [_rating(10, T0 - 30 * DAY)], listing)
     items = [cat.ready[cat.position_of[m]]._replace(watch_status=s) for m, s in ((10, "completed"), (11, None))]
     assert rc.readiness(items, False, None, rc.next_season_key(T0)) == "hot"
-    assert rc.rank(cat, led, T0) == []
+    assert rc.rank(cat, led, T0).tiles == []
 
 
 def test_the_franchise_signals_reach_the_verdict():
@@ -246,8 +247,8 @@ def test_the_franchise_signals_reach_the_verdict():
     listing = [rc.ListingRow(10, 1, T0 - DAY, None)]
     airing = _ledger(cat, [], listing, franchise={1: (True, None)})
     quiet = _ledger(cat, [], listing, franchise={1: (False, None)})
-    assert [t.hot for t in rc.rank(cat, airing, T0, hot=False)] == [True]
-    assert [t.hot for t in rc.rank(cat, quiet, T0, hot=False)] == [False]
+    assert [t.hot for t in rc.rank(cat, airing, T0, hot=False).tiles] == [True]
+    assert [t.hot for t in rc.rank(cat, quiet, T0, hot=False).tiles] == [False]
 
 
 _CASES = json.loads(
@@ -322,18 +323,20 @@ def test_consecutive_finishes_of_one_anime_are_one_run():
 def test_the_estimator_pools_recency_weighted_picks_under_one_shrinkage():
     """λ = (O + κm)/(E + κ): the prior with no data; a pick among the last ten counts whole,
     one past the last fifty a quarter, and the import a quarter too."""
-    tally = rc._Tally([2.0, 1.0], 2.0, runs=60)
-    assert tally.lam(60).tolist() == [2.0, 1.0]
-    tally.record(59, np.array([1.0, 0.0]), np.array([0.5, 0.5]))
-    assert tally.lam(60).tolist() == pytest.approx([(1 + 4) / (0.5 + 2), 2 / (0.5 + 2)])
-    old = rc._Tally([1.0, 1.0], 2.0, runs=60)
-    old.record(0, np.array([1.0, 0.0]), np.array([0.5, 0.5]))
-    for j in range(1, 60):
-        old.record(j)
+    tally = rc._Tally([2.0, 1.0], 2.0, capacity=60)
+    assert tally.lam().tolist() == [2.0, 1.0]
+    for _ in range(59):
+        tally.record()
+    tally.record(np.array([1.0, 0.0]), np.array([0.5, 0.5]))
+    assert tally.lam().tolist() == pytest.approx([(1 + 4) / (0.5 + 2), 2 / (0.5 + 2)])
+    old = rc._Tally([1.0, 1.0], 2.0, capacity=60)
+    old.record(np.array([1.0, 0.0]), np.array([0.5, 0.5]))
+    for _ in range(59):
+        old.record()
     imported = (np.array([1.0, 0.0]), np.array([0.5, 0.5]))
-    fresh = rc._Tally([1.0, 1.0], 2.0, runs=60)
-    assert old.lam(60).tolist() == pytest.approx(fresh.lam(60, imported).tolist())
-    assert old.lam(60)[0] == pytest.approx((0.25 + 2) / (0.125 + 2))
+    fresh = rc._Tally([1.0, 1.0], 2.0, capacity=60)
+    assert old.lam().tolist() == pytest.approx(fresh.lam(imported).tolist())
+    assert old.lam()[0] == pytest.approx((0.25 + 2) / (0.125 + 2))
 
 
 def test_genres_reduce_with_the_neutral_ones_silent():
@@ -357,7 +360,7 @@ def test_a_new_user_gets_new_but_not_bad_with_three_verdicts():
     the unscored one is over ten times less likely than a random pick. Every tile is unlisted
     alike, so no watchlist line shows."""
     cat = _verdict_catalogue()
-    tiles = rc.rank(cat, _ledger(cat, []), T0)
+    tiles = rc.rank(cat, _ledger(cat, []), T0).tiles
     verdicts = [t.verdict for t in tiles]
     assert verdicts == ["recommended"] * 12 + ["ranked"] * 8 + ["not_recommended"]
     top = tiles[0]
@@ -371,7 +374,7 @@ def test_likelier_than_random_is_not_enough_without_a_reason():
     centred over the catalogue, reads under ×1.2, so they are ranked, not recommended."""
     stars = [_star(a, [float(a)], top_percent=1.0 if a > 1 else 60.0) for a in range(1, 21)]
     cat = _catalogue(stars, [_media(a * 10, a) for a in range(1, 21)])
-    tiles = {t.anime_id: t for t in rc.rank(cat, _ledger(cat, []), T0)}
+    tiles = {t.anime_id: t for t in rc.rank(cat, _ledger(cat, []), T0).tiles}
     assert {tiles[a].verdict for a in range(2, 21)} == {"ranked"}
 
 
@@ -384,7 +387,7 @@ def test_a_new_user_reads_the_population_priors():
     ]
     cat = _catalogue([_star(a, [float(a)]) for a in range(1, 7)], media)
     listing = [rc.ListingRow(10, 3, T0 - DAY, None), rc.ListingRow(20, 1, T0 - DAY, None)]
-    rank = {t.anime_id: t.rank for t in rc.rank(cat, _ledger(cat, [], listing), T0)}
+    rank = {t.anime_id: t.rank for t in rc.rank(cat, _ledger(cat, [], listing), T0).tiles}
     assert rank[2] < rank[1] < rank[3]
     assert rank[5] < rank[4] < rank[6]
 
@@ -394,7 +397,7 @@ def test_a_users_own_picks_lift_the_genre_they_pick():
     twins, each with a genre line naming it."""
     stars = [_star(a, [float(a)], genres=("Isekai",) if a <= 6 else ("Drama",)) for a in range(1, 31)]
     cat = _catalogue(stars, [_media(a * 10, a) for a in range(1, 31)])
-    tiles = rc.rank(cat, _ledger(cat, _days((10, 30), (20, 20), (30, 10))), T0)
+    tiles = rc.rank(cat, _ledger(cat, _days((10, 30), (20, 20), (30, 10))), T0).tiles
     assert {t.anime_id for t in tiles[:3]} == {4, 5, 6}
     genre = next(ln for ln in tiles[0].lines if ln.concept == "genre")
     assert genre.facts == {"genres": ["Isekai"]} and genre.multiplier > 1.2
@@ -417,7 +420,7 @@ def test_momentum_counts_only_when_the_next_part_was_watchable():
     momentum: ×1, and its line names no last watch. Anime 2's did."""
     cat = _franchises()
     led = _ledger(cat, _days((10, 300), (20, 100), (30, 20)))
-    m = rc._replay(cat, led, T0)
+    m = rc._replay(cat, led, T0)[0]
     at = {int(cat.anime_id[r]): i for i, r in enumerate(m.M.C.tolist())}
     assert m.eligible[at[2]] and not m.eligible[at[1]]
     assert m.static["momentum"][at[1]] == 0.0
@@ -432,7 +435,7 @@ def test_release_and_finale_count_runs_since_on_the_run_clock():
     media = [_media(10, 1), _media(11, 1, year=2025), *(_media(10 * a, a) for a in range(2, 10))]
     cat = _catalogue([_star(a, [float(a)]) for a in range(1, 10)], media)
     ratings = _days((10, 20), *((10 * a, 20 - a) for a in range(2, 8)), (11, 5), (80, 3))
-    m = rc._replay(cat, _ledger(cat, ratings), T0)
+    m = rc._replay(cat, _ledger(cat, ratings), T0)[0]
     assert [int(cat.anime_id[r]) for r in m.M.C.tolist()] == [9]
     since = {f: m.due_top[f][1].tolist() for f in ("release", "finale_fresh", "finale_sequel")}
     assert since == {"release": [1.0], "finale_fresh": [1.0], "finale_sequel": [2.0]}
@@ -442,7 +445,7 @@ def test_taste_reads_neutral_on_a_continuation():
     """A continuation's kind was decided when its first part started: genre, galaxy, MAL and
     release read ×1 on it, and the fresh finale curve too, while its own kind's curve applies."""
     cat = _franchises()
-    m = rc._replay(cat, _ledger(cat, _days((10, 300), (20, 100), (30, 20))), T0)
+    m = rc._replay(cat, _ledger(cat, _days((10, 300), (20, 100), (30, 20))), T0)[0]
     fresh_side = ("genre", "sector", "region", "mal", "release", "finale_fresh")
     for f in fresh_side:
         assert not m.static[f][m.cont].any(), f
@@ -465,7 +468,7 @@ def test_the_next_part_takes_the_binge_rate():
     )
     led = _ledger(cat, _days((10, 9), (11, 8), (20, 7), (30, 6), (50, 5)))
     assert rc.binge_rate(cat, led) == (2, 1, pytest.approx(4 / 7))
-    top = rc.rank(cat, led, T0)[0]
+    top = rc.rank(cat, led, T0).tiles[0]
     assert top.anime_id == 5 and top.verdict == "recommended"
     assert [ln.facts for ln in top.lines if ln.concept == "next_part"] == [{"rate": pytest.approx(4 / 7)}]
 
@@ -484,9 +487,9 @@ def test_a_line_holds_ids_for_what_can_be_renamed():
     and a group named after the fact."""
     cat = _hot_catalogue()
     led = _ledger(cat, [], [rc.ListingRow(30, 1, T0 - DAY, None, 7)])
-    tile = next(t for t in rc.rank(cat, led, T0) if t.anime_id == 3)
+    tile = next(t for t in rc.rank(cat, led, T0).tiles if t.anime_id == 3)
     assert [ln.facts for ln in tile.lines if ln.concept == "watchlist"] == [{"priority": 1, "list_id": 7, "listed_ago": 0}]
-    m = rc._replay(cat, led, T0)
+    m = rc._replay(cat, led, T0)[0]
     i = m.M.C.tolist().index(cat.row_of[3])
     assert rc._facts(i, "galaxy", m, cat, 0.5) == {"sector_id": 1, "region_id": 3}
 
@@ -498,7 +501,7 @@ def test_every_line_reads_into_its_schema_line():
     is written."""
     cat = _hot_catalogue(genres=("Comedy",))
     led = _ledger(cat, [], [rc.ListingRow(30, 1, T0 - DAY, None, 7)])
-    m = rc._replay(cat, led, T0)
+    m = rc._replay(cat, led, T0)[0]
     m = m._replace(due={f: np.ones_like(v) for f, v in m.due.items()})
     i = m.M.C.tolist().index(cat.row_of[3])
     schema = {typing.get_args(line.model_fields["concept"].annotation)[0]: line
@@ -530,8 +533,124 @@ def test_hot_anime_follow_the_rest_when_the_setting_is_off():
     anime that isn't hot with it off, which is the only time a tile is in the hot tier."""
     cat = _hot_catalogue()
     led = _ledger(cat, [], [rc.ListingRow(10, 1, T0 - DAY, None)])
-    on, off = rc.rank(cat, led, T0), rc.rank(cat, led, T0, hot=False)
+    on, off = rc.rank(cat, led, T0).tiles, rc.rank(cat, led, T0, hot=False).tiles
     assert on[0].anime_id == 1
     assert off[0].anime_id == 3
     assert {t.anime_id for t in off if t.hot} == {1, 2}
     assert not any(t.hot for t in on)
+
+
+# --- A kept past ----------------------------------------------------------------------------------
+
+N_RUNS = 30
+
+
+@pytest.fixture
+def short_window(monkeypatch):
+    """A short window, so `N_RUNS` runs reach past what a kept past holds one by one; and a count
+    of the moments a replay scores, which a resume must cut to what changed."""
+    monkeypatch.setattr(rc, "RECENT_RUNS", (2, 5))
+    moments = []
+    scored = rc._moment
+
+    def counted(*args, **kwargs):
+        moments.append(args[2])
+        return scored(*args, **kwargs)
+
+    monkeypatch.setattr(rc, "_moment", counted)
+    return moments
+
+
+def _picked_daily():
+    """`N_RUNS` anime finished one a day, each its own run; a few more never picked. Genres,
+    lists and years vary so every tally sees picks, and every timing differs between anime."""
+    anime = range(1, N_RUNS + 6)
+    media = [_media(10 * a, a, episodes=4 + a % 9, year=1996 + 4 * (a % 7)) for a in anime]
+    cat = _catalogue([_star(a, [float(a)], sector=1 + a % 3, genres=(("Drama", "Isekai", "Romance")[a % 3],))
+                      for a in anime], media)
+    ratings = _days(*((10 * a, N_RUNS + 1 - a) for a in range(1, N_RUNS + 1)))
+    listings = [rc.ListingRow(10 * a, 1 + a % 3, T0 - (N_RUNS + 5) * DAY, T0 - (N_RUNS + 1 - a) * DAY, a % 2)
+                for a in range(1, N_RUNS + 1)]
+    return cat, ratings, listings
+
+
+def _kept_at(cat, ratings, listings, runs):
+    """The past an earlier ranking kept, when only the first `runs` anime were finished."""
+    then = T0 - (N_RUNS - runs) * DAY - DAY / 2
+    led = _ledger(cat, ratings[:runs], [x for x in listings if x.since < then])
+    kept = rc.Resume.from_bytes(rc.rank(cat, led, then).kept.to_bytes())
+    assert kept is not None
+    return kept
+
+
+@pytest.mark.parametrize("cached", [1, 4, 5, 6, 10, 11, 19, 20, 21, 29])
+def test_a_resumed_ranking_is_the_full_replay(short_window, cached):
+    """Resumed from a past kept at any point, the ranking and the past it keeps in turn are the
+    full replay's exactly, and only the runs since and now are scored."""
+    cat, ratings, listings = _picked_daily()
+    kept = _kept_at(cat, ratings, listings, cached)
+    led = _ledger(cat, ratings, listings)
+    full = rc.rank(cat, led, T0)
+    short_window.clear()
+    resumed = rc.rank(cat, led, T0, kept=kept)
+    assert resumed.tiles == full.tiles
+    assert len(short_window) == N_RUNS - cached + 1
+    again = rc.rank(cat, led, T0, kept=resumed.kept)
+    assert again.tiles == full.tiles
+    assert again.kept is resumed.kept  # nothing changed since: kept as it is
+
+
+def _dropped(back):
+    """The rating of the run `back` runs before the last, deleted."""
+    def edit(ratings, listings):
+        k = N_RUNS - 1 - back
+        return ratings[:k] + ratings[k + 1:], listings
+    return edit
+
+
+def _unlisted_early(ratings, listings):
+    """The last anime taken off the list four days before it was picked rather than as it was:
+    the runs stay, and the last four read a different list — the one picked that day too, since a
+    list change counts from its own instant."""
+    *rest, last = listings
+    return ratings, [*rest, last._replace(until=T0 - 4 * DAY)]
+
+
+@pytest.mark.parametrize(("edit", "replayed"), [
+    (_dropped(0), 1), (_dropped(4), 5), (_dropped(5), N_RUNS), (_unlisted_early, 5),
+], ids=["last-run", "edge-of-reach", "past-reach", "list-only"])
+def test_an_edit_replays_from_the_edit_within_the_window(short_window, edit, replayed):
+    """An edit within the window's reach replays from the first run it reaches; one further
+    back, in full. Either way the ranking is the full replay's."""
+    cat, ratings, listings = _picked_daily()
+    kept = rc.rank(cat, _ledger(cat, ratings, listings), T0).kept
+    edited = _ledger(cat, *edit(ratings, listings))
+    full = rc.rank(cat, edited, T0)
+    short_window.clear()
+    resumed = rc.rank(cat, edited, T0, kept=kept)
+    assert resumed.tiles == full.tiles
+    assert len(short_window) == replayed
+
+
+def test_a_new_list_replays_in_full(short_window):
+    """A list the kept past has no class for changes its shape."""
+    cat, ratings, listings = _picked_daily()
+    kept = rc.rank(cat, _ledger(cat, ratings, listings), T0).kept
+    led = _ledger(cat, ratings, [*listings, rc.ListingRow(10 * (N_RUNS + 1), 1, T0 - DAY / 2, None, 9)])
+    full = rc.rank(cat, led, T0)
+    short_window.clear()
+    assert rc.rank(cat, led, T0, kept=kept).tiles == full.tiles
+    assert len(short_window) == N_RUNS + 1
+
+
+def test_a_past_another_version_kept_is_none(short_window):
+    """A past kept under another version of the model keeps nothing: its layout may differ, so
+    the next ranking replays in full."""
+    cat, ratings, listings = _picked_daily()
+    blob = rc.rank(cat, _ledger(cat, ratings, listings), T0).kept.to_bytes()
+
+    with np.load(io.BytesIO(blob)) as z:
+        older = io.BytesIO()
+        np.savez_compressed(older, **({k: z[k] for k in z.files} | {"version": np.array("0-older")}))
+    assert rc.Resume.from_bytes(blob) is not None
+    assert rc.Resume.from_bytes(older.getvalue()) is None

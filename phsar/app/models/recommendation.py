@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     UniqueConstraint,
 )
@@ -80,6 +81,18 @@ class RecommendationState(BaseModel):
         Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False,
     )
     inputs_key: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class RecommendationResume(BaseModel):
+    """The past a user's last ranking kept (`recommender_compute.Resume`). Sidecar to `users`,
+    derived whole from the rest."""
+
+    __tablename__ = "recommendation_resume"
+
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False,
+    )
+    state: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)  # `Resume.to_bytes`
 
 
 class RecommendationExposure(BaseModel):

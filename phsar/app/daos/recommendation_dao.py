@@ -43,6 +43,7 @@ from app.models.ratings import Ratings
 from app.models.recommendation import (
     Recommendation,
     RecommendationExposure,
+    RecommendationResume,
     RecommendationState,
     RecommendationVerdict,
 )
@@ -237,6 +238,15 @@ class RecommendationDAO:
                 for t, position in entered
             ])
         await db.execute(update(RecommendationState).where(RecommendationState.user_id == user_id).values(inputs_key=key))
+
+    async def kept(self, db: AsyncSession, user_id: int) -> bytes | None:
+        return await db.scalar(select(RecommendationResume.state).where(RecommendationResume.user_id == user_id))
+
+    async def keep(self, db: AsyncSession, user_id: int, state: bytes) -> None:
+        stmt = pg_insert(RecommendationResume).values(user_id=user_id, state=state, uuid=func.gen_random_uuid())
+        await db.execute(stmt.on_conflict_do_update(
+            index_elements=["user_id"], set_={"state": stmt.excluded.state, "modified_at": func.now()},
+        ))
 
     async def recommended_ids(self, db: AsyncSession, user_id: int, *, per_anime: bool) -> set[int]:
         """The caller's Recommended anime outside the hot tier or, per media, their media."""

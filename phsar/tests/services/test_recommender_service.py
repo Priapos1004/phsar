@@ -8,6 +8,7 @@ import typing
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import numpy as np
 import pytest
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -23,6 +24,7 @@ from app.models.recommendation import (
     Recommendation,
     RecommendationConcept,
     RecommendationExposure,
+    RecommendationResume,
     RecommendationState,
 )
 from app.models.tag import Tag
@@ -38,19 +40,26 @@ from tests._helpers import make_user, media_kwargs
 
 
 class Ranking:
-    """Stands in for `recommender_compute.rank`: returns `tiles` after `delay` seconds and
-    counts its calls."""
+    """Stands in for `recommender_compute.rank`: returns `tiles` after `delay` seconds, counts its
+    calls and records the past each was handed. The past it keeps is named after its call, or with
+    `unchanged` is the one it was handed."""
 
     def __init__(self, monkeypatch, delay: float = 0.0):
         self.calls = 0
         self.delay = delay
         self.tiles: list[rc.Tile] = []
+        self.handed: list[str | None] = []
+        self.unchanged = False
         monkeypatch.setattr(rc, "rank", self)
 
-    def __call__(self, *args, **kwargs):
+    def __call__(self, *args, kept=None, **kwargs):
         self.calls += 1
+        self.handed.append(kept and kept.shape)
         time.sleep(self.delay)
-        return self.tiles
+        if self.unchanged and kept is not None:
+            return rc.Ranking(self.tiles, kept)
+        past = rc.Resume(f"call {self.calls}", 0, np.array([], dtype="U16"), {}, {}, {}, np.zeros(1, dtype=np.int64), {})
+        return rc.Ranking(self.tiles, past)
 
     def rank(self, *anime_ids):
         """Every anime Recommended outside the hot tier, in this order."""
@@ -110,6 +119,32 @@ async def test_the_ranking_recomputes_once_per_change_of_its_inputs(world, monke
     monkeypatch.setattr(recommender_service, "utc_today", lambda: date(2099, 1, 1))
     assert await fresh() == 8
     assert await fresh() == 8
+
+
+async def test_the_next_ranking_resumes_from_the_past_the_last_one_kept(world):
+    """The first ranking replays from nothing; the next, after a new rating, from the past the
+    first kept, and keeps its own in its place."""
+    db, user, _, _, media, ranking = world
+    await recommender_service.ensure_fresh(db, user.id)
+    db.add(Ratings(user_id=user.id, media_id=media[0].id, rating=7.0, watch_status=WatchStatus.completed))
+    await db.flush()
+    await recommender_service.ensure_fresh(db, user.id)
+    assert ranking.handed == [None, "call 1"]
+    kept = rc.Resume.from_bytes(await recommender_service.recommendation_dao.kept(db, user.id))
+    assert kept is not None and kept.shape == "call 2"
+
+
+async def test_an_unchanged_past_is_not_written_again(world, monkeypatch):
+    """A recompute that resumed at the end of the kept past, as a new day's does, leaves the stored
+    one as it is."""
+    db, user, *_, ranking = world
+    await recommender_service.ensure_fresh(db, user.id)
+    writes = []
+    monkeypatch.setattr(recommender_service.recommendation_dao, "keep", lambda *args: writes.append(args))
+    monkeypatch.setattr(recommender_service, "utc_today", lambda: date(2099, 1, 1))
+    ranking.unchanged = True
+    await recommender_service.ensure_fresh(db, user.id)
+    assert ranking.calls == 2 and writes == []
 
 
 async def test_the_history_start_lists_every_rating_in_order_with_the_detected_start(world):
@@ -204,7 +239,7 @@ async def test_a_deleted_account_leaves_no_recommender_rows(world):
     ranking.rank(anime[0].id, anime[1].id)
     await recommender_service.ensure_fresh(db, user.id)
     await UserDAO().delete(db, user)
-    for model in (Recommendation, RecommendationState, RecommendationExposure, WatchlistEvent):
+    for model in (Recommendation, RecommendationState, RecommendationResume, RecommendationExposure, WatchlistEvent):
         assert await db.scalar(select(func.count()).select_from(model).where(model.user_id == user.id)) == 0
 
 

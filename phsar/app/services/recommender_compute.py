@@ -7,6 +7,7 @@ from the app: the rows arrive with the app's own definitions resolved
 """
 
 import hashlib
+import io
 import math
 from bisect import bisect_left
 from collections import defaultdict
@@ -149,7 +150,7 @@ class Catalogue(NamedTuple):
     mal: np.ndarray  # NaN when unscored
     votes: np.ndarray
     genres: np.ndarray  # (anime, genre) bool
-    position_of: dict[int, int]
+    position_of: dict[int, int]  # in position order
     media_row: np.ndarray
     main: np.ndarray
     hours: np.ndarray  # imputed where MAL leaves a count out
@@ -754,32 +755,68 @@ def own_percentiles(cat: Catalogue, rated: np.ndarray, scores: np.ndarray, dropp
 
 
 class _Tally:
-    """One factor's O and E, summed per run: λ at any decision pools them with `RECENCY`'s
-    weights, and a taste facet's import at the oldest weight, under one shrinkage toward the
-    prior — so a window counts by its own evidence and nothing is shrunk twice."""
+    """One factor's O and E per run: λ at a decision pools them with `RECENCY`'s weights, and a
+    taste facet's import at the oldest weight, under one shrinkage toward the prior — so a window
+    counts by its own evidence and nothing is shrunk twice.
 
-    def __init__(self, prior, kappa: float, runs: int):
+    The window's runs and as many again stay one by one, in float32; the runs before the window
+    and before the kept ones are running totals, each added to in run order. A past rebuilt from
+    what a `Resume` keeps therefore sums exactly as a full replay does, and no window subtracts two
+    totals."""
+
+    def __init__(self, prior, kappa: float, capacity: int, first: int = 0, rows=None, gone=None):
         self.prior = np.asarray(prior, dtype=float)
         self.kappa = kappa
-        self.O = np.zeros((runs + 1, len(self.prior)))
-        self.E = np.zeros_like(self.O)
+        k = len(self.prior)
+        kept = np.zeros((0, 2, k), dtype=np.float32) if rows is None else rows
+        self.buf = np.zeros((len(kept) + capacity, 2, k), dtype=np.float32)
+        self.buf[:len(kept)] = kept
+        self.base, self.first, self.hi = first, first, len(kept)  # buf[i] is run base + i, kept from first
+        self.gone = np.zeros((2, k), dtype=np.float32) if gone is None else gone.copy()
+        # The runs before the window, added in run order from the total before the kept ones,
+        # which a restore point therefore must not be within the window of.
+        assert first == 0 or self.runs - RECENT_RUNS[1] >= first
+        self.older = self.gone.copy()
+        for r in range(first, max(self.runs - RECENT_RUNS[1], 0)):
+            self.older += self.buf[r - first]
 
-    def record(self, j: int, obs=0.0, exp=0.0) -> None:
-        self.O[j + 1] = self.O[j] + obs
-        self.E[j + 1] = self.E[j] + exp
+    @property
+    def runs(self) -> int:
+        return self.base + self.hi
 
-    def pooled(self, j: int, imported: tuple[np.ndarray, np.ndarray] | None = None) -> tuple[np.ndarray, np.ndarray]:
-        a, b = max(j - RECENT_RUNS[1], 0), max(j - RECENT_RUNS[0], 0)
-        recent, middle, old = RECENCY
-        obs = old * self.O[a] + middle * (self.O[b] - self.O[a]) + recent * (self.O[j] - self.O[b])
-        exp = old * self.E[a] + middle * (self.E[b] - self.E[a]) + recent * (self.E[j] - self.E[b])
+    @property
+    def kept(self) -> np.ndarray:
+        """The runs kept one by one: what a `Resume` keeps with `gone`."""
+        return self.buf[self.first - self.base:self.hi]
+
+    def _at(self, run: int) -> int:
+        return max(run, self.first) - self.base
+
+    def record(self, obs=0.0, exp=0.0) -> None:
+        self.buf[self.hi, 0], self.buf[self.hi, 1] = obs, exp
+        self.hi += 1
+        leaving = self.runs - 1 - RECENT_RUNS[1]  # the run this one pushes out of the window
+        if leaving >= 0:
+            self.older += self.buf[self._at(leaving)]
+        # Twice the window, so an edit as far back as the window reaches replays from the edit.
+        if self.runs - self.first > 2 * RECENT_RUNS[1]:
+            self.gone += self.buf[self.first - self.base]
+            self.first += 1
+
+    def pooled(self, imported: tuple[np.ndarray, np.ndarray] | None = None) -> tuple[np.ndarray, np.ndarray]:
+        p = self.runs
+        recent_w, middle_w, old_w = RECENCY
+        a, b = self._at(p - RECENT_RUNS[1]), self._at(p - RECENT_RUNS[0])
+        middle = self.buf[a:b].sum(axis=0, dtype=np.float64)
+        recent = self.buf[b:self.hi].sum(axis=0, dtype=np.float64)
+        obs, exp = old_w * self.older.astype(np.float64) + middle_w * middle + recent_w * recent
         if imported is not None:
-            obs, exp = obs + old * imported[0], exp + old * imported[1]
+            obs, exp = obs + old_w * imported[0], exp + old_w * imported[1]
         return obs, exp
 
-    def lam(self, j: int, imported=None, prior: np.ndarray | None = None) -> np.ndarray:
+    def lam(self, imported=None, prior: np.ndarray | None = None) -> np.ndarray:
         m = self.prior if prior is None else prior
-        obs, exp = self.pooled(j, imported)
+        obs, exp = self.pooled(imported)
         return (obs + self.kappa * m) / (exp + self.kappa)
 
 
@@ -986,9 +1023,132 @@ def _visit(j: int, run: Run, M: _Moment, cat: Catalogue, led: Ledger, last: dict
     visits["finale_fresh" if fresh else "finale_sequel"].append((float(u[0]), int(cls[0]), j))
 
 
-def _replay(cat: Catalogue, led: Ledger, now: float) -> _Now | None:
+# --- A kept past ---------------------------------------------------------------------------------
+# Position p is the past before run p: what the replay knows when it scores run p's decision.
+
+_VISITED = ("release", "finale_fresh", "finale_sequel")
+
+
+class Resume(NamedTuple):
+    """A user's replayed past, kept so the next ranking replays only what changed since:
+    docs/features/recommender.md, "Serving". A change to its layout bumps `VERSION`, which a kept
+    past is checked against."""
+    shape: str  # the tallies' classes and what a past moment reads beside the history (`_shape`)
+    runs: int  # the runs replayed
+    prints: np.ndarray  # `_prints` from `lowest` on
+    rows: dict[str, np.ndarray]  # per tally, the runs kept one by one: their (O, E)
+    gone: dict[str, np.ndarray]  # per tally, the total of the runs before them
+    last: dict[str, np.ndarray]  # per `_visit` clock, its values at each position from `lowest` on
+    visit_len: np.ndarray  # per such position, how many visits each `_VISITED` facet held
+    visits: dict[str, np.ndarray]  # per `_VISITED` facet, every visit's (u, class, run)
+
+    @property
+    def first(self) -> int:
+        """The first run kept one by one."""
+        return self.runs - len(next(iter(self.rows.values())))
+
+    @property
+    def lowest(self) -> int:
+        """The first position a replay can resume from."""
+        return self.runs - len(self.visit_len) + 1
+
+    def to_bytes(self) -> bytes:
+        arrays: dict[str, Any] = {
+            "version": np.array(version()), "shape": np.array(self.shape), "runs": np.array(self.runs), "prints": self.prints,
+            "visit_len": self.visit_len, **{f"last.{k}": v for k, v in self.last.items()},
+            **{f"rows.{k}": v for k, v in self.rows.items()}, **{f"gone.{k}": v for k, v in self.gone.items()},
+            **{f"visits.{k}": v for k, v in self.visits.items()},
+        }
+        out = io.BytesIO()
+        np.savez_compressed(out, **arrays)
+        return out.getvalue()
+
+    @classmethod
+    def from_bytes(cls, blob: bytes) -> "Resume | None":
+        """None for a past another `version()` kept, whose layout and numbers may both differ: the
+        next ranking replays in full and keeps its own."""
+        with np.load(io.BytesIO(blob), allow_pickle=False) as z:
+            if str(z["version"]) != version():
+                return None
+
+            def part(prefix: str) -> dict[str, np.ndarray]:
+                return {k.removeprefix(prefix): z[k] for k in z.files if k.startswith(prefix)}
+
+            return cls(
+                str(z["shape"]), int(z["runs"]), z["prints"], part("rows."), part("gone."), part("last."),
+                z["visit_len"], part("visits."),
+            )
+
+
+def _shape(cat: Catalogue, led: Ledger, tags: list[int | None]) -> str:
+    """What a kept past depends on beside the user's own history: a change replays in full."""
+    return hashlib.sha256(repr((
+        cat.genre_names, np.unique(cat.sector).tolist(), np.unique(cat.region).tolist(), tags,
+        led.listed_from,
+    )).encode()).hexdigest()[:16]
+
+
+def _prints(cat: Catalogue, led: Ledger, natural: set[int]) -> list[str]:
+    """Per position, a fingerprint of the history before it: the runs so far and every rating
+    (natural or not) and watchlist change their decisions read. Media and anime go by id, not by
+    catalogue position, which moves as the catalogue grows. Where two lists of prints part is the
+    first position a replay redoes."""
+    mid = np.fromiter(cat.position_of, np.int64, len(cat.position_of))
+    # A moment reads a rating from before it (`_moment`) but a list change from its own instant on
+    # (`_active`): at one instant, list changes come first, (t, 0) < (t, 1) ≤ (run.t, 1).
+    items = sorted(
+        (item[0], repr(item)) for item in [
+            ((t, 1), int(mid[p]), st, rt, p in natural)
+            for p, t, st, rt in zip(led.position.tolist(), led.t.tolist(), led.status.tolist(), led.rating.tolist(), strict=True)
+        ] + [((since, 0), "listed", int(mid[p]), prio, tag) for p, prio, since, _, tag in led.listed]
+        + [((until, 0), "unlisted", int(mid[p])) for p, _, _, until, _ in led.listed if until < math.inf]
+    )
+    h = hashlib.blake2b(digest_size=8)
+    prints = [h.hexdigest()]
+    k = 0
+    for run in led.runs:
+        while k < len(items) and items[k][0] < (run.t, 1):
+            h.update(items[k][1].encode())
+            k += 1
+        events = [(e.t, e.end, e.hours, mid[list(e.media)].tolist()) for e in led.natural[run.first: run.last + 1]]
+        h.update(repr((int(cat.anime_id[run.row]), events)).encode())
+        prints.append(h.hexdigest())
+    return prints
+
+
+def _restore_point(kept: Resume | None, shape: str, prints: list[str]) -> int:
+    """The latest position `kept` holds whose history is unchanged: 0, a full replay, when it holds
+    none — a change before its reach, a new shape or nothing kept."""
+    if kept is None or kept.shape != shape:
+        return 0
+    for p in range(min(kept.runs, len(prints) - 1), kept.lowest - 1, -1):
+        if prints[p] == kept.prints[p - kept.lowest]:
+            return p
+    return 0
+
+
+def _keep(
+    shape: str, prints: list[str], tallies: dict[str, _Tally],
+    snapshots: dict[int, tuple[dict[str, np.ndarray], np.ndarray]], visits: dict[str, list[tuple[float, int, int]]],
+) -> Resume:
+    """The past to keep at the end of a replay: every position snapshotted is one a later replay
+    can resume from."""
+    runs = len(prints) - 1
+    lowest = min(snapshots)
+    positions = range(lowest, runs + 1)
+    return Resume(
+        shape, runs, np.array(prints[lowest:], dtype="U16"),
+        {name: t.kept for name, t in tallies.items()}, {name: t.gone for name, t in tallies.items()},
+        {f: np.stack([snapshots[p][0][f] for p in positions]) for f in snapshots[runs][0]},
+        np.stack([snapshots[p][1] for p in positions]),
+        {f: np.array(visits[f], dtype=float).reshape(-1, 3) for f in _VISITED},
+    )
+
+
+def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None) -> tuple[_Now | None, Resume]:
     """Walk the user's runs in order, scoring each decision with what came before it and then
-    adding its pick's O and E; return the model at `now`, None when nothing is a candidate."""
+    adding its pick's O and E; return the model at `now` (None when nothing is a candidate) and
+    the past to keep. With `kept`, the walk starts where the history last changed, if it can."""
     runs = led.runs
     R = len(runs)
     run_t0 = np.array([r.t for r in runs], dtype=float)
@@ -996,25 +1156,37 @@ def _replay(cat: Catalogue, led: Ledger, now: float) -> _Now | None:
     tag_ix = {t: i for i, t in enumerate(tags)}
     nG, nB, nT = cat.genres.shape[1], cat.mal_band.shape[1], len(tags)
     nS, nR = int(cat.sector_ix.max(initial=-1)) + 1, int(cat.region_ix.max(initial=-1)) + 1
-    finale_prior = _finale_prior()
-    est = {
-        "priority": _Tally(PRIORITY_PRIOR, KAPPA_STRUCT, R),
-        "list": _Tally(np.ones(nT), KAPPA_TASTE, R),
-        "entry_age": _Tally(_entry_age_prior(), KAPPA_STRUCT, R),
-        "continuation": _Tally(CONTINUATION_PRIOR, KAPPA_STRUCT, R),
-        "momentum": _Tally(np.ones(len(_grid["momentum"].g)), KAPPA_TASTE, R),
-        "finale_fresh": _Tally(finale_prior, KAPPA_STRUCT, R),
-        "finale_sequel": _Tally(finale_prior, KAPPA_STRUCT, R),
-        "release": _Tally(np.ones(len(_grid["release"].g) + 1), KAPPA_TASTE, R),
-        "genre": _Tally(np.ones(nG), KAPPA_TASTE, R),
-        "sector": _Tally(np.ones(nS), KAPPA_TASTE, R),
-        "region": _Tally(np.ones(nR), KAPPA_TASTE, R),
-        "length": _Tally(np.ones(len(_grid["length"].g)), KAPPA_TASTE, R),
-        "mal": _Tally(np.ones(nB), KAPPA_TASTE, R),
-    }
-    due = {f: _Tally(np.ones(len(_grid["dueness"].g) + 1), KAPPA_TASTE, R) for f in DUE}
-
     natural_pos = {p for e in led.natural for p in e.media}
+    shape, prints = _shape(cat, led, tags), _prints(cat, led, natural_pos)
+    start = _restore_point(kept, shape, prints)
+    reach = R - RECENT_RUNS[1]  # the first position a later replay may resume from
+
+    def from_start(name: str, prior, kappa: float) -> _Tally:
+        if not start:
+            return _Tally(prior, kappa, R)
+        assert kept is not None
+        first = kept.first
+        return _Tally(prior, kappa, R - start, first, kept.rows[name][:start - first], kept.gone[name])
+
+    finale_prior = _finale_prior()
+    est = {f: from_start(f, prior, kappa) for f, (prior, kappa) in {
+        "priority": (PRIORITY_PRIOR, KAPPA_STRUCT),
+        "list": (np.ones(nT), KAPPA_TASTE),
+        "entry_age": (_entry_age_prior(), KAPPA_STRUCT),
+        "continuation": (CONTINUATION_PRIOR, KAPPA_STRUCT),
+        "momentum": (np.ones(len(_grid["momentum"].g)), KAPPA_TASTE),
+        "finale_fresh": (finale_prior, KAPPA_STRUCT),
+        "finale_sequel": (finale_prior, KAPPA_STRUCT),
+        "release": (np.ones(len(_grid["release"].g) + 1), KAPPA_TASTE),
+        "genre": (np.ones(nG), KAPPA_TASTE),
+        "sector": (np.ones(nS), KAPPA_TASTE),
+        "region": (np.ones(nR), KAPPA_TASTE),
+        "length": (np.ones(len(_grid["length"].g)), KAPPA_TASTE),
+        "mal": (np.ones(nB), KAPPA_TASTE),
+    }.items()}
+    due = {f: from_start(f"due.{f}", np.ones(len(_grid["dueness"].g) + 1), KAPPA_TASTE) for f in DUE}
+    tallies = {**est, **{f"due.{f}": t for f, t in due.items()}}
+
     first: dict[int, float] = {}
     for p, t_ in zip(led.position.tolist(), led.t.tolist(), strict=True):
         if p not in natural_pos:
@@ -1038,17 +1210,29 @@ def _replay(cat: Catalogue, led: Ledger, now: float) -> _Now | None:
         "length": np.full(len(LENGTH_BUCKETS) + 1, -1), "mal": np.full(nB, -1), "list": np.full(nT, -1),
         "continuation": np.full(2, -1),
     }
-    visits: dict[str, list[tuple[float, int, int]]] = {f: [] for f in ("release", "finale_fresh", "finale_sequel")}
-    for j in range(R + 1):
+    visits: dict[str, list[tuple[float, int, int]]] = {f: [] for f in _VISITED}
+    # Per position within reach, the clocks and the visit counts a replay from there starts with.
+    snapshots: dict[int, tuple[dict[str, np.ndarray], np.ndarray]] = {}
+    if start:
+        assert kept is not None
+        for p in range(max(kept.lowest, reach), start):
+            snapshots[p] = ({f: v[p - kept.lowest] for f, v in kept.last.items()}, kept.visit_len[p - kept.lowest])
+        last = {f: v[start - kept.lowest].copy() for f, v in kept.last.items()}
+        for f, n_ in zip(_VISITED, kept.visit_len[start - kept.lowest].tolist(), strict=True):
+            visits[f] = [(u, int(c), int(r)) for u, c, r in kept.visits[f][:n_].tolist()]
+    m: _Now | None = None
+    for j in range(start, R + 1):
         at_now = j == R
+        if j >= reach:
+            snapshots[j] = ({f: v.copy() for f, v in last.items()}, np.array([len(visits[f]) for f in _VISITED]))
         t = now if at_now else runs[j].t
         M = _moment(cat, led, t, runs[j - 1].row if 0 < j < R else None, tag_ix, now=at_now)
         C, n = M.C, len(M.C)
         if at_now and not n:
-            return None
+            break
         if not at_now and runs[j].row not in C:  # a pick that was no candidate: nothing to weigh
-            for tally in (*est.values(), *due.values()):
-                tally.record(j)
+            for tally in tallies.values():
+                tally.record()
             _visit(j, runs[j], M, cat, led, last, visits, False)
             continue
 
@@ -1110,7 +1294,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float) -> _Now | None:
             if parent is not None and parent.any():  # a nested factor's prior shape averages ×1 over its parent
                 m_b = np.exp(_klog(_grid[f], np.log(est[f].prior), *enc[f]))
                 prior = est[f].prior / float((w[parent] * m_b[parent]).sum() / w[parent].sum())
-            lam = est[f].lam(j, level.get(f), prior)
+            lam = est[f].lam(level.get(f), prior)
             lams[f] = lam
             e, ll = enc[f], np.log(lam)
             if f == "genre":
@@ -1150,7 +1334,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float) -> _Now | None:
             items[f] = (c, Wm[c, v], lx[v], v, since[v])
             if f == "mal":
                 mal_since = since
-        for f in ("release", "finale_fresh", "finale_sequel"):
+        for f in _VISITED:
             u, cls = enc[f]
             since = np.zeros(n)
             bw = _grid[f].bw
@@ -1173,7 +1357,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float) -> _Now | None:
         due_top: dict[str, tuple[np.ndarray, np.ndarray]] = {}
         for f in DUE:
             c, w_, lx, value, ago = items[f]
-            logD = np.log(due[f].lam(j))
+            logD = np.log(due[f].lam())
             li = np.where(np.isnan(lx), logD[-1], _grid["dueness"].at(logD[:-1], np.nan_to_num(lx)))
             num, den = np.zeros(n), np.zeros(n)
             weight = np.abs(li) if f == "genre" else w_  # genres reduce as `genre_reduce` does
@@ -1191,10 +1375,11 @@ def _replay(cat: Catalogue, led: Ledger, now: float) -> _Now | None:
 
         if at_now:
             bonus, predicted, near = _bonuses(cat, led, M, cont)
-            return _Now(
+            m = _Now(
                 M, j, static, dueness, bonus, predicted, near, listed, cont, eligible, momentum_runs, entry_runs,
                 tag_c, tags, lams["genre"], enc, mal_since, due_top,
             )
+            break
 
         # This decision's O and E, now that its estimate has been used: each factor among the
         # candidates it reads, when the pick is one of them, so a parent is never counted twice;
@@ -1211,21 +1396,21 @@ def _replay(cat: Catalogue, led: Ledger, now: float) -> _Now | None:
         for f, tally in est.items():
             sub = within[f]
             if sub is None:
-                tally.record(j)
+                tally.record()
                 continue
             w = _norm(before_f[f][sub])
             e = enc[f]
             if isinstance(e, tuple):
                 u, cls = e
                 extra = len(tally.prior) - len(_grid[f].g)
-                tally.record(j, _kvec(_grid[f], u[[pi]], cls[[pi]], extra), _kvec(_grid[f], u[sub], cls[sub], extra, w))
+                tally.record(_kvec(_grid[f], u[[pi]], cls[[pi]], extra), _kvec(_grid[f], u[sub], cls[sub], extra, w))
             else:
-                tally.record(j, e[pi], w @ e[sub])
+                tally.record(e[pi], w @ e[sub])
         for f, tally in due.items():
             c, w_, lx, *_ = items[f]
             sub = within[f]
             if sub is None:
-                tally.record(j)
+                tally.record()
                 continue
             insub = np.zeros(n, dtype=bool)
             insub[sub] = True
@@ -1238,9 +1423,11 @@ def _replay(cat: Catalogue, led: Ledger, now: float) -> _Now | None:
             mine = c == pi
             lxo, wo = lx[mine], w_[mine]
             dated = ~np.isnan(lxo)
-            tally.record(j, np.r_[_grid["dueness"].density(lxo[dated], wo[dated]), wo[~dated].sum()], E)
+            tally.record(np.r_[_grid["dueness"].density(lxo[dated], wo[dated]), wo[~dated].sum()], E)
         _visit(j, runs[j], M, cat, led, last, visits, True)
-    return None  # unreachable: the loop returns at now
+    # Handed back as the same object when nothing was replayed, which the service reads to skip
+    # writing it again.
+    return m, kept if kept is not None and start == R == kept.runs else _keep(shape, prints, tallies, snapshots, visits)
 
 
 class Line(NamedTuple):
@@ -1368,12 +1555,18 @@ def _lines(i: int, logs: dict[str, float], m: _Now, cat: Catalogue, rate: float)
     )
 
 
-def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True) -> list[Tile]:
+class Ranking(NamedTuple):
+    tiles: list[Tile]
+    kept: Resume  # the past to resume the next ranking from
+
+
+def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True, kept: Resume | None = None) -> Ranking:
     """The user's whole ranking at `now`: every candidate with its verdict and its reasons. With
-    `hot` on, all of them by score; off, the anime that aren't hot by score, then the hot ones."""
-    m = _replay(cat, led, now)
+    `hot` on, all of them by score; off, the anime that aren't hot by score, then the hot ones.
+    `kept` is a past an earlier ranking kept, replayed only from where the history changed."""
+    m, past = _replay(cat, led, now, kept)
     if m is None:
-        return []
+        return Ranking([], past)
     n = len(m.M.C)
     conc = {c: np.zeros(n) for c in CONCEPTS}
     for parts in (m.static, m.due):
@@ -1422,4 +1615,4 @@ def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True) -> list[T
             heading=max(lifting, key=logs.__getitem__) if lifting else None,
             lines=_lines(i, logs, m, cat, rate),
         ))
-    return tiles
+    return Ranking(tiles, past)
