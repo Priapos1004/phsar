@@ -702,7 +702,8 @@ export type JobKind =
 	| 'upcoming_sweep'
 	| 'backup'
 	| 'restore'
-	| 'galaxy_rebuild';
+	| 'galaxy_rebuild'
+	| 'recommender_refresh';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed';
 
 // Mirrors backend `job_worker.ERROR_CATEGORY_*`. Keep both sides in sync —
@@ -732,6 +733,19 @@ export interface BackupResultSummary extends JobResultSummary {
 export interface RestoreResultSummary extends JobResultSummary {
 	restored_from?: string;
 	pre_restore_snapshot?: string | null;
+}
+
+// Shapes: `recommender_dispatcher._summary` and `_failure`.
+export interface RecommenderRefreshFailure {
+	user_uuid: string;
+	error: string;
+	at: string;
+}
+
+export interface RecommenderRefreshSummary extends JobResultSummary {
+	users?: number;
+	refreshed?: number;
+	failed_users?: RecommenderRefreshFailure[];
 }
 
 export interface GalaxyRebuildSummary extends JobResultSummary {

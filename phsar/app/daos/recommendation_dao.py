@@ -1,13 +1,11 @@
-import typing
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any, TypeVar
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
     REAL,
-    Table,
-    bindparam,
+    Select,
     case,
     cast,
     delete,
@@ -49,20 +47,26 @@ from app.models.recommendation import (
 )
 from app.models.tag import Tag
 from app.models.user_settings import NameLanguage, UserSettings
+from app.models.users import Users
 from app.models.watchlist_event import WatchlistEvent
 from app.services.recommender_compute import Line, MediaRow, StarRow, Tile
 
 # A recommender genre set is the anime's genres and themes, the tags the app lists together.
 _GENRE_KINDS = (GenreType.Genres, GenreType.Themes)
 ROW = 25  # the Home row's length, the frontend's `ROW_SIZE`: the stretch the exposure log covers
-_T = TypeVar("_T", Tile, Row)
 
 
-def _row(tiles: Sequence[_T]) -> list[_T]:
-    """The Home row in order, from stored rows or tiles: the first `ROW` Recommended outside the
-    hot tier, as `recommended_ids` and the `for_you` sort give it."""
-    ranked = sorted(tiles, key=lambda t: t.rank)
-    return [t for t in ranked if t.verdict == RecommendationVerdict.RECOMMENDED and not t.hot][:ROW]
+def _recommended(user_id: int) -> tuple:
+    """The user's Recommended outside the hot tier: the `recommended` filter, and by rank the Home
+    row."""
+    return (
+        Recommendation.user_id == user_id, Recommendation.verdict == RecommendationVerdict.RECOMMENDED,
+        Recommendation.hot.is_(False),
+    )
+
+
+def _state(user_id: int) -> Select:
+    return select(RecommendationState.inputs_key, RecommendationState.exposed).where(RecommendationState.user_id == user_id)
 
 
 def _stored(line: Line) -> dict[str, Any]:
@@ -189,30 +193,22 @@ class RecommendationDAO:
         )
         return (await db.execute(stmt)).one()
 
-    async def stored_key(self, db: AsyncSession, user_id: int) -> str | None:
-        return await db.scalar(select(RecommendationState.inputs_key).where(RecommendationState.user_id == user_id))
+    async def stored(self, db: AsyncSession, user_id: int) -> Row | None:
+        """The state row's `inputs_key` and `exposed`."""
+        return (await db.execute(_state(user_id))).one_or_none()
 
-    async def lock(self, db: AsyncSession, user_id: int) -> str:
-        """The stored key, read under a lock on the user's state row (created empty if
-        missing), so two recomputes for one user queue rather than race."""
+    async def lock(self, db: AsyncSession, user_id: int) -> Row:
+        """`stored`, read under a lock on the user's state row (created empty if missing), so two
+        recomputes or two exposure logs for one user queue rather than race."""
         await db.execute(
             pg_insert(RecommendationState).values(user_id=user_id, inputs_key="", uuid=func.gen_random_uuid())
             .on_conflict_do_nothing(index_elements=["user_id"])
         )
-        key = await db.scalar(
-            select(RecommendationState.inputs_key).where(RecommendationState.user_id == user_id).with_for_update()
-        )
-        assert key is not None  # the row exists: inserted above or already there
-        return key
+        return (await db.execute(_state(user_id).with_for_update())).one()
 
-    async def replace(self, db: AsyncSession, user_id: int, tiles: list[Tile], key: str, now: datetime) -> None:
-        """Store a new ranking whole and log the row's exposure against the one it replaces:
-        docs/features/recommender.md, "Serving"."""
-        replaced = await db.execute(
-            delete(Recommendation).where(Recommendation.user_id == user_id)
-            .returning(Recommendation.anime_id, Recommendation.rank, Recommendation.verdict, Recommendation.hot)
-        )
-        shown = {r.anime_id for r in _row(replaced.all())}
+    async def replace(self, db: AsyncSession, user_id: int, tiles: list[Tile], key: str) -> None:
+        """Store a new ranking whole, its row not yet logged."""
+        await db.execute(delete(Recommendation).where(Recommendation.user_id == user_id))
         if tiles:
             # executemany: one statement per row would cost a round-trip each.
             await db.execute(insert(Recommendation), [
@@ -220,24 +216,40 @@ class RecommendationDAO:
                  "heading": t.heading, "lines": [_stored(line) for line in t.lines]}
                 for t in tiles
             ])
-        row = list(enumerate(_row(tiles), start=1))
-        if stays := [(t.anime_id, position) for position, t in row if t.anime_id in shown]:
-            exposure = typing.cast(Table, RecommendationExposure.__table__)
-            latest = select(func.max(exposure.c.id)).where(
-                exposure.c.user_id == user_id, exposure.c.anime_id == bindparam("anime"),
-            ).scalar_subquery()
-            await db.execute(
-                update(exposure).where(exposure.c.id == latest)
-                .values(best_rank=func.least(exposure.c.best_rank, bindparam("rank")), modified_at=now),
-                [{"anime": anime, "rank": position} for anime, position in stays],
-            )
-        if entered := [(t, position) for position, t in row if t.anime_id not in shown]:
-            await db.execute(insert(RecommendationExposure), [
-                {"user_id": user_id, "anime_id": t.anime_id, "best_rank": position, "concept": t.heading,
-                 "created_at": now, "modified_at": now}
-                for t, position in entered
-            ])
-        await db.execute(update(RecommendationState).where(RecommendationState.user_id == user_id).values(inputs_key=key))
+        await db.execute(update(RecommendationState).where(RecommendationState.user_id == user_id).values(
+            inputs_key=key, exposed=False,
+        ))
+
+    async def expose(self, db: AsyncSession, user_id: int, now: datetime) -> None:
+        """Log the stored ranking's row as seen, against the row last logged: docs/features/recommender.md,
+        "Serving"."""
+        stretch = RecommendationExposure
+        shown = {anime: (id_, best) for anime, id_, best in (await db.execute(
+            select(stretch.anime_id, stretch.id, stretch.best_rank).where(stretch.user_id == user_id, stretch.open)
+        )).tuples().all()}
+        row = list(enumerate((await db.execute(
+            select(Recommendation.anime_id, Recommendation.heading).where(*_recommended(user_id))
+            .order_by(Recommendation.rank).limit(ROW)
+        )).all(), start=1))
+        in_row = {t.anime_id for _, t in row}
+        if left := [id_ for anime, (id_, _) in shown.items() if anime not in in_row]:
+            await db.execute(update(stretch).where(stretch.id.in_(left)).values(open=False))
+        # Bulk updates by primary key: one statement for the row, not one per anime.
+        if stays := [{"id": shown[t.anime_id][0], "best_rank": min(shown[t.anime_id][1], position), "last_seen_at": now}
+                     for position, t in row if t.anime_id in shown]:
+            await db.execute(update(stretch), stays)
+        if entered := [{"user_id": user_id, "anime_id": t.anime_id, "best_rank": position, "concept": t.heading,
+                        "created_at": now, "last_seen_at": now, "open": True}
+                       for position, t in row if t.anime_id not in shown]:
+            await db.execute(insert(stretch), entered)
+        await db.execute(update(RecommendationState).where(RecommendationState.user_id == user_id).values(exposed=True))
+
+    async def ranked_users(self, db: AsyncSession) -> Sequence[Row]:
+        """Every user with a stored ranking: `id`, `uuid`."""
+        return (await db.execute(
+            select(Users.id, Users.uuid).join(RecommendationState, RecommendationState.user_id == Users.id)
+            .order_by(Users.id)
+        )).all()
 
     async def kept(self, db: AsyncSession, user_id: int) -> bytes | None:
         return await db.scalar(select(RecommendationResume.state).where(RecommendationResume.user_id == user_id))
@@ -250,10 +262,7 @@ class RecommendationDAO:
 
     async def recommended_ids(self, db: AsyncSession, user_id: int, *, per_anime: bool) -> set[int]:
         """The caller's Recommended anime outside the hot tier or, per media, their media."""
-        recommended = select(Recommendation.anime_id).where(
-            Recommendation.user_id == user_id, Recommendation.verdict == RecommendationVerdict.RECOMMENDED,
-            Recommendation.hot.is_(False),
-        )
+        recommended = select(Recommendation.anime_id).where(*_recommended(user_id))
         if not per_anime:
             recommended = select(Media.id).where(Media.anime_id.in_(recommended))
         return set((await db.execute(recommended)).scalars())

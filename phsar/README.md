@@ -164,6 +164,7 @@ phsar/
 │       ├── progress_reporter.py
 │       ├── rating_service.py
 │       ├── recommender_compute.py
+│       ├── recommender_dispatcher.py
 │       ├── recommender_service.py
 │       ├── relation_classifier.py
 │       ├── save_service.py
@@ -912,6 +913,8 @@ erDiagram
         integer user_id FK
         integer anime_id FK
         integer best_rank
+        timestamp_with_time_zone last_seen_at
+        boolean open
         recommendation_concept concept
     }
     recommendation_resume {
@@ -923,6 +926,7 @@ erDiagram
         integer id PK
         integer user_id FK, UK
         varchar inputs_key
+        boolean exposed
     }
     recommendations {
         integer id PK

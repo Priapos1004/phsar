@@ -3,7 +3,7 @@ commits to, and the ranking over them (`rank`), as docs/features/recommender.md 
 
 Like `galaxy_compute`, whose `distances` it compares stars with, it imports nothing else
 from the app: the rows arrive with the app's own definitions resolved
-(`recommender_service.load_inputs`), so it can replay any past moment.
+(`recommender_service.load_catalogue`, `load_ledger`), so it can replay any past moment.
 """
 
 import hashlib

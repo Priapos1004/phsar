@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.daos.recommendation_dao import ROW
 from app.daos.search_filters import SEASON_KEY
 from app.daos.user_dao import UserDAO
+from app.exceptions import RecommenderRefreshStoppedError
 from app.models.anime import Anime
 from app.models.galaxy import GalaxyFit, GalaxyGroup, GalaxyStar
 from app.models.media import Media, SeasonType
@@ -34,9 +35,9 @@ from app.models.watchlist import Watchlist
 from app.models.watchlist_event import WatchlistEvent
 from app.schemas.recommendation_schema import ReasonLine, Timing
 from app.services import recommender_compute as rc
-from app.services import recommender_service
+from app.services import recommender_dispatcher, recommender_service
 from app.services.filter_service import chronological_media_key
-from tests._helpers import make_user, media_kwargs
+from tests._helpers import NoopProgressReporter, fake_job, make_user, media_kwargs
 
 
 class Ranking:
@@ -147,6 +148,71 @@ async def test_an_unchanged_past_is_not_written_again(world, monkeypatch):
     assert ranking.calls == 2 and writes == []
 
 
+async def test_a_refresh_replays_from_nothing_and_leaves_its_row_to_the_next_read(world):
+    """A refresh replays even a fresh ranking from nothing and logs no exposure. The next read logs
+    its row, though its inputs are the ones the last read logged, and a read after that nothing."""
+    db, user, _, anime, _, ranking = world
+    a, b, _ = (x.id for x in anime)
+    ranking.rank(a)
+    await recommender_service.ensure_fresh(db, user.id)
+    ranking.rank(b)
+    await recommender_service.refresh(db, user.id, await recommender_service.load_catalogue(db))
+    assert ranking.handed == [None, None]
+    kept = rc.Resume.from_bytes(await recommender_service.recommendation_dao.kept(db, user.id))
+    assert kept is not None and kept.shape == "call 2"
+    assert (await _stretches(db, user))[0] == [(a, 1)]
+    await recommender_service.ensure_fresh(db, user.id)
+    logged, at = await _stretches(db, user)
+    assert logged == [(a, 1), (b, 1)]
+    await recommender_service.ensure_fresh(db, user.id)
+    assert ranking.calls == 2 and (await _stretches(db, user))[1] == at
+
+
+@pytest.mark.parametrize("failing", [(0, 2), (0, 1)])
+async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(db_engine, monkeypatch, failing):
+    """Every user with a ranking is replayed in full; a failing one is recorded by uuid and the rest
+    go on, a success between two failures included, and two in a row stop the job with what it had.
+    A failure is placed at the innermost line of the app's own code, here past numpy's frames. Runs
+    on committed rows, since a failure rolls the session back, so it cleans up after itself."""
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    async with sessions() as db:
+        users = [await make_user(db, f"rec-refresh-{i}") for i in range(3)]
+        db.add_all(RecommendationState(user_id=u.id, inputs_key="") for u in users)
+        await db.commit()
+    bad = {users[i].id for i in failing}
+    seen = []
+
+    async def refresh(db, user_id, cat):
+        seen.append(user_id)
+        if user_id in bad:
+            rc.Resume.from_bytes(b"no past")  # raises inside numpy
+
+    monkeypatch.setattr(recommender_service, "refresh", refresh)
+    monkeypatch.setattr(recommender_dispatcher, "ProgressReporter", NoopProgressReporter)
+    try:
+        async with sessions() as db:
+            job = fake_job()
+            if failing == (0, 1):
+                with pytest.raises(RecommenderRefreshStoppedError) as stopped:
+                    await recommender_dispatcher.recommender_refresh_dispatcher(db, job)
+                assert seen[-2:] == [users[0].id, users[1].id]
+                summary = stopped.value.partial_summary
+            else:
+                summary = await recommender_dispatcher.recommender_refresh_dispatcher(db, job)
+                assert seen[-3:] == [u.id for u in users]
+        assert summary["refreshed"] == len(seen) - 2
+        # Every user with a ranking, the ones a stop left untried included.
+        assert summary["users"] == len(seen) + (failing == (0, 1))
+        assert [f["user_uuid"] for f in summary["failed_users"]] == [str(users[i].uuid) for i in failing]
+        failure = summary["failed_users"][0]
+        assert failure["error"].startswith("ValueError: ")
+        assert re.fullmatch(r"recommender_compute\.py:\d+", failure["at"])
+    finally:
+        async with sessions() as db:
+            await db.execute(delete(Users).where(Users.id.in_([u.id for u in users])))
+            await db.commit()
+
+
 async def test_the_history_start_lists_every_rating_in_order_with_the_detected_start(world):
     """Six anime of a 12 × 24-minute season in one morning read as the import, so the next
     day's rating is the detected start. Inserted newest first, so the order is the event
@@ -184,10 +250,11 @@ async def test_the_history_start_lists_every_rating_in_order_with_the_detected_s
 
 async def _stretches(db, user):
     rows = (await db.execute(
-        select(RecommendationExposure.anime_id, RecommendationExposure.best_rank, RecommendationExposure.modified_at)
+        select(RecommendationExposure.anime_id, RecommendationExposure.best_rank, RecommendationExposure.last_seen_at,
+               RecommendationExposure.open)
         .where(RecommendationExposure.user_id == user.id).order_by(RecommendationExposure.id)
     )).all()
-    return [(a, r) for a, r, _ in rows], {a: at for a, _, at in rows}
+    return [(a, r) for a, r, *_ in rows], {a: at for a, _, at, is_open in rows if is_open}
 
 
 async def test_the_row_logs_one_stretch_per_spell_in_it_not_per_recompute(world, monkeypatch):
@@ -211,7 +278,8 @@ async def test_the_row_logs_one_stretch_per_spell_in_it_not_per_recompute(world,
     assert later[a] > first[a]
     ranking.rank(c, a)
     await recompute()
-    assert (await _stretches(db, user))[0] == [(a, 1), (b, 1), (c, 1)]
+    stretches, open_ = await _stretches(db, user)
+    assert stretches == [(a, 1), (b, 1), (c, 1)] and set(open_) == {a, c}
     ranking.rank(b, a, c)
     await recompute()
     assert (await _stretches(db, user))[0] == [(a, 1), (b, 1), (c, 1), (b, 1)]

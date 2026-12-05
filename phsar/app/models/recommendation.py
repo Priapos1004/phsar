@@ -2,10 +2,12 @@
 each pick spent in the row — docs/features/recommender.md."""
 
 import enum
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    DateTime,
     Enum,
     ForeignKey,
     Index,
@@ -13,6 +15,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -73,7 +76,8 @@ class Recommendation(Base):
 
 
 class RecommendationState(BaseModel):
-    """The inputs a user's stored ranking was computed from. Sidecar to `users`."""
+    """The inputs a user's stored ranking was computed from, and whether its Home row has been
+    logged as seen. Sidecar to `users`."""
 
     __tablename__ = "recommendation_state"
 
@@ -81,6 +85,7 @@ class RecommendationState(BaseModel):
         Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False,
     )
     inputs_key: Mapped[str] = mapped_column(String, nullable=False)
+    exposed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class RecommendationResume(BaseModel):
@@ -97,14 +102,22 @@ class RecommendationResume(BaseModel):
 
 class RecommendationExposure(BaseModel):
     """One stretch an anime spent in a user's row: opened at `created_at`, last seen there at
-    `modified_at`, filed under the heading it opened with."""
+    `last_seen_at`, filed under the heading it opened with, and `open` while the anime is in the
+    row last logged. Its own columns rather than `modified_at`, which any update moves."""
 
     __tablename__ = "recommendation_exposure"
 
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     anime_id: Mapped[int] = mapped_column(Integer, ForeignKey("anime.id", ondelete="CASCADE"), nullable=False)
     best_rank: Mapped[int] = mapped_column(Integer, nullable=False)  # its best position in the row
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    open: Mapped[bool] = mapped_column(Boolean, nullable=False)
     concept: Mapped[RecommendationConcept | None] = mapped_column(_CONCEPT, nullable=True)
 
 
 Index("ix_recommendation_exposure_user_anime", RecommendationExposure.user_id, RecommendationExposure.anime_id)
+# One open stretch per anime: a second would split its time in the row in two.
+Index(
+    "uq_recommendation_exposure_open", RecommendationExposure.user_id, RecommendationExposure.anime_id,
+    unique=True, postgresql_where=text("open"),
+)

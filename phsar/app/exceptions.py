@@ -536,6 +536,16 @@ class GalaxyRestoredError(PhsarBaseError):
         super().__init__("The database was restored while the galaxy map was being computed; the result was discarded.")
 
 
+class RecommenderRefreshStoppedError(PhsarBaseError):
+    """Raised by `recommender_dispatcher.recommender_refresh_dispatcher` when it stops; carries the summary so far
+    as `partial_summary`, as `TransientUpstreamError` does."""
+    status_code = 500
+
+    def __init__(self, partial_summary: dict):
+        self.partial_summary = partial_summary
+        super().__init__("Two rankings in a row failed to refresh, so the job stopped.")
+
+
 class MergeCandidateNotFoundError(PhsarBaseError):
     """Raised when a merge candidate UUID doesn't resolve."""
     status_code = 404

@@ -11,6 +11,7 @@ and /backups/auto.
 """
 
 from datetime import datetime, timezone
+from uuid import UUID
 
 import pytest
 from sqlalchemy import delete, select
@@ -141,6 +142,25 @@ async def test_schedule_nightly_sunday_also_enqueues_seasonal(
         select(Job).where(Job.uuid == body["update_sweep_uuid"])
     )).scalars().first()
     assert seasonal.not_before_at == sweep.not_before_at
+
+
+async def test_schedule_nightly_refreshes_the_rankings_last(cron_client, db_session, freeze_admin_clock):
+    """After the sweeps and the map, so it reads both: docs/features/jobs.md, "Scheduling". Once:
+    a second schedule while it waits queues none."""
+    freeze_admin_clock(SUNDAY_FIXED)
+    await db_session.execute(delete(Job).where(Job.kind == JobKind.recommender_refresh))
+    resp = await cron_client.post(URL + "?delay_minutes=20", headers=GOOD_HEADER)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    uuids = [UUID(v) for k, v in body.items() if k.endswith("_uuid") and v is not None]
+    jobs = (await db_session.execute(select(Job).where(Job.uuid.in_(uuids)))).scalars().all()
+    refresh = max(jobs, key=lambda j: j.id)
+    assert refresh.kind is JobKind.recommender_refresh
+    assert refresh.uuid == UUID(body["recommender_refresh_uuid"])
+    assert refresh.not_before_at == next(j for j in jobs if j.kind is JobKind.update_sweep).not_before_at
+    assert refresh.requested_by_user_id is None
+    again = await cron_client.post(URL + "?delay_minutes=20", headers=GOOD_HEADER)
+    assert again.json()["recommender_refresh_uuid"] is None
 
 
 @pytest.mark.parametrize("due", [True, False])

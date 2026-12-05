@@ -152,7 +152,9 @@ Nothing an admin endpoint returns names one user's own figures — counts, rates
 or the names they chose (a list, say). A breakdown is over every user: a total, a pooled
 figure, a spread across users, a count of users past a line. The exception is a username
 kept for auditing — who requested a job, marked an anime, created or redeemed a token. A
-stored summary the panel reads holds to the same rule.
+stored summary the panel reads holds to the same rule, with one more exception: a job that
+failed for a user names them by uuid, never by name, beside the error, so its page can be
+debugged without the backend log.
 
 ## Triggering operational jobs
 

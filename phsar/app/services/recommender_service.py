@@ -14,15 +14,19 @@ import numpy as np
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.job_versions import make_job
+from app.daos.job_dao import JobDAO
 from app.daos.rating_dao import RatingDAO
 from app.daos.recommendation_dao import RecommendationDAO
 from app.daos.search_filters import utc_today
 from app.exceptions import RatingNotFoundError
+from app.models.job import JobKind, JobStatus
 from app.schemas.media_filter_schema import CatalogueSearchFilters, SortKey
 from app.schemas.rating_schema import HistoryStart, HistoryStartRating
 from app.seeders.browse_seeder import CAROUSELS
 from app.services import recommender_compute as rc
 from app.services.filter_service import chronological_media_key
+from app.services.job_worker import job_worker
 from app.services.user_settings_service import settings_row
 
 rating_dao = RatingDAO()
@@ -67,36 +71,55 @@ async def load_history(db: AsyncSession, user_id: int) -> History:
     return History(ratings, listings, await recommendation_dao.franchise(db, user_id))
 
 
-async def load_inputs(
-    db: AsyncSession, user_id: int, *, history_start: int | None = None,
-) -> tuple[rc.Catalogue, rc.Ledger]:
-    """The catalogue and one user's history, as `recommender_compute` takes them;
-    `history_start` as `RecommendationDAO.inputs` carries it."""
-    cat = await load_catalogue(db)
+async def load_ledger(db: AsyncSession, cat: rc.Catalogue, user_id: int, history_start: int | None) -> rc.Ledger:
+    """One user's history as `recommender_compute` takes it; `history_start` as
+    `RecommendationDAO.inputs` carries it."""
     h = await load_history(db, user_id)
     override = next((rc.event_time(r) for r in h.ratings if r.media_id == history_start), None)
     led = partial(rc.ledger, cat, h.ratings, h.listings, override, franchise=h.franchise,
                   listed_from=await load_log_start(db))
-    return cat, await anyio.to_thread.run_sync(led)
+    return await anyio.to_thread.run_sync(led)
+
+
+def _key(inputs: Row) -> str:
+    return hashlib.sha256(repr((rc.version(), utc_today().isoformat(), tuple(inputs))).encode()).hexdigest()
 
 
 async def ensure_fresh(db: AsyncSession, user_id: int) -> None:
-    """Recompute the user's stored ranking when anything it reads has changed since:
-    docs/features/recommender.md, "Serving". Commits whenever it took the lock."""
+    """Recompute the user's stored ranking when anything it reads has changed since, and log its
+    Home row as seen once per ranking: docs/features/recommender.md, "Serving". Commits whenever it
+    took the lock."""
     inputs = await recommendation_dao.inputs(db, user_id)
-    key = hashlib.sha256(repr((rc.version(), utc_today().isoformat(), tuple(inputs))).encode()).hexdigest()
-    if await recommendation_dao.stored_key(db, user_id) == key:
+    key = _key(inputs)
+    stored = await recommendation_dao.stored(db, user_id)
+    if stored and stored.inputs_key == key and stored.exposed:
         return
-    if await recommendation_dao.lock(db, user_id) == key:  # a concurrent request recomputed it
-        await db.commit()  # releases the lock
-        return
-    cat, led = await load_inputs(db, user_id, history_start=inputs.history_start)
-    now = time.time()
-    kept = await recommendation_dao.kept(db, user_id)
-    tiles, keep = await anyio.to_thread.run_sync(partial(_rank, cat, led, now, inputs.recommend_hot, kept))
-    await recommendation_dao.replace(db, user_id, tiles, key, datetime.fromtimestamp(now, UTC))
+    # Read again under the lock: a concurrent request may have done either half.
+    stored = await recommendation_dao.lock(db, user_id)
+    stale = stored.inputs_key != key
+    if stale:
+        await _recompute(db, user_id, inputs, key, await load_catalogue(db), await recommendation_dao.kept(db, user_id))
+    if stale or not stored.exposed:
+        await recommendation_dao.expose(db, user_id, datetime.now(UTC))
+    await db.commit()  # releases the lock
+
+
+async def _recompute(
+    db: AsyncSession, user_id: int, inputs: Row, key: str, cat: rc.Catalogue, kept: bytes | None,
+) -> None:
+    """Rank and store, resumed from `kept`, under the caller's lock and commit."""
+    led = await load_ledger(db, cat, user_id, inputs.history_start)
+    tiles, keep = await anyio.to_thread.run_sync(partial(_rank, cat, led, time.time(), inputs.recommend_hot, kept))
+    await recommendation_dao.replace(db, user_id, tiles, key)
     if keep is not None:
         await recommendation_dao.keep(db, user_id, keep)
+
+
+async def refresh(db: AsyncSession, user_id: int, cat: rc.Catalogue) -> None:
+    """Replay the user's ranking from nothing, logging no exposure: no one has read it yet."""
+    inputs = await recommendation_dao.inputs(db, user_id)
+    await recommendation_dao.lock(db, user_id)
+    await _recompute(db, user_id, inputs, _key(inputs), cat, None)
     await db.commit()
 
 
@@ -108,6 +131,17 @@ def _rank(
     past = rc.Resume.from_bytes(kept) if kept else None
     ranking = rc.rank(cat, led, now, hot=hot, kept=past)
     return ranking.tiles, None if ranking.kept is past else ranking.kept.to_bytes()
+
+
+async def enqueue_refresh(db: AsyncSession, *, not_before_at: datetime) -> UUID | None:
+    """None while one is queued or running, so a cron retry cannot queue a second."""
+    if await JobDAO().count_active_by_kind(db, JobKind.recommender_refresh):
+        return None
+    job = make_job(JobKind.recommender_refresh, status=JobStatus.queued, not_before_at=not_before_at)
+    db.add(job)
+    await db.commit()
+    job_worker.notify()
+    return job.uuid
 
 
 async def ensure_fresh_for(db: AsyncSession, user_id: int, sort: SortKey | None, filters: CatalogueSearchFilters) -> None:

@@ -229,11 +229,19 @@ back replays in full, as do another `version()`, a change to what the kept past 
 is a resume from nothing, so the two rank exactly alike. Past moments keep the candidates the
 replay that kept them saw, until a full replay.
 
-**The row's exposure is logged as stretches** (`recommendation_exposure`): an anime entering
-the row opens one under its heading's concept, staying there extends it — its `modified_at`
-and best position in the row — and leaving it ends it by not being extended. A recompute that
-leaves the row as it was adds no stretch, so the log grows with turnover, not with reads, and
-keeps what was shown and not picked beside what was.
+**Every night each ranking is replayed in full** (`recommender_refresh`,
+[scheduled](jobs.md#scheduling) with the night's other jobs), so a kept past lags the catalogue
+by a day at most and the day's first read finds its ranking fresh. A user whose replay fails is
+rolled back, keeps the ranking they had, and is recorded on the job by uuid. Two failing in a
+row stop the job, since that points at something broken for everyone rather than at one user's
+data.
+
+**The row's exposure is logged as stretches** (`recommendation_exposure`), by the first read
+of each new ranking against the row last logged: an anime entering the row opens one under its
+heading's concept, staying there extends it — its `last_seen_at` and best position in the row —
+and leaving it closes it. A ranking nobody reads logs nothing, the nightly refresh's included,
+so the log grows with turnover, not with reads or nights, and keeps what was shown and not
+picked beside what was.
 
 ---
 

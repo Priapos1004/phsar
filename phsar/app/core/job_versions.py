@@ -59,6 +59,10 @@ JOB_KIND_VERSIONS: dict[JobKind, int] = {
     #       above. Not omitted from the Jobs Log list, which counts it, and the bell ships
     #       it whole too: a few hundred bytes on a usual refit, and the rows are rare.
     JobKind.galaxy_rebuild: 2,
+    # {users, refreshed, failed_users[{user_uuid, error, at}]} (`recommender_dispatcher._failure`):
+    # `users` has a ranking, and fewer than that were tried when the job stopped. Not omitted from
+    # the Jobs Log list, which shows the errors' types, and as short as the failures are rare.
+    JobKind.recommender_refresh: 1,
 }
 
 # result_summary keys the Jobs Log *list* never reads — only the

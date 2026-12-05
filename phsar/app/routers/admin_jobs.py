@@ -25,7 +25,7 @@ from app.exceptions import IncompleteSeasonTargetError
 from app.models.job import JobKind, JobStatus
 from app.models.media import SeasonType
 from app.schemas import admin_schema, backup_schema
-from app.services import galaxy_service
+from app.services import galaxy_service, recommender_service
 from app.services.backup_service import enqueue_backup_job
 from app.services.job_worker import job_worker
 
@@ -148,6 +148,7 @@ async def schedule_nightly(
         )
 
     galaxy = await galaxy_service.ensure_map(db, now=now, not_before_at=sweep.scheduled_at)
+    refresh = await recommender_service.enqueue_refresh(db, not_before_at=sweep.scheduled_at)
 
     return admin_schema.NightlyScheduleResponse(
         backup_uuid=backup.job_uuid,
@@ -155,6 +156,7 @@ async def schedule_nightly(
         seasonal_sweep_uuid=seasonal.job_uuid if seasonal is not None else None,
         upcoming_sweep_uuid=upcoming.job_uuid if upcoming is not None else None,
         galaxy_rebuild_uuid=galaxy.job_uuid if galaxy is not None else None,
+        recommender_refresh_uuid=refresh,
         scheduled_at=sweep.scheduled_at,
     )
 

@@ -6,6 +6,8 @@ import {
 	probeAttachedMedia,
 	hentaiRemoved,
 	deleteCandidatesRaised,
+	refreshErrorTypes,
+	refreshFailures,
 	rowTintClass,
 } from '$lib/utils/jobSummary';
 import type { AdminJobResponse, JobKind, JobResultSummary, JobStatus } from '$lib/types/api';
@@ -69,10 +71,13 @@ describe('payloadSummary — season sweeps', () => {
 		);
 	});
 
-	it('is empty for a failed sweep', () => {
+	const bareFailure = { retryable: true, error_category: 'upstream_outage' as const };
+
+	it('keeps the counts of a sweep that stopped, and says nothing for a bare failure', () => {
 		expect(
 			payloadSummary(row({ kind: 'upcoming_sweep', status: 'failed', result_summary: summary })),
-		).toBe('');
+		).toBe('Fall 2026 · 69 entries · 64 new · 5 known');
+		expect(payloadSummary(row({ kind: 'upcoming_sweep', status: 'failed', result_summary: bareFailure }))).toBe('');
 	});
 });
 
@@ -118,8 +123,9 @@ describe('payloadSummary — galaxy_rebuild', () => {
 		);
 	});
 
-	it('is empty while running', () => {
-		expect(payloadSummary(row({ kind: 'galaxy_rebuild', status: 'running', result_summary: summary }))).toBe('');
+	it('is empty before the fit has finished, and for a bare failure', () => {
+		expect(payloadSummary(row({ kind: 'galaxy_rebuild', status: 'running' }))).toBe('');
+		expect(payloadSummary(row({ kind: 'galaxy_rebuild', status: 'failed', result_summary: { retryable: false } }))).toBe('');
 	});
 
 	const dropped = [
@@ -140,6 +146,50 @@ describe('payloadSummary — galaxy_rebuild', () => {
 		expect(payloadSummary(row({
 			kind: 'galaxy_rebuild', version: 2, result_summary: { ...summary, names_dropped: [] },
 		}))).toBe('15 sectors · 54 regions · 1595 fitted + 369 placed · 60 names kept');
+	});
+});
+
+describe('payloadSummary — recommender_refresh', () => {
+	const failure = (user_uuid: string, error = 'KeyError: 1') => ({ user_uuid, error, at: 'recommender_compute.py:812' });
+	const twoFailed = { users: 5, refreshed: 3, failed_users: [failure('a'), failure('b')] };
+
+	it('counts the rankings refreshed, and the failed ones when there are any', () => {
+		expect(payloadSummary(row({ kind: 'recommender_refresh', result_summary: { ...twoFailed, refreshed: 12 } }))).toBe(
+			'12 rankings refreshed · 2 failed',
+		);
+		expect(payloadSummary(row({ kind: 'recommender_refresh', result_summary: { refreshed: 1, failed_users: [] } }))).toBe(
+			'1 ranking refreshed',
+		);
+	});
+
+	it('keeps the counts on a refresh that stopped, and says nothing before any', () => {
+		expect(payloadSummary(row({ kind: 'recommender_refresh', status: 'failed', result_summary: twoFailed }))).toBe(
+			'3 rankings refreshed · 2 failed',
+		);
+		expect(payloadSummary(row({ kind: 'recommender_refresh', status: 'failed', result_summary: { retryable: true } }))).toBe(
+			'',
+		);
+	});
+
+	it('names each distinct error type once, without its message', () => {
+		expect(
+			refreshErrorTypes(row({
+				kind: 'recommender_refresh',
+				result_summary: {
+					failed_users: [failure('a', 'KeyError: 1'), failure('b', 'IndexError: 9'), failure('c', 'KeyError: 2')],
+				},
+			})),
+		).toEqual(['KeyError', 'IndexError']);
+		expect(refreshErrorTypes(row({ kind: 'galaxy_rebuild', result_summary: { failed_users: [failure('a', 'x')] } }))).toEqual([]);
+	});
+
+	it('names no error types on a refresh that stopped, whose own error says it', () => {
+		expect(refreshErrorTypes(row({ kind: 'recommender_refresh', status: 'failed', result_summary: twoFailed }))).toEqual([]);
+	});
+
+	it('counts the failures for the amber tint, on its own kind only', () => {
+		expect(refreshFailures(row({ kind: 'recommender_refresh', status: 'failed', result_summary: twoFailed }))).toBe(2);
+		expect(refreshFailures(row({ kind: 'galaxy_rebuild', result_summary: twoFailed }))).toBe(0);
 	});
 });
 

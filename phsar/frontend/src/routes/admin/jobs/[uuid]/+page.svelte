@@ -6,6 +6,7 @@
 	import { buildDetailHref } from '$lib/utils/navigation';
 	import { isRatingField, resolveTitle } from '$lib/utils/formatString';
 	import { sortMediaChanges, staticFieldCount } from '$lib/utils/mediaChangeSort';
+	import { refreshFailures } from '$lib/utils/jobSummary';
 	import { userSettings } from '$lib/stores/userSettings';
 	import { Input } from '$lib/components/ui/input';
 	import * as Card from '$lib/components/ui/card';
@@ -18,6 +19,7 @@
 	import * as cls from '$lib/styles/classes';
 	import type {
 		AdminJobResponse,
+		RecommenderRefreshSummary,
 		UpdateSweepResultSummary,
 		UpdateSweepMediaChange,
 		UpdateSweepStep1Failure,
@@ -63,6 +65,10 @@
 	type Filter = 'all' | 'dynamic' | 'rating' | 'static' | 'drift';
 	let filter = $state<Filter>('all');
 	let search = $state('');
+
+	let refresh = $derived(
+		job?.kind === 'recommender_refresh' ? ((job.result_summary ?? null) as RecommenderRefreshSummary | null) : null,
+	);
 
 	let v2Summary = $derived.by(() => {
 		if (!job || job.kind !== 'update_sweep' || job.version < 2) return null;
@@ -469,6 +475,64 @@
 				</Card.Root>
 			{/if}
 
+		{:else if job.kind === 'recommender_refresh'}
+			{#if typeof refresh?.users === 'number'}
+				{@const failed = refreshFailures(job)}
+				{@const attempted = (refresh.refreshed ?? 0) + failed}
+				<Card.Root>
+					<Card.Header>
+						<h2 class="text-lg font-semibold text-card-foreground">Users</h2>
+					</Card.Header>
+					<Card.Content>
+						<dl class="grid grid-cols-3 gap-4">
+							{#each [['Attempted', `${attempted} of ${refresh.users}`], ['Refreshed', refresh.refreshed ?? 0], ['Failed', failed]] as [label, value] (label)}
+								<div class="rounded-md border border-border/60 bg-muted/10 p-3">
+									<dt class="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</dt>
+									<dd class="text-xl font-semibold tabular-nums mt-1 text-card-foreground">{value}</dd>
+								</div>
+							{/each}
+						</dl>
+						{#if attempted < refresh.users}
+							<p class="mt-4 text-xs text-amber-400">
+								{refresh.users - attempted} not reached: the refresh stopped before them.
+							</p>
+						{/if}
+					</Card.Content>
+				</Card.Root>
+			{:else if job.status !== 'failed'}
+				<!-- A refresh that failed before it counted anyone has only its error, which the
+				     header shows. -->
+				<Notice>
+					<p>The counts appear once the refresh has finished.</p>
+				</Notice>
+			{/if}
+			{#if refresh?.failed_users?.length}
+				{@const failedUsers = refresh.failed_users}
+				<Card.Root>
+					<Card.Header>
+						<h2 class="text-lg font-semibold text-card-foreground">
+							Failed rankings ({failedUsers.length})
+						</h2>
+						<p class="text-sm text-muted-foreground">
+							Users whose ranking failed to replay, by uuid. Each keeps the ranking it had, and
+							their next search and the next night's refresh try again.
+						</p>
+					</Card.Header>
+					<Card.Content>
+						<div class="space-y-2 {cls.scrollList}">
+							{#each failedUsers as failure (failure.user_uuid)}
+								<div class="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+									<div class="flex items-center justify-between gap-3 flex-wrap">
+										<span class="font-mono text-xs text-card-foreground">{failure.user_uuid}</span>
+										<span class="font-mono text-[11px] text-amber-400">{failure.at}</span>
+									</div>
+									<p class="mt-1 text-xs text-muted-foreground wrap-anywhere">{failure.error}</p>
+								</div>
+							{/each}
+						</div>
+					</Card.Content>
+				</Card.Root>
+			{/if}
 		{:else}
 			<!-- Any other kind: the header is the full story. -->
 			<Notice>
