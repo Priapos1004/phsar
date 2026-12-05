@@ -185,7 +185,7 @@ async def reembed_all_embeddings(db: AsyncSession) -> dict[str, int]:
     model change those old vectors sit in the other model's space, so semantic
     results are poor until the pass ends; that window is accepted. Commits
     in `_REEMBED_COMMIT_BATCH` batches; re-running is idempotent (re-encoding a
-    row with the current model yields the same vector)."""
+    row with the current model yields the same vector, to float noise)."""
     logger.info("Stored embeddings are stale — re-embedding entire catalog")
     # Anime last, highest id first: the probe's row is the last one written
     # (`embeddings_are_stale`).

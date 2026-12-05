@@ -42,6 +42,9 @@ def _encode(text: str) -> tuple[float, ...]:
     show_progress_bar=False: encode() defaults to a tqdm "Batches: ..." bar on
     stdout. We encode one short string per call (search queries, saves, sweeps,
     re-embed), so the bar is pure noise — it flooded the Coolify logs.
+
+    Two encodes of one text can differ in their last float digits: torch's kernels
+    vary by thread and machine.
     """
     with _encode_lock:
         return tuple(model.encode(text, show_progress_bar=False).tolist())
@@ -50,8 +53,8 @@ def _encode(text: str) -> tuple[float, ...]:
 @lru_cache(maxsize=EMBEDDING_CACHE_SIZE)
 def _encode_query_cached(text: str) -> tuple[float, ...]:
     """Memoized encode, for SEARCH QUERIES only. Safe to cache by construction:
-    `model.encode` is deterministic and the model version is fixed at deploy, so
-    the folded text fully determines the vector."""
+    the model version is fixed at deploy, so the folded text determines the vector,
+    up to `_encode`'s float noise."""
     return _encode(text)
 
 

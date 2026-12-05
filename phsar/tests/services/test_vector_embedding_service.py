@@ -14,6 +14,9 @@ from app.services.vector_embedding_service import (
     generate_query_embedding,
 )
 
+# `_encode`'s float noise between two encodes of one text: far below what another text moves.
+ONE_TEXT = 1e-5
+
 
 @pytest.mark.asyncio
 async def test_generate_embedding():
@@ -43,7 +46,7 @@ async def test_generate_embedding_is_case_insensitive():
     lower = await generate_embedding("kurokos")
     upper = await generate_embedding("KUROKOS")
     title = await generate_embedding("Kurokos")
-    assert lower == upper == title
+    assert upper == pytest.approx(lower, abs=ONE_TEXT) and title == pytest.approx(lower, abs=ONE_TEXT)
 
 
 @pytest.mark.asyncio
@@ -90,8 +93,10 @@ async def test_cache_hits_do_not_alias_the_returned_list():
 @pytest.mark.asyncio
 async def test_queries_and_documents_carry_their_own_prefix():
     """Each path's prefix, over the one shared fold (docs/features/search.md)."""
-    assert await generate_query_embedding("Kurokos Basketball") == list(_encode("query: kurokos basketball"))
-    assert await generate_embedding("KUROKOS BASKETBALL") == list(_encode("passage: kurokos basketball"))
+    query = await generate_query_embedding("Kurokos Basketball")
+    assert query == pytest.approx(list(_encode("query: kurokos basketball")), abs=ONE_TEXT)
+    passage = await generate_embedding("KUROKOS BASKETBALL")
+    assert passage == pytest.approx(list(_encode("passage: kurokos basketball")), abs=ONE_TEXT)
 
 
 def test_the_image_bakes_the_model_the_service_loads():
