@@ -49,7 +49,7 @@ from app.models.tag import Tag
 from app.models.user_settings import NameLanguage, UserSettings
 from app.models.users import Users
 from app.models.watchlist_event import WatchlistEvent
-from app.services.recommender_compute import Line, MediaRow, StarRow, Tile
+from app.services.recommender_compute import FAMILY, Line, MediaRow, StarRow, Tile
 
 # A recommender genre set is the anime's genres and themes, the tags the app lists together.
 _GENRE_KINDS = (GenreType.Genres, GenreType.Themes)
@@ -78,10 +78,10 @@ def _stored(line: Line) -> dict[str, Any]:
 def named(
     line: dict[str, Any], lists: dict[int, str], groups: dict[int, str | None], anime: dict[int, tuple[UUID, str]],
 ) -> dict[str, Any]:
-    """A stored line with its ids read into what `recommendation_schema.ReasonLine` shows
-    (docs/features/recommender.md, "Verdicts, the hot tier and reasons"). An id gone since
+    """A stored line with its ids read into what `recommendation_schema.ReasonLine` shows, and its
+    family (docs/features/recommender.md, "Verdicts, the hot tier and reasons"). An id gone since
     reads None."""
-    line = dict(line)
+    line = dict(line, family=FAMILY[line["concept"]])
     if "list_id" in line:
         line["list_name"] = lists.get(line.pop("list_id"))
     if "sector_id" in line:

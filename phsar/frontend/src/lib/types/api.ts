@@ -65,13 +65,50 @@ export interface SortValues {
 	announced_at?: string | null;
 	announced_type?: string | null;
 	your_rating?: number | null;
-	/** Under the `for_you` sort, a ranked row's reason, and the anime, detail or region it names. */
-	reason?: RecommendationKind | null;
-	reason_name?: string | null;
+	/** Under the `for_you` sort, a ranked row's verdict and reasons; null for an anime the
+	 *  ranking doesn't hold. */
+	recommendation?: Recommendation | null;
 }
 
-/** Why an anime is in the caller's ranking: docs/features/recommender.md, "The row". */
-export type RecommendationKind = 'continue' | 'watchlist' | 'fresh' | 'recent' | 'favourite' | 'popular' | 'explore';
+/** An anime's place in the caller's ranking (`recommendation_schema.RecommendationOut`):
+ *  docs/features/recommender.md, "Verdicts, the hot tier and reasons". */
+export interface Recommendation {
+	verdict: 'recommended' | 'ranked' | 'not_recommended';
+	hot: boolean;
+	heading: RecommendationConcept | null;
+	lines: RecommendationLine[];
+}
+
+export type RecommendationConcept = RecommendationLine['concept'];
+export type RecommendationFamily = 'list' | 'timing' | 'taste' | 'quality' | 'length';
+
+/** A line's timing, as `recommendation_schema.Timing` carries it. */
+export interface RecommendationTiming {
+	facet: 'genre' | 'sector' | 'region' | 'length' | 'list' | 'mal' | 'release' | 'finale_fresh' | 'finale_sequel' | 'continuation';
+	ago: number | null;
+	in_import: boolean;
+	band?: [number, number] | null;
+	genre?: string | null;
+	continuation?: boolean | null;
+	first_year?: number | null;
+	last_year?: number | null;
+}
+
+/** One concept's reason, as `recommendation_schema.ReasonLine` carries it. */
+export type RecommendationLine = { family: RecommendationFamily; multiplier: number; timing: RecommendationTiming | null } & (
+	| { concept: 'watchlist'; priority: number; list_name?: string | null; listed_ago?: number | null }
+	| { concept: 'continuation'; continues: boolean; last_watched_ago?: number | null; in_import?: boolean }
+	| { concept: 'finale'; days: number }
+	| { concept: 'release'; year: number | null }
+	| { concept: 'genre'; genres: string[] }
+	| { concept: 'galaxy'; sector: string | null; region: string | null }
+	| { concept: 'length'; hours: number }
+	| { concept: 'mal'; top_percent: number | null }
+	| { concept: 'predicted_score'; percentile: number; own: boolean }
+	| { concept: 'favourite'; anime: string | null; title: string | null }
+	| { concept: 'hidden_gem'; score: number; votes: number }
+	| { concept: 'next_part'; rate: number }
+);
 
 // How far the caller has got with one anime (GET /ratings/coverage); the states are in
 // docs/features/ratings.md. An anime the caller has not rated is absent.

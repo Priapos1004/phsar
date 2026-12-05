@@ -1824,7 +1824,8 @@ async def test_for_you_rows_carry_their_reasons(client, user_auth_headers, ranke
     assert (galaxy["sector"], galaxy["region"]) == ("Fy sector", "Fy region")
     assert rec["Fy Third"]["hot"] is True
     assert rec["Fy Third"]["lines"][0] | {"multiplier": None} == {
-        "concept": "watchlist", "multiplier": None, "timing": None, "priority": 1, "list_name": "Fy renamed", "listed_ago": 2,
+        "concept": "watchlist", "family": "list", "multiplier": None, "timing": None, "priority": 1,
+        "list_name": "Fy renamed", "listed_ago": 2,
     }
     if url == MEDIA_SEARCH_URL:
         assert rec["Fy First S2"] == rec["Fy First"]

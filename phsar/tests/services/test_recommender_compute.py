@@ -282,7 +282,7 @@ def test_next_season_rolls_fall_into_winter():
 
 
 @pytest.mark.parametrize(("media", "days"), [
-    # Airing, the finale weeks ahead: a class of its own, apart from what just finished.
+    # Airing, the finale weeks ahead: out of the clock's reach, apart from what just finished.
     ({"airing": True, "aired_from": date(2026, 9, 20), "episodes": 12}, "airing"),
     # Airing with no end date and no episode count: still airing.
     ({"airing": True, "aired_from": date(2026, 9, 20), "episodes": None}, "airing"),
@@ -294,10 +294,11 @@ def test_next_season_rolls_fall_into_winter():
     ({}, "unknown"),
 ])
 def test_freshness_runs_from_the_finale_not_the_start(media, days):
-    """The finale clock is log(days since + 8), or a class when there is no day to count from."""
+    """The finale clock is log(days since + 8); a finale weeks ahead, or none at all, is off it."""
     cat = _catalogue([_star(1, [0.0])], [_media(10, 1, **media)])
-    u, cls = rc._finale_u(rc.state(cat, T0, *NO_RATINGS).finale, T0)
-    assert int(cls[0]) == {"airing": 0, "unknown": 1}.get(days, -1)
+    finale = rc.state(cat, T0, *NO_RATINGS).finale
+    u, _ = rc._finale_u(finale, T0)
+    assert bool(rc._dated(finale, T0)[0]) == isinstance(days, int)
     if isinstance(days, int):
         assert u[0] == pytest.approx(math.log(days + 8))
 
@@ -352,6 +353,16 @@ def _verdict_catalogue():
     tops = [1.0] * 12 + [60.0] * 8 + [None]
     stars = [_star(a, [float(a)], top_percent=top) for a, top in enumerate(tops, start=1)]
     return _catalogue(stars, [_media(a * 10, a) for a in range(1, len(tops) + 1)])
+
+
+def test_the_heading_comes_from_the_family_lifting_most():
+    """Genre and galaxy together outweigh the stronger watchlist line, so the heading is taste's
+    strongest line, not the strongest line; a line pulling down counts for no family."""
+    line = lambda concept, multiplier: rc.Line(concept, multiplier, {}, None)  # noqa: E731
+    lines = (line("watchlist", 3.9), line("finale", 2.6), line("genre", 2.2), line("galaxy", 1.95), line("mal", 0.2))
+    assert rc._heading(lines) == "genre"
+    assert rc._heading((line("watchlist", 3.9), line("genre", 2.2), line("favourite", 0.5))) == "watchlist"
+    assert rc._heading((line("mal", 0.2),)) is None
 
 
 def test_a_new_user_gets_new_but_not_bad_with_three_verdicts():
@@ -431,8 +442,10 @@ def test_momentum_counts_only_when_the_next_part_was_watchable():
 def test_release_and_finale_count_runs_since_on_the_run_clock():
     """Each facet is visited on some picks only — release and the fresh finale on fresh starts,
     the sequel finale on continuations — so its runs since counts every run between, not its
-    own visits: anime 1's second season was picked two runs ago, the last fresh start one."""
-    media = [_media(10, 1), _media(11, 1, year=2025), *(_media(10 * a, a) for a in range(2, 10))]
+    own visits: anime 1's second season was picked two runs ago, the last fresh start one. Every
+    finale is years back, so each pick visits the candidate's."""
+    old = {"aired_to": date(2020, 1, 1)}
+    media = [_media(10, 1, **old), _media(11, 1, year=2025, **old), *(_media(10 * a, a, **old) for a in range(2, 10))]
     cat = _catalogue([_star(a, [float(a)]) for a in range(1, 10)], media)
     ratings = _days((10, 20), *((10 * a, 20 - a) for a in range(2, 8)), (11, 5), (80, 3))
     m = rc._replay(cat, _ledger(cat, ratings), T0)[0]
@@ -451,6 +464,23 @@ def test_taste_reads_neutral_on_a_continuation():
         assert not m.static[f][m.cont].any(), f
     assert m.static["genre"][~m.cont].any() and m.static["mal"][~m.cont].any()
     assert not m.static["finale_sequel"][~m.cont].any()
+
+
+def test_an_airing_or_undated_finale_is_no_reason():
+    """A fresh start's finale curve reads ×1 on an airing or undated anime, its static λ and its
+    dueness alike, while a finished one reads its place on the curve (`_dated`). What it learns
+    goes through the same scope, so this pins that too. Fresh starts only: off a continuation the
+    sequel curve is ×1 already."""
+    media = [
+        _media(10, 1, airing=True, aired_from=date(2026, 9, 20), episodes=12), _media(20, 2),
+        _media(30, 3, aired_to=date(2026, 9, 21)),
+    ]
+    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3)], media)
+    m = rc._replay(cat, _ledger(cat, []), T0)[0]
+    airing, undated, finished = (m.M.C.tolist().index(cat.row_of[a]) for a in (1, 2, 3))
+    for i in (airing, undated):
+        assert m.static["finale_fresh"][i] == 0 and m.due["finale_fresh"][i] == 0
+    assert m.static["finale_fresh"][finished] != 0
 
 
 def test_the_next_part_takes_the_binge_rate():

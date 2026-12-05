@@ -114,9 +114,11 @@ candidates so the parent is never counted twice:
 - **continuation**: continuing a started anime or starting a fresh one; and among
   continuations, momentum — the runs since the franchise was last watched, read only when its
   next part was already watchable then, since how fast a studio made it is no user's momentum;
-- **finale**: the days since the commitment's last finale, airing and undated each a class of
-  their own; one curve for fresh starts and one for continuations, each among its own kind,
-  since a fresh show and a fresh sequel pull differently;
+- **finale**: the days since the commitment's last finale; one curve for fresh starts and one
+  for continuations, each among its own kind, since a fresh show and a fresh sequel pull
+  differently. An airing or undated finale is off the clock (`_dated`): both curves read ×1 on
+  it and learn without it, since ratings land at the finale, hiding who watched along, and a
+  missing date is a gap in the data;
 - **release**: the years since it started, squared, so recent years blur into one era and only
   the past spreads out;
 - **genre**: per genre; an anime's genres reduce to the mean of their log λ weighted by its
@@ -181,9 +183,13 @@ onto them), each with its multiplier and the facts the frontend words:
   many anime ago — so a timing effect never reads as taste;
 - the run in progress reads its binge rate.
 
-The tile's heading is the concept lifting it most. **A line holds ids where a name can
-change** — the list, the galaxy groups, the favourite — so neither a rename nor the reader's
-title language needs a recompute; serving reads them into names.
+**Each line carries its family** (`FAMILY`), the kind of reason it is, which the tile's dot is
+drawn in. The heading is the strongest line of the family whose lines lift the tile most
+(`_heading`), so it is always a line shown, and on a recommended tile it names the dot's largest
+wedge.
+
+**A line holds ids where a name can change** — the list, the galaxy groups, the favourite — so
+neither a rename nor the reader's title language needs a recompute; serving reads them into names.
 
 ## The watchlist's history
 

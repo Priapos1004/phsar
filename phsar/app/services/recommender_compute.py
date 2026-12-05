@@ -32,7 +32,7 @@ STANDALONE_SECONDS = 20 * 3600
 MEDIAN_EPISODES = {"TV": 13, "ONA": 12, "Movie": 1, "Special": 1, "OVA": 1, "TVSpecial": 1}
 MEDIAN_DURATION = {"TV": 1420, "Movie": 5160, "ONA": 641, "Special": 660, "OVA": 1500, "TVSpecial": 1441}
 
-VERSION = 4
+VERSION = 5
 EPOCH = date(1970, 1, 1)
 DAY = 86400.0
 
@@ -582,7 +582,7 @@ LENGTH_SOFT = 1.0  # hours each bucket edge ramps over, either side
 # years² (recent years blur into one era, the past spreads out), length on log hours, entry age
 # and momentum on log(1 + runs), dueness on log(runs since × rate).
 BANDWIDTH = {"finale": 0.5, "release": 10.0, "length": 0.35, "entry_age": 0.5, "momentum": 0.5, "dueness": 0.4}
-AIRING_AHEAD = 7  # days: a finale further ahead reads as airing
+AIRING_AHEAD = 7  # days: a finale further ahead is airing, off the finale clock (`_dated`)
 # Recency weights: runs within `RECENT_RUNS[0]` of the decision, then up to `RECENT_RUNS[1]`, then
 # older runs with the import.
 RECENT_RUNS = (10, 50)
@@ -601,13 +601,17 @@ ORDER = (
 )
 TASTE = ("release", "genre", "sector", "region", "length", "mal")  # counted in the import too
 # A continuation's kind was decided when its first part started: these read ×1 on one, and are
-# estimated over fresh starts only. Each finale curve reads only its own kind.
-FRESH_SIDE = frozenset({"release", "genre", "sector", "region", "mal", "finale_fresh"})
+# estimated over fresh starts only.
+FRESH_SIDE = frozenset({"release", "genre", "sector", "region", "mal"})
 DUE = ("genre", "sector", "region", "length", "list", "mal", "release", "finale_fresh", "finale_sequel", "continuation")
-CONCEPTS = (
-    "watchlist", "continuation", "finale", "release", "genre", "galaxy", "length", "mal",
-    "predicted_score", "favourite", "hidden_gem", "next_part",
-)
+# Each concept, in order, with the kind of reason it is: the tile's dot colours by its family,
+# and `_heading` reads it.
+FAMILY = {
+    "watchlist": "list", "continuation": "list", "finale": "timing", "release": "timing", "genre": "taste",
+    "galaxy": "taste", "length": "length", "mal": "quality", "predicted_score": "quality", "favourite": "taste",
+    "hidden_gem": "quality", "next_part": "list",
+}
+CONCEPTS = tuple(FAMILY)
 CONCEPT = {
     "priority": "watchlist", "list": "watchlist", "entry_age": "watchlist", "continuation": "continuation",
     "momentum": "continuation", "finale_fresh": "finale", "finale_sequel": "finale", "release": "release",
@@ -702,15 +706,19 @@ def _release_u(start: np.ndarray, t: float) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _finale_u(finale: np.ndarray, t: float) -> tuple[np.ndarray, np.ndarray]:
-    """log(days since the finale + 8), a finale within the week reading fresh; class 0 airing (the
-    finale further ahead), 1 unknown."""
+    """log(days since the finale + 8), a finale within the week reading fresh. Where one off the
+    clock (`_dated`) lands does not matter: it is out of every finale curve's reach."""
     since = _day(t) - finale
-    cls = np.where(np.isnan(since), 1, np.where(since < -AIRING_AHEAD, 0, -1))
-    return np.log(np.nan_to_num(np.maximum(since, -AIRING_AHEAD), nan=0, neginf=0) + 8), cls
+    return np.log(np.nan_to_num(np.maximum(since, -AIRING_AHEAD), nan=0) + 8), np.full(len(since), -1)
+
+
+def _dated(finale: np.ndarray, t: float) -> np.ndarray:
+    """Whose finale is on the clock: neither airing nor undated, which are no reason either way."""
+    return finale - _day(t) <= AIRING_AHEAD
 
 
 def _finale_prior() -> np.ndarray:
-    """`FINALE_PRIOR`'s steps as a smooth curve over the finale grid, then airing and unknown at 1."""
+    """`FINALE_PRIOR`'s steps as a smooth curve over the finale grid."""
     g = _finale_grid
     days = np.exp(g.g) - 8
     step = np.full(len(g.g), math.log(FINALE_PRIOR[-1][1]))
@@ -718,7 +726,7 @@ def _finale_prior() -> np.ndarray:
         step[days <= edge] = math.log(lift)
     pad = len(g.taps) // 2
     smooth = np.convolve(np.pad(step, pad, mode="edge"), g.taps / g.taps.sum(), mode="valid")
-    return np.r_[np.exp(smooth), 1.0, 1.0]
+    return np.exp(smooth)
 
 
 def _entry_age_prior() -> np.ndarray:
@@ -1019,8 +1027,9 @@ def _visit(j: int, run: Run, M: _Moment, cat: Catalogue, led: Ledger, last: dict
     if row in M.tag_of:  # listed then, which needs the log to be whole
         last["list"][M.tag_of[row]] = j
     last["continuation"][int(not fresh)] = j
-    u, cls = _finale_u(np.array([finale]), t)
-    visits["finale_fresh" if fresh else "finale_sequel"].append((float(u[0]), int(cls[0]), j))
+    fa = np.array([finale])
+    if _dated(fa, t)[0]:
+        visits["finale_fresh" if fresh else "finale_sequel"].append((float(_finale_u(fa, t)[0][0]), -1, j))
 
 
 # --- A kept past ---------------------------------------------------------------------------------
@@ -1256,6 +1265,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
                 eligible[i] = True
                 momentum_runs[i] = n_before - np.searchsorted(run_t0, T, side="right")
         finale = _finale_u(M.s.finale[C], t)
+        dated = _dated(M.s.finale[C], t)
         enc: dict = {
             "priority": _onehot(prio, 4),
             "list": _onehot(np.where(listed, tag_c, -1), nT),
@@ -1273,8 +1283,8 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
 
         # The candidates each factor reads; it is ×1 on the rest.
         scope = {
-            **dict.fromkeys(FRESH_SIDE, fresh), "finale_sequel": cont, "list": listed, "entry_age": listed,
-            "momentum": eligible,
+            **dict.fromkeys(FRESH_SIDE, fresh), "finale_fresh": fresh & dated, "finale_sequel": cont & dated,
+            "list": listed, "entry_age": listed, "momentum": eligible,
         }
 
         level, imp_rows = imports_at(t)
@@ -1445,7 +1455,7 @@ class Tile(NamedTuple):
     rank: int
     verdict: str  # "recommended", "ranked" or "not_recommended"
     hot: bool  # in the hot tier: hot, with `rank`'s `hot` off, so ranked after the rest
-    heading: str | None  # the concept lifting it most, None when none does
+    heading: str | None  # `_heading`; None when no line lifts it
     lines: tuple[Line, ...]
 
 
@@ -1476,8 +1486,7 @@ def _facts(i: int, concept: str, m: _Now, cat: Catalogue, rate: float) -> dict[s
         k = int(m.momentum_runs[i])
         return {"continues": True, "in_import": True} if k >= m.j else {"continues": True, "last_watched_ago": k + 1}
     if concept == "finale":
-        cls = int(m.enc["finale_fresh"][1][i])  # 0 airing, 1 undated
-        return {"days": int(_day(M.t) - M.s.finale[r]) if cls < 0 else None, "airing": cls == 0}
+        return {"days": int(_day(M.t) - M.s.finale[r])}
     if concept == "release":
         start = M.s.start[r]
         return {"year": None if np.isnan(start) else _year(start)}
@@ -1529,8 +1538,6 @@ def _timing(i: int, concept: str, m: _Now, cat: Catalogue) -> dict[str, Any] | N
                 bw, today = BANDWIDTH["release"], _day(m.M.t)
                 what["first_year"] = _year(today - math.sqrt(u[i] + bw) * 365.25)
                 what["last_year"] = _year(today - math.sqrt(max(0.0, u[i] - bw)) * 365.25)
-        elif f in ("finale_fresh", "finale_sequel"):
-            what["state"] = ("airing", "undated")[int(m.enc[f][1][i])] if m.enc[f][1][i] >= 0 else "fresh"
     return {
         "facet": f, **what,
         "ago": since if 0 < since <= m.j else None,
@@ -1553,6 +1560,18 @@ def _lines(i: int, logs: dict[str, float], m: _Now, cat: Catalogue, rate: float)
         Line(c, math.exp(logs[c]), _facts(i, c, m, cat, rate), _timing(i, c, m, cat))
         for c in picked
     )
+
+
+def _heading(lines: tuple[Line, ...]) -> str | None:
+    """The strongest line of the family whose lines lift the tile most."""
+    up = [ln for ln in lines if ln.multiplier > 1]
+    lift: defaultdict[str, float] = defaultdict(float)
+    for ln in up:
+        lift[FAMILY[ln.concept]] += math.log(ln.multiplier)
+    if not lift:
+        return None
+    top = max(lift, key=lift.__getitem__)
+    return max((ln for ln in up if FAMILY[ln.concept] == top), key=lambda ln: ln.multiplier).concept
 
 
 class Ranking(NamedTuple):
@@ -1608,11 +1627,9 @@ def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True, kept: Res
     order = by_score if hot else np.r_[by_score[~is_hot[by_score]], by_score[is_hot[by_score]]]
     tiles = []
     for position, i in enumerate(order.tolist(), start=1):
-        logs = {c: float(conc[c][i]) for c in shown}
-        lifting = [c for c in shown if logs[c] > 0]
+        lines = _lines(i, {c: float(conc[c][i]) for c in shown}, m, cat, rate)
         tiles.append(Tile(
             anime_id=int(cat.anime_id[m.M.C[i]]), rank=position, verdict=str(verdict[i]), hot=bool(is_hot[i]) and not hot,
-            heading=max(lifting, key=logs.__getitem__) if lifting else None,
-            lines=_lines(i, logs, m, cat, rate),
+            heading=_heading(lines), lines=lines,
         ))
     return Ranking(tiles, past)

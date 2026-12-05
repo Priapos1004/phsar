@@ -1,88 +1,215 @@
-import type { RecommendationKind } from '$lib/types/api';
-import { formatAirDate } from '$lib/utils/formatString';
-import { priorityLabel, RESERVED_DEFAULT_TAG_COLOR } from '$lib/utils/watchlist';
-
-/** A reason's sentence and the name it ends on, which the tooltip keeps on one line; `label`
- *  where the reason's own heading depends on what it names. */
-export interface Because {
-	text: string;
-	name?: string;
-	label?: string;
-}
-
-/** A name in a reason — an anime, a list, a region — set off as one. */
-const quoted = (name: string) => `“${name}”`;
-
-const named = (text: string, fallback: string) => (name: string | null): Because =>
-	name ? { text, name: quoted(name) } : { text: fallback };
-
-/** How long ago a fresh pick started or finished airing, by the tier
- *  `recommender_compute.fresh_detail` names, and the heading each tier reads under: past two
- *  years it is no longer fresh, and only the far end has a word of its own. */
-const TIER: Record<string, { when: string; label: string }> = {
-	month: { when: 'in the last month', label: 'Fresh' },
-	year: { when: 'in the past year', label: 'Fresh' },
-	'2y': { when: 'in the last two years', label: 'Fresh' },
-	'5y': { when: 'two to five years ago', label: 'Era' },
-	'10y': { when: 'five to ten years ago', label: 'Era' },
-	old: { when: 'over ten years ago', label: 'Classic' },
-};
-
-/** The fresh details that are no tier: what is airing, and finales due this week. */
-const NOW: Record<string, string> = {
-	airing: "it's airing now",
-	soon: 'its finale is days away',
-	expected: 'its finale is estimated to be days away',
-};
-
-/** A fresh pick's sentence. One verb per signal: release age reads as when it started airing,
- *  the finale as when it finished, a movie included, so a franchise mixing both reads alike. A
- *  dated finale in the last month names its day, which needs no year. */
-function fresh(name: string | null): Because {
-	if (name?.startsWith('finished:')) return { text: `Because it finished airing on ${formatAirDate(name.slice(9), null)}` };
-	if (name && NOW[name]) return { text: `Because ${NOW[name]}` };
-	const [verb, tier] = name?.split('-') ?? [];
-	if (!TIER[tier]) return { text: "Because it's as fresh as what you usually pick" };
-	return { text: `Because it ${verb} airing ${TIER[tier].when}`, label: TIER[tier].label };
-}
+import type { Recommendation, RecommendationFamily, RecommendationLine, RecommendationTiming } from '$lib/types/api';
+import { formatCompactNumber } from '$lib/utils/formatString';
+import { priorityLabel } from '$lib/utils/watchlist';
 
 /**
- * How each recommendation reason marks a tile: its dot's colour, and the tooltip's one-word
- * label over the sentence saying why. `name` is what the reason names
- * (docs/features/recommender.md, "The row"). `lists` are the lists the anime is on, which the watchlist store knows and the ranking doesn't keep.
+ * How a ranked tile says why (docs/features/recommender.md, "Verdicts, the hot tier and
+ * reasons"): its dot, the tooltip's header, the rows in order and each line's words.
  *
  * Literal colours, as `COVERAGE_STYLE`'s are: a reason has to read the same under every
- * theme, and every one has to stay apart from the rest, which no theme's tokens promise.
+ * theme, and the families have to stay apart from each other and from the verdicts' greys,
+ * which no theme's tokens promise.
  */
-export const REASON_STYLE: Record<
-	RecommendationKind,
-	{ colour: string; label: string; because: (name: string | null, lists: string[]) => Because }
-> = {
-	continue: { colour: '#22c55e', label: 'Continuation', because: () => ({ text: 'Pick up where you left off' }) },
-	watchlist: {
-		colour: RESERVED_DEFAULT_TAG_COLOR,
-		label: 'Watchlist',
-		because: (name, lists) => {
-			const priority = name ? `${priorityLabel(Number(name.slice(1))).toLowerCase()} priority` : 'listed';
-			return lists.length
-				? { text: `Because it's ${priority} on `, name: lists.map(quoted).join(' & ') }
-				: { text: `Because it's ${priority} on your watchlist` };
-		},
-	},
-	// Fresh, Era or Classic: one colour for every reason about when it aired.
-	fresh: { colour: '#06b6d4', label: 'Fresh', because: fresh },
-	recent: {
-		colour: '#a855f7',
-		label: 'Recent',
-		because: named('Because you recently watched ', 'Because of what you watched recently'),
-	},
-	favourite: { colour: '#ec4899', label: 'Favourite', because: named('Because you loved ', 'Because of your favourites') },
-	popular: { colour: '#eab308', label: 'Popular', because: () => ({ text: 'Because many people rated it on MAL' }) },
-	explore: {
-		colour: '#3b82f6',
-		label: 'Explore',
-		// The least-covered regions feed the slots, untouched ones included, so what is left, not
-		// what was seen.
-		because: named("Because there's a lot left to discover in ", "Because there's a lot left to discover in its region"),
-	},
+export const FAMILY_COLOUR: Record<RecommendationFamily, string> = {
+	list: '#22c55e',
+	timing: '#06b6d4',
+	taste: '#a855f7',
+	quality: '#f59e0b',
+	length: '#64748b',
 };
+// A hot tile is grey whatever its verdict: the Recommended filter leaves it out, and the dot
+// never claims more than the filter does.
+const RANKED = '#a1a1aa';
+const NOT_RECOMMENDED = '#ef4444';
+
+/** A family whose share of the lift is below this drops out of the dot, so a dominant reason fills it. */
+const WEDGE_FLOOR = 0.2;
+
+interface Family {
+	family: RecommendationFamily;
+	lift: number;
+	lines: RecommendationLine[];
+}
+
+/** The lifting lines' families by lift, largest first — the one the backend takes the heading
+ *  from — each with its lines strongest first. */
+function families(rec: Recommendation): Family[] {
+	const by = new Map<RecommendationFamily, Family>();
+	for (const line of rec.lines) {
+		if (line.multiplier <= 1) continue;
+		let f = by.get(line.family);
+		if (!f) by.set(line.family, (f = { family: line.family, lift: 0, lines: [] }));
+		f.lift += Math.log(line.multiplier);
+		f.lines.push(line);
+	}
+	return [...by.values()].sort((a, b) => b.lift - a.lift);
+}
+
+/** A recommended tile's pie: each family past `WEDGE_FLOOR` with its share of what they lift together.
+ *  The largest stays whatever the floor, so the pie is never empty and opens with the heading's family. */
+export function wedges(rec: Recommendation): { family: RecommendationFamily; share: number }[] {
+	const all = families(rec);
+	const total = all.reduce((sum, f) => sum + f.lift, 0);
+	const kept = all.filter((f, i) => i === 0 || f.lift / total >= WEDGE_FLOOR);
+	const keptTotal = kept.reduce((sum, f) => sum + f.lift, 0);
+	return kept.map((f) => ({ family: f.family, share: f.lift / keptTotal }));
+}
+
+/** The dot's CSS background: the pie clockwise from 12 o'clock, or one verdict colour. */
+export function dotBackground(rec: Recommendation): string {
+	if (rec.hot || rec.verdict === 'ranked') return RANKED;
+	if (rec.verdict === 'not_recommended') return NOT_RECOMMENDED;
+	const pie = wedges(rec);
+	if (!pie.length) return RANKED;
+	let at = 0;
+	const stops = pie.map(({ family, share }) => `${FAMILY_COLOUR[family]} ${pct(at)} ${pct((at += share))}`);
+	return `conic-gradient(${stops.join(', ')})`;
+}
+
+const pct = (share: number) => `${(share * 100).toFixed(2)}%`;
+
+export function header(rec: Recommendation): string {
+	if (rec.hot) return 'Hot: ranked after the rest, as your settings ask';
+	return { recommended: 'Recommended because', ranked: 'Ranked by', not_recommended: 'Not recommended because' }[rec.verdict];
+}
+
+export interface ReasonRow {
+	family: RecommendationFamily;
+	label: string;
+	/** Pieces that each move to the next line whole when they don't fit beside the last:
+	 *  a galaxy's region, a count's "anime ago". */
+	text: string[];
+	/** On its own muted line under the row. */
+	timing?: string[];
+	multiplier: string;
+	up: boolean;
+}
+
+/** The tooltip's rows, led by what the verdict says: a recommended tile's in the pie's order
+ *  and then what pulls it down, a not-recommended one's the other way round, a ranked one's
+ *  strongest first. */
+export function reasonRows(rec: Recommendation): ReasonRow[] {
+	const down = rec.lines.filter((line) => line.multiplier <= 1);
+	const up = families(rec).flatMap((f) => f.lines);
+	const lines =
+		rec.verdict === 'recommended' ? [...up, ...down] : rec.verdict === 'not_recommended' ? [...down, ...up] : rec.lines;
+	return lines.map((line) => ({
+		family: line.family,
+		...words(line),
+		timing: line.timing ? clock(line.timing, line) : undefined,
+		multiplier: formatMultiplier(line.multiplier),
+		up: line.multiplier > 1,
+	}));
+}
+
+/** Two significant digits: ×8.2, ×37, ×2.0, ×0.54. */
+export function formatMultiplier(m: number): string {
+	return `×${m >= 10 ? Number(m.toPrecision(2)) : m.toPrecision(2)}`;
+}
+
+/** Every count a user reads is in anime, the clock the ranking keeps. */
+const animeAgo = (n: number) => (n === 0 ? 'since your last anime' : `${n} anime ago`);
+const days = (n: number) => (n < 60 ? `${n} day${n === 1 ? '' : 's'}` : n < 730 ? `${Math.round(n / 30.4)} months` : `${Math.round(n / 365.25)} years`);
+const hours = (h: number) => `${h < 10 ? h.toFixed(1) : Math.round(h)} h`;
+const top = (share: number) => Math.max(1, Math.round(share));
+/** A span the line never breaks inside: an en dash is otherwise a break opportunity. */
+const range = (from: number, to: number) => (from === to ? `${from}` : `${from}\u2060–\u2060${to}`);
+/** Each part but the last ends on its separator, so a break falls after it. */
+const joined = (parts: (string | null | false | undefined)[], separator: string) => {
+	const kept = parts.filter((part): part is string => !!part);
+	return kept.map((part, i) => (i < kept.length - 1 ? `${part} ${separator}` : part));
+};
+
+function words(line: RecommendationLine): { label: string; text: string[] } {
+	switch (line.concept) {
+		case 'watchlist':
+			if (!line.priority) return { label: 'Watchlist', text: ['not on your watchlist'] };
+			return {
+				label: 'Watchlist',
+				text: joined([priorityLabel(line.priority).toLowerCase(), line.list_name, line.listed_ago != null && `listed ${animeAgo(line.listed_ago)}`], '·'),
+			};
+		case 'continuation':
+			if (!line.continues) {
+				const habit = line.multiplier < 1 ? "you mostly go on with ones you've started" : 'you often start something new';
+				return { label: 'New franchise', text: [habit] };
+			}
+			return {
+				label: 'Continues',
+				text: line.in_import
+					? ['last watched', 'before your history start']
+					: line.last_watched_ago != null
+						? ['last watched', animeAgo(line.last_watched_ago)]
+						: ["a franchise you've started"],
+			};
+		case 'finale': {
+			const d = line.days;
+			const text = d < 0 ? `ends in ${days(-d)}` : d === 0 ? 'ended today' : `ended ${days(d)} ago`;
+			return { label: 'Finale', text: [text] };
+		}
+		case 'release':
+			return { label: 'Release', text: [line.year ? String(line.year) : 'no date yet'] };
+		case 'genre':
+			return { label: 'Genre', text: joined(line.genres, '·') };
+		case 'galaxy': {
+			const text = joined([line.sector, line.region], '›');
+			return { label: 'Galaxy', text: text.length ? text : ['its place on the map'] };
+		}
+		case 'length':
+			return { label: 'Length', text: [hours(line.hours)] };
+		case 'mal':
+			return { label: 'MAL', text: [line.top_percent != null ? `Top ${top(line.top_percent)}%` : 'no score'] };
+		case 'predicted_score': {
+			const share = top((1 - line.percentile) * 100);
+			return line.own ? { label: 'Your score', text: [`top ${share}% of yours so far`] } : { label: 'Predicted', text: [`your top ${share}%`] };
+		}
+		case 'favourite':
+			return { label: 'Favourite', text: [line.title ? `near “${line.title}”` : 'near one of your favourites'] };
+		case 'hidden_gem':
+			return { label: 'Hidden gem', text: joined([`MAL ${line.score.toFixed(2)}`, `${formatCompactNumber(line.votes)} votes`], '·') };
+		case 'next_part':
+			return { label: 'Next part', text: [`you go straight on ${Math.round(line.rate * 100)}%`, 'of the time'] };
+	}
+}
+
+/** What a timing says was picked, and when: "last picked Harem", "12 anime ago". */
+function clock(t: RecommendationTiming, line: RecommendationLine): string[] {
+	let verb = 'picked';
+	let what: string;
+	switch (t.facet) {
+		case 'list':
+			what = `from ${(line.concept === 'watchlist' && line.list_name) || 'this list'}`;
+			break;
+		case 'genre':
+			what = t.genre ?? 'this genre';
+			break;
+		case 'sector':
+		case 'region':
+			what = `from this ${t.facet}`;
+			break;
+		case 'length':
+			what = 'one this long';
+			break;
+		case 'mal':
+			what = t.band ? `a Top ${range(t.band[0] || t.band[1], t.band[1])}% one` : 'an unscored one';
+			break;
+		case 'release':
+			what = t.first_year == null || t.last_year == null ? 'one with no date' : `one from ${range(t.first_year, t.last_year)}`;
+			break;
+		case 'finale_fresh':
+		case 'finale_sequel': {
+			verb = 'started';
+			const noun = t.facet === 'finale_sequel' ? 'sequel' : 'show';
+			// The clock counts how long after its finale a show was started: past a year, that is
+			// no longer fresh.
+			const old = line.concept === 'finale' && line.days > 365;
+			what = `a ${noun} this ${old ? 'old' : 'fresh'}`;
+			break;
+		}
+		case 'continuation':
+			[verb, what] = t.continuation ? ['went on with', 'a franchise'] : ['started', 'something new'];
+			break;
+	}
+	if (t.in_import) return [`last ${verb} ${what}`, 'before your history start'];
+	if (t.ago == null) return [`never ${verb} ${what} yet`];
+	return [`last ${verb} ${what}`, animeAgo(t.ago)];
+}

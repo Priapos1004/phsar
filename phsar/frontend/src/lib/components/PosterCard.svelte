@@ -10,14 +10,14 @@
 	import { ratingCoverage } from '$lib/stores/ratingCoverage';
 	import { visibleMediaSet } from '$lib/stores/spoilerVisibility';
 	import { userSettings } from '$lib/stores/userSettings';
-	import { watchlistAnimeColors, watchlistAnimeLists, watchlistTags } from '$lib/stores/watchlist';
+	import { watchlistAnimeColors, watchlistTags } from '$lib/stores/watchlist';
 	import * as cls from '$lib/styles/classes';
 	import { Star } from 'lucide-svelte';
 	import type { AnimeSearchResult, MediaSearchResult } from '$lib/types/api';
 	import { formatMediaType, resolveTitle } from '$lib/utils/formatString';
 	import { isAnimeResult, sortLine, unusualAnnouncedType, type SortKey } from '$lib/utils/search';
 	import { COVERAGE_STYLE } from '$lib/utils/ratingCoverage';
-	import { REASON_STYLE } from '$lib/utils/recommendation';
+	import { FAMILY_COLOUR, dotBackground, header, reasonRows } from '$lib/utils/recommendation';
 
 	interface Props {
 		row: AnimeSearchResult | MediaSearchResult;
@@ -37,11 +37,8 @@
 	let badge = $derived(isAnimeResult(row) ? unusualAnnouncedType(row) : null);
 	// Under the `for_you` sort alone, where the badge above never shows, so the corner is free.
 	let reason = $derived.by(() => {
-		if (!row.reason) return null;
-		const { colour, label, because } = REASON_STYLE[row.reason];
-		// Only a watchlist reason names lists, so only it follows the watchlist.
-		const lists = row.reason === 'watchlist' ? ($watchlistAnimeLists.get(isAnimeResult(row) ? row.uuid : row.anime_uuid) ?? []) : [];
-		return { colour, label, ...because(row.reason_name ?? null, [...lists]) };
+		const rec = row.recommendation;
+		return rec ? { dot: dotBackground(rec), header: header(rec), rows: reasonRows(rec) } : null;
 	});
 
 	let title = $derived(resolveTitle(row.title, row.name_eng, row.name_jap, nameLanguage));
@@ -56,6 +53,8 @@
 	});
 	let imgFailed = $state(false);
 </script>
+
+{#snippet pieces(parts: string[])}{#each parts as part, j (j)}{#if j}{' '}{/if}<span class="inline-block">{part}</span>{/each}{/snippet}
 
 <a {href} class="group block h-full transition duration-200 hover:-translate-y-0.5">
 	<div
@@ -85,18 +84,27 @@
 				</Badge>
 			{/if}
 			{#if reason}
-				<!-- A tap opens the tooltip rather than the anime: the tile's one way to say why.
-				     The name ends the sentence as one inline block, so a line break moves it whole. -->
+				<!-- A tap opens the tooltip rather than the anime: the tile's one way to say why. -->
 				<div class="absolute top-1.5 left-1.5">
 					<Tooltip insideLink class="relative block {cls.hitArea}">
 						{#snippet content()}
-							<div class="space-y-0.5">
-								<p class="font-semibold">{reason.label}</p>
-								<p>{reason.text}{#if reason.name}<span class="inline-block">{reason.name}</span>{/if}</p>
+							<div class="space-y-1">
+								<p class="font-semibold">{reason.header}</p>
+								<div class="grid grid-cols-[auto_auto_1fr_auto] gap-x-1.5 gap-y-1">
+									{#each reason.rows as row, i (i)}
+										<span class="mt-1 size-2 rounded-full" style:background={FAMILY_COLOUR[row.family]}></span>
+										<span>{row.label}</span>
+										<span>
+											{@render pieces(row.text)}
+											{#if row.timing}<span class="block text-muted-foreground">{@render pieces(row.timing)}</span>{/if}
+										</span>
+										<span class="text-right tabular-nums {row.up ? 'text-emerald-700' : 'text-red-600'}">{row.multiplier}</span>
+									{/each}
+								</div>
 							</div>
 						{/snippet}
-						<span class="block size-3 rounded-full ring-2 ring-white/60 shadow" style:background={reason.colour}></span>
-						<span class="sr-only">{reason.label}: {reason.text}{reason.name}</span>
+						<span class="block size-3.5 rounded-full ring-2 ring-white/60 shadow" style:background={reason.dot}></span>
+						<span class="sr-only">{reason.header}: {reason.rows.map((r) => r.label).join(', ')}</span>
 					</Tooltip>
 				</div>
 			{/if}

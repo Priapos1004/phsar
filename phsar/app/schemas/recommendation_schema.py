@@ -24,10 +24,10 @@ class Timing(BaseModel):
     continuation: bool | None = None  # continuation: picked a continuation, not a fresh start
     first_year: int | None = None  # release: the start years the kernel counts as this one
     last_year: int | None = None
-    state: Literal["airing", "undated", "fresh"] | None = None  # the finale facets
 
 
 class _Line(BaseModel):
+    family: Literal["list", "timing", "taste", "quality", "length"]  # `recommender_compute.FAMILY`
     multiplier: float  # how much likelier this concept makes the pick
     timing: Timing | None = None
 
@@ -48,8 +48,7 @@ class ContinuationLine(_Line):
 
 class FinaleLine(_Line):
     concept: Literal["finale"]
-    days: int | None  # since the finale, negative while it is ahead; None when airing or undated
-    airing: bool
+    days: int  # since the finale, negative while it is days ahead
 
 
 class ReleaseLine(_Line):
@@ -111,5 +110,5 @@ ReasonLine = Annotated[
 class RecommendationOut(BaseModel):
     verdict: RecommendationVerdict
     hot: bool  # in the hot tier: ranked after the rest, the user having turned hot anime off
-    heading: RecommendationConcept | None  # the concept lifting it most; None when none does
+    heading: RecommendationConcept | None  # `recommender_compute._heading`; None when no line lifts it
     lines: list[ReasonLine]
