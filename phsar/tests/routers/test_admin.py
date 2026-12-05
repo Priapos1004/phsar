@@ -826,7 +826,7 @@ def _sweep_summary() -> dict:
         "probe_attached_anime": [{"anime_uuid": "a", "media": []}],
         "hentai_removed": [{"anime_uuid": "a", "mal_ids": [1]}],
         # Another kind's: the projection strips every listed key from every row.
-        "drift": {"unknown": 0}, "priors": {"classes": []},
+        "drift": {"unknown": 0}, "priors": {"classes": []}, "watch_through": {"picks": 0},
     }
 
 

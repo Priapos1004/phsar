@@ -72,6 +72,16 @@ async def load_history(db: AsyncSession, user_id: int) -> History:
     return History(ratings, listings, await recommendation_dao.franchise(db, user_id))
 
 
+async def load_stretches(db: AsyncSession, user_id: int) -> list[recommender_audit.Stretch]:
+    return [
+        recommender_audit.Stretch(
+            s.anime_id, s.best_rank, s.concept.value if s.concept else None,
+            s.created_at.timestamp(), s.last_seen_at.timestamp(),
+        )
+        for s in await recommendation_dao.stretches(db, user_id)
+    ]
+
+
 async def load_ledger(db: AsyncSession, cat: rc.Catalogue, user_id: int, history_start: int | None) -> rc.Ledger:
     """One user's history as `recommender_compute` takes it; `history_start` as
     `RecommendationDAO.inputs` carries it."""
@@ -119,14 +129,14 @@ async def ensure_fresh(db: AsyncSession, user_id: int) -> None:
 
 async def _recompute(
     db: AsyncSession, user_id: int, inputs: Row, key: str, cat: rc.Catalogue, kept: bytes | None,
-) -> rc.Ranking:
+) -> tuple[rc.Ranking, rc.Ledger]:
     """Rank and store, resumed from `kept`, under the caller's lock and commit."""
     led = await load_ledger(db, cat, user_id, inputs.history_start)
     ranking, keep = await anyio.to_thread.run_sync(partial(_rank, cat, led, time.time(), inputs.recommend_hot, kept))
     await recommendation_dao.replace(db, user_id, ranking.tiles, key)
     if keep is not None:
         await recommendation_dao.keep(db, user_id, keep)
-    return ranking
+    return ranking, led
 
 
 async def refresh(db: AsyncSession, user_id: int, cat: rc.Catalogue) -> recommender_audit.UserAudit:
@@ -135,12 +145,13 @@ async def refresh(db: AsyncSession, user_id: int, cat: rc.Catalogue) -> recommen
     inputs = await recommendation_dao.inputs(db, user_id)
     stored = await recommendation_dao.lock(db, user_id)
     before = await recommendation_dao.ranking(db, user_id)
+    stretches = await load_stretches(db, user_id)
     key = _key(inputs)
-    ranking = await _recompute(db, user_id, inputs, key, cat, None)
+    ranking, led = await _recompute(db, user_id, inputs, key, cat, None)
     await db.commit()
     was = _own(stored.inputs_key)
     group = "unknown" if was is None else "quiet" if was == _own(key) else "active"
-    return recommender_audit.audit(group, before, ranking)
+    return recommender_audit.audit(group, before, ranking, recommender_audit.watch_through(led, cat, stretches))
 
 
 def _rank(

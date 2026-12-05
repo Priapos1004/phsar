@@ -245,13 +245,18 @@ rolled back, keeps the ranking they had, and is recorded on the job by uuid. Two
 row stop the job, since that points at something broken for everyone rather than at one user's
 data.
 
-**The refresh audits each ranking against the one it replaces** (`recommender_audit`), into its
-job summary: the anime new to the Home row, the verdicts changed among anime in both rankings
-and the rank-biased overlap of the two orders, apart for quiet users, whose key's own half is
-unchanged, and active ones (a key without halves as unknown). Beside them, the priors check: per
-class of each factor with a population prior, every user's recency-weighted picks against
-expected summed, beside the prior they shrink toward and the prior as written; and the users'
-straight-on rate against `BINGE_PRIOR`'s.
+**The refresh audits the recommender across users** (`recommender_audit`), into its job summary.
+Each ranking against the one it replaces: the anime new to the Home row, the verdicts changed
+among anime in both rankings and the rank-biased overlap of the two orders, apart for quiet
+users, whose key's own half is unchanged, and active ones (a key without halves as unknown).
+Beside them, the priors check: per class of each factor with a population prior, every user's
+recency-weighted picks against expected summed, beside the prior they shrink toward and the
+prior as written; and the users' straight-on rate against `BINGE_PRIOR`'s. And watch-through,
+from the exposure log below: a natural pick counts as the row's when one of its anime's
+stretches reaches into the time it was chosen in, after the user's last finish before it and by
+its own first finish, at the best place among them and under that stretch's heading. Picks count
+from the user's first stretch on. The summary gives the share of picks offered, by place on the
+row and by heading family.
 
 **The row's exposure is logged as stretches** (`recommendation_exposure`), by the first read
 of each new ranking against the row last logged: an anime entering the row opens one under its

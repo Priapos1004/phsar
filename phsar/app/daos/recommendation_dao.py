@@ -257,6 +257,14 @@ class RecommendationDAO:
         )
         return list(rows.tuples())
 
+    async def stretches(self, db: AsyncSession, user_id: int) -> Sequence[Row]:
+        """The user's exposure log: `anime_id`, `best_rank`, `concept`, `created_at`, `last_seen_at`."""
+        stretch = RecommendationExposure
+        return (await db.execute(
+            select(stretch.anime_id, stretch.best_rank, stretch.concept, stretch.created_at, stretch.last_seen_at)
+            .where(stretch.user_id == user_id)
+        )).all()
+
     async def ranked_users(self, db: AsyncSession) -> Sequence[Row]:
         """Every user with a stored ranking: `id`, `uuid`."""
         return (await db.execute(

@@ -1,10 +1,12 @@
-"""The nightly refresh's audit of the recommender across users: how each replayed ranking moved
-against the one it replaces, and where users' picks sit against the population priors
-(docs/features/recommender.md, "Serving"). Pure: the refresh hands it what it read and computed.
+"""The nightly refresh's audit of the recommender across users (docs/features/recommender.md,
+"Serving"). Pure: the refresh hands it what it read and computed.
 
 Its constants live here, not in `recommender_compute`, whose `version()` hashes every constant
 there: one added to it would recompute every stored ranking."""
 
+import math
+from bisect import bisect_left
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 from itertools import pairwise
 from statistics import median
@@ -18,6 +20,7 @@ from app.services import recommender_compute as rc
 
 RBO_P = 0.9  # rank-biased overlap's persistence: the first ten places carry two thirds of the weight
 ENTRY_AGE_BANDS = (1, 5, 30)  # anime since listed: each band's last
+POSITIONS = (5, 10, ROW)  # the Home row's places a pick's best is counted in: each band's last
 
 # The factors with a population prior, as the audit's classes: a class factor's own, a curve's bands
 # of its grid, cut at each band's last value (the entry age's grid is log1p of the anime since).
@@ -30,6 +33,18 @@ _BANDS: dict[str, tuple[tuple[int, ...], Callable[[np.ndarray], np.ndarray]]] = 
 }
 
 
+class Stretch(NamedTuple):
+    """One stretch of the exposure log, its times in epoch seconds."""
+    anime: int
+    place: int  # its best
+    concept: str | None
+    opened: float
+    seen: float  # last
+
+
+Pick = tuple[int, str | None] | None  # the best place a pick held on the row and its concept, None when off it
+
+
 class UserAudit(NamedTuple):
     """One user's night, summable across users: no figure here leaves the summary on its own."""
     group: str  # "quiet", "active" or "unknown": docs/features/recommender.md, "Serving"
@@ -38,6 +53,7 @@ class UserAudit(NamedTuple):
     rbo: float | None  # over the whole order; None when both are empty
     priors: dict[tuple[str, str], tuple[float, float, float, float]]  # (factor, class) → O, E, Σ E·prior, Σ E·table
     binge: tuple[int, int]  # the finishes that left a next part watchable, and those gone straight on from
+    picks: list[Pick]  # `watch_through`
 
 
 def home_row(ranking: Sequence[tuple[int, str, bool]]) -> list[int]:
@@ -86,8 +102,27 @@ def _priors(evidence: dict[str, rc.Evidence]) -> dict[tuple[str, str], tuple[flo
     return out
 
 
-def audit(group: str, before: Sequence[tuple[int, str, bool]], ranking: rc.Ranking) -> UserAudit:
-    """`before` the replaced ranking in order, as `home_row` reads one."""
+def watch_through(led: rc.Ledger, cat: rc.Catalogue, stretches: Sequence[Stretch]) -> list[Pick]:
+    """The user's natural picks, each a `Pick`: docs/features/recommender.md, "Serving"."""
+    by_anime: defaultdict[int, list[Stretch]] = defaultdict(list)
+    for s in stretches:
+        by_anime[s.anime].append(s)
+    start = min((s.opened for s in stretches), default=math.inf)
+    picks: list[Pick] = []
+    for run in led.runs:
+        if run.t < start:
+            continue
+        since = float(led.t[led.t < run.t].max(initial=-math.inf))
+        on = [s for s in by_anime.get(int(cat.anime_id[run.row]), ()) if s.opened <= run.t and s.seen >= since]
+        best = min(on, key=lambda s: s.place, default=None)
+        picks.append(None if best is None else (best.place, best.concept))
+    return picks
+
+
+def audit(
+    group: str, before: Sequence[tuple[int, str, bool]], ranking: rc.Ranking, picks: list[Pick],
+) -> UserAudit:
+    """`before` the replaced ranking in order, as `home_row` reads one; `picks` `watch_through`'s."""
     after = [(t.anime_id, t.verdict, t.hot) for t in ranking.tiles]
     was = {anime: verdict for anime, verdict, _ in before}
     return UserAudit(
@@ -97,6 +132,7 @@ def audit(group: str, before: Sequence[tuple[int, str, bool]], ranking: rc.Ranki
         rbo([anime for anime, *_ in before], [anime for anime, *_ in after]),
         _priors(ranking.evidence),
         ranking.binge[:2],
+        picks,
     )
 
 
@@ -109,7 +145,7 @@ def _ratio(a: float, b: float) -> float | None:
 
 
 def summarize(audits: list[UserAudit]) -> dict[str, Any]:
-    """The refresh summary's `drift` and `priors`: docs/features/recommender.md, "Serving"."""
+    """The refresh summary's audit: docs/features/recommender.md, "Serving"."""
     drift: dict[str, Any] = {"unknown": sum(a.group == "unknown" for a in audits)}
     for g in ("quiet", "active"):
         group = [a for a in audits if a.group == g]
@@ -137,4 +173,17 @@ def summarize(audits: list[UserAudit]) -> dict[str, Any]:
         "finishes": n, "straight_on": k, "observed": _ratio(k, n), "prior": prior,
         "above": sum(r > prior for r in went), "below": sum(r < prior for r in went),
     }
-    return {"drift": drift, "priors": {"classes": classes, "binge": binge}}
+    picks = [p for a in audits for p in a.picks]
+    offered = [p for p in picks if p is not None]
+    labels = [f"{lo + 1}–{hi}" for lo, hi in pairwise((0, *POSITIONS))]
+    positions = dict.fromkeys(labels, 0)
+    families = dict.fromkeys(rc.FAMILY.values(), 0)
+    for place, concept in offered:
+        positions[labels[bisect_left(POSITIONS, place)]] += 1
+        if concept is not None:  # a tile no line lifts has no heading
+            families[rc.FAMILY[concept]] += 1
+    watch = {
+        "users": sum(bool(a.picks) for a in audits), "picks": len(picks), "offered": len(offered),
+        "share": _ratio(len(offered), len(picks)), "positions": positions, "families": families,
+    }
+    return {"drift": drift, "priors": {"classes": classes, "binge": binge}, "watch_through": watch}

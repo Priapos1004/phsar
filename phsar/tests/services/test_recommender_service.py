@@ -111,17 +111,7 @@ async def test_the_ranking_recomputes_once_per_change_of_its_inputs(world, monke
     # A merge moves a rated and a listed media to another anime without touching their rows.
     await db.execute(update(Media).where(Media.id.in_([media[0].id, media[1].id])).values(anime_id=anime[2].id))
     assert await fresh() == 6 and not moved()
-    fit = GalaxyFit(models=b"", params={})
-    db.add(fit)
-    await db.flush()
-    sector = GalaxyGroup(fit_id=fit.id, number=0, auto_name="Sector", x=0.0, y=0.0)
-    db.add(sector)
-    await db.flush()
-    db.add(GalaxyStar(
-        anime_id=anime[1].id, sector_id=sector.id, region_id=sector.id, x=0.0, y=0.0, z10=[0.0] * 10,
-        features=[0.0], uncertainty=0.0, between=False, trained=True,
-    ))
-    await db.flush()
+    await _on_map(db, anime[1])
     assert await fresh() == 7 and not moved()
     monkeypatch.setattr(recommender_service, "utc_today", lambda: date(2099, 1, 1))
     assert await fresh() == 8 and not moved()
@@ -193,6 +183,34 @@ async def test_a_refresh_audits_its_ranking_against_the_one_it_replaces(world):
     assert (await recommender_service.refresh(db, user.id, cat)).group == "unknown"
 
 
+async def test_a_refresh_finds_a_pick_on_the_row_it_was_picked_from(world):
+    """Anime a shown on the row, then finished: the refresh reads it from the log as offered at
+    its place there, under its heading."""
+    db, user, _, anime, media, ranking = world
+    await _on_map(db, anime[0])
+    ranking.rank(anime[0].id)
+    await recommender_service.ensure_fresh(db, user.id)
+    db.add(Ratings(user_id=user.id, media_id=media[0].id, rating=7.0, watch_status=WatchStatus.completed,
+                   created_at=datetime.now(UTC) + timedelta(minutes=1)))
+    await db.flush()
+    audit = await recommender_service.refresh(db, user.id, await recommender_service.load_catalogue(db))
+    assert audit.picks == [(1, "mal")]
+
+
+async def _on_map(db, *anime):
+    fit = GalaxyFit(models=b"", params={})
+    db.add(fit)
+    await db.flush()
+    sector = GalaxyGroup(fit_id=fit.id, number=0, auto_name="Sector", x=0.0, y=0.0)
+    db.add(sector)
+    await db.flush()
+    db.add_all(GalaxyStar(
+        anime_id=a.id, sector_id=sector.id, region_id=sector.id, x=0.0, y=0.0, z10=[0.0] * 10,
+        features=[0.0], uncertainty=0.0, between=False, trained=True,
+    ) for a in anime)
+    await db.flush()
+
+
 @pytest.mark.parametrize("failing", [(0, 2), (0, 1)])
 async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(db_engine, monkeypatch, failing):
     """Every user with a ranking is replayed in full; a failing one is recorded by uuid and the rest
@@ -211,7 +229,7 @@ async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(db_eng
         seen.append(user_id)
         if user_id in bad:
             rc.Resume.from_bytes(b"no past")  # raises inside numpy
-        return recommender_audit.UserAudit("quiet", 0, 0, 1.0, {}, (0, 0))
+        return recommender_audit.UserAudit("quiet", 0, 0, 1.0, {}, (0, 0), [])
 
     monkeypatch.setattr(recommender_service, "refresh", refresh)
     monkeypatch.setattr(recommender_dispatcher, "ProgressReporter", NoopProgressReporter)
@@ -249,16 +267,7 @@ async def test_the_history_start_lists_every_rating_in_order_with_the_detected_s
     await db.flush()
     media = [Media(**media_kwargs(a.id, a.mal_id, episodes=12, duration_seconds=1440)) for a in anime]
     db.add_all(media)
-    fit = GalaxyFit(models=b"", params={})
-    db.add(fit)
-    await db.flush()
-    sector = GalaxyGroup(fit_id=fit.id, number=0, auto_name="Sector", x=0.0, y=0.0)
-    db.add(sector)
-    await db.flush()
-    db.add_all(GalaxyStar(
-        anime_id=a.id, sector_id=sector.id, region_id=sector.id, x=0.0, y=0.0, z10=[0.0] * 10,
-        features=[0.0], uncertainty=0.0, between=False, trained=True,
-    ) for a in anime[:7])
+    await _on_map(db, *anime[:7])
     morning = datetime(2026, 3, 3, 9, tzinfo=UTC)
     at = [morning + timedelta(minutes=i) for i in range(6)] + [morning + timedelta(days=1), morning + timedelta(hours=20)]
     ratings = [Ratings(user_id=user.id, media_id=m.id, rating=7.0, watch_status=WatchStatus.completed, created_at=t)
