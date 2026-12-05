@@ -62,11 +62,7 @@ from app.models.media_search import MediaSearch
 from app.models.media_studio import MediaStudio
 from app.models.rating_search import RatingSearch
 from app.models.ratings import Ratings
-from app.models.recommendation import (
-    Recommendation,
-    RecommendationConcept,
-    RecommendationVerdict,
-)
+from app.models.recommendation import Recommendation, RecommendationVerdict
 from app.models.studio import Studio
 from app.models.tag import Tag
 from app.routers.search import MAX_SEARCH_LIMIT
@@ -1764,11 +1760,11 @@ async def ranked(db_session, user_auth_headers, monkeypatch):
     recommended = {"verdict": RecommendationVerdict.RECOMMENDED, "hot": False}
     db_session.add_all([
         Recommendation(
-            user_id=user_id, anime_id=ids["Fy First"], rank=1, **recommended, heading=RecommendationConcept.CONTINUATION,
+            user_id=user_id, anime_id=ids["Fy First"], rank=1, **recommended,
             lines=[{"concept": "continuation", "multiplier": 3.0, "timing": None, "continues": True}],
         ),
         Recommendation(
-            user_id=user_id, anime_id=ids["Fy Second"], rank=2, **recommended, heading=RecommendationConcept.FAVOURITE,
+            user_id=user_id, anime_id=ids["Fy Second"], rank=2, **recommended,
             lines=[
                 {"concept": "favourite", "multiplier": 1.3, "timing": None, "anime_id": ids["Fy Third"]},
                 {"concept": "galaxy", "multiplier": 2.0, "timing": None, "sector_id": sector.id, "region_id": region.id},
@@ -1776,13 +1772,12 @@ async def ranked(db_session, user_auth_headers, monkeypatch):
         ),
         Recommendation(
             user_id=user_id, anime_id=ids["Fy Third"], rank=3, verdict=RecommendationVerdict.RECOMMENDED, hot=True,
-            heading=RecommendationConcept.WATCHLIST,
             lines=[{"concept": "watchlist", "multiplier": 20.0, "timing": None, "priority": 1, "list_id": tag.id, "listed_ago": 2}],
         ),
     ])
     admin_id = (await UserDAO().get_by_username(db_session, settings.ADMIN_USERNAME)).id
     db_session.add_all(
-        Recommendation(user_id=admin_id, anime_id=ids[title], rank=rank, **recommended, heading=None, lines=[])
+        Recommendation(user_id=admin_id, anime_id=ids[title], rank=rank, **recommended, lines=[])
         for rank, title in enumerate(["Fy Unranked", "Fy Third", "Fy Second", "Fy First"], start=1)
     )
     await db_session.flush()
@@ -1805,7 +1800,7 @@ async def test_for_you_follows_the_stored_ranking(client, user_auth_headers, ran
 
 @_BOTH_VIEWS
 async def test_for_you_rows_carry_their_reasons(client, user_auth_headers, ranked, db_session, url):
-    """The verdict, tier, heading and lines, with the ids a line holds read into names: the
+    """The verdict, tier and lines, with the ids a line holds read into names: the
     favourite's uuid and title, a group's own name else its generated one, the list's current
     name. An anime the ranking does not hold carries none; a media carries its anime's."""
     await db_session.execute(update(Tag).where(Tag.name == "Fy list").values(name="Fy renamed"))
@@ -1816,7 +1811,7 @@ async def test_for_you_rows_carry_their_reasons(client, user_auth_headers, ranke
     )
     rec = {row["title"]: row["recommendation"] for row in rows}
     assert rec["Fy Unranked"] is None
-    assert (rec["Fy First"]["verdict"], rec["Fy First"]["hot"], rec["Fy First"]["heading"]) == ("recommended", False, "continuation")
+    assert (rec["Fy First"]["verdict"], rec["Fy First"]["hot"]) == ("recommended", False)
     assert rec["Fy First"]["lines"][0]["continues"] is True
     favourite, galaxy = rec["Fy Second"]["lines"]
     third = await db_session.scalar(select(Anime.uuid).where(Anime.id == ranked["Fy Third"]))

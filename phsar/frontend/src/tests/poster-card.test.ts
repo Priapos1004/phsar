@@ -36,7 +36,6 @@ describe('PosterCard', () => {
 		const recommendation: Recommendation = {
 			verdict: 'recommended',
 			hot: false,
-			heading: 'genre',
 			lines: [
 				{ concept: 'watchlist', family: 'list', multiplier: 3.9, timing: null, priority: 3, list_name: 'Isekai', listed_ago: 10 },
 				{ concept: 'genre', family: 'taste', multiplier: 2.2, timing: null, genres: ['Isekai'] },

@@ -17,7 +17,6 @@ const L = {
 const rec = (lines: RecommendationLine[], over: Partial<Recommendation> = {}): Recommendation => ({
 	verdict: 'recommended',
 	hot: false,
-	heading: 'genre',
 	lines,
 	...over,
 });
@@ -58,7 +57,7 @@ describe('the tooltip', () => {
 	it('orders a recommended tile’s rows as its pie, then what pulls it down', () => {
 		const rows = reasonRows(tile);
 		expect(rows.map((r) => r.label)).toEqual(['Genre', 'Galaxy', 'Watchlist', 'Finale', 'Length', 'MAL']);
-		expect(rows.at(-1)).toMatchObject({ up: false, multiplier: '×0.53' });
+		expect(rows.at(-1)).toMatchObject({ tone: 'down', multiplier: '×0.53' });
 	});
 
 	it('leads a not-recommended tile with what pulls it down, and a ranked one strongest first', () => {
@@ -73,17 +72,17 @@ describe('a line’s words', () => {
 	const read = (parts?: string[]) => parts?.join(' ').replaceAll('\u2060', '');
 	const row = (line: RecommendationLine) => {
 		const { label, text, timing, multiplier } = pieces(line);
-		return { label, text: read(text), timing: read(timing), multiplier };
+		return { label, text: read(text), timing: read(timing?.text), multiplier };
 	};
 
 	it('breaks a long line between its parts: a galaxy’s region, a count, never inside a span of years', () => {
 		expect(pieces(L.galaxy).text).toEqual(['Fantasy ›', 'Reborn']);
-		const release = { concept: 'release', family: 'timing', multiplier: 1.3, year: 2026, timing: { facet: 'release', ago: 1, in_import: false, first_year: 2023, last_year: 2026 } } as const;
-		expect(pieces(release).timing).toEqual(['last picked one from 2023\u2060–\u20602026', '1 anime ago']);
+		const release = { concept: 'release', family: 'timing', multiplier: 1.3, year: 2026, timing: { facet: 'release', multiplier: 1.3, ago: 1, in_import: false, first_year: 2023, last_year: 2026 } } as const;
+		expect(pieces(release).timing?.text).toEqual(['last picked one from 2023\u2060–\u20602026', '1 anime ago']);
 	});
 
 	it('names a watchlist entry, or its absence, with its list’s clock', () => {
-		const timed = { ...L.watchlist, timing: { facet: 'list', ago: null, in_import: false } } as const;
+		const timed = { ...L.watchlist, timing: { facet: 'list', multiplier: 1.3, ago: null, in_import: false } } as const;
 		expect(row(timed)).toMatchObject({ text: 'low · Isekai · listed 10 anime ago', timing: 'never picked from Isekai yet' });
 		expect(row({ ...L.watchlist, priority: 0, list_name: null, listed_ago: null, multiplier: 0.15 })).toMatchObject({ text: 'not on your watchlist', multiplier: '×0.15' });
 	});
@@ -106,15 +105,19 @@ describe('a line’s words', () => {
 	});
 
 	it('calls a finale’s clock fresh within a year and old past it', () => {
-		const timing = { facet: 'finale_fresh', ago: null, in_import: false } as const;
+		const timing = { facet: 'finale_fresh', multiplier: 1.3, ago: null, in_import: false } as const;
 		expect(row({ ...L.finale, timing }).timing).toBe('never started a show this fresh yet');
 		expect(row({ ...L.finale, days: 4000, timing }).timing).toBe('never started a show this old yet');
 	});
 
 	it('says what each timing counts, and when', () => {
-		const mal: RecommendationLine = { ...L.mal, timing: { facet: 'mal', ago: 27, in_import: false, band: [10, 20] } };
+		const mal: RecommendationLine = { ...L.mal, timing: { facet: 'mal', multiplier: 0.7, ago: 27, in_import: false, band: [10, 20] } };
 		expect(row(mal)).toMatchObject({ text: 'Top 20%', timing: 'last picked a Top 10–20% one 27 anime ago' });
-		const release = { concept: 'release', family: 'timing', multiplier: 1.48, year: 2023, timing: { facet: 'release', ago: null, in_import: true, first_year: 2022, last_year: 2026 } } as const;
+		// The row and its timing each carry their part, multiplying to the whole ×0.53.
+		expect(pieces(mal)).toMatchObject({ multiplier: '×0.76', tone: 'down', timing: { multiplier: '×0.70', tone: 'down' } });
+		// A row lifted by its timing alone reads ×1.0, in neither colour.
+		expect(pieces({ ...mal, multiplier: 1.3, timing: { ...mal.timing!, multiplier: 1.3 } })).toMatchObject({ multiplier: '×1.0', tone: 'flat', timing: { tone: 'up' } });
+		const release = { concept: 'release', family: 'timing', multiplier: 1.48, year: 2023, timing: { facet: 'release', multiplier: 1.3, ago: null, in_import: true, first_year: 2022, last_year: 2026 } } as const;
 		expect(row(release).timing).toBe('last picked one from 2022–2026 before your history start');
 	});
 

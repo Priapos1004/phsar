@@ -15,7 +15,7 @@ export const FAMILY_COLOUR: Record<RecommendationFamily, string> = {
 	timing: '#06b6d4',
 	taste: '#a855f7',
 	quality: '#f59e0b',
-	length: '#64748b',
+	length: '#3b82f6',
 };
 // A hot tile is grey whatever its verdict: the Recommended filter leaves it out, and the dot
 // never claims more than the filter does.
@@ -73,21 +73,33 @@ export function header(rec: Recommendation): string {
 	return { recommended: 'Recommended because', ranked: 'Ranked by', not_recommended: 'Not recommended because' }[rec.verdict];
 }
 
-export interface ReasonRow {
+export interface ReasonRow extends Factor {
 	family: RecommendationFamily;
 	label: string;
 	/** Pieces that each move to the next line whole when they don't fit beside the last:
 	 *  a galaxy's region, a count's "anime ago". */
 	text: string[];
-	/** On its own muted line under the row. */
-	timing?: string[];
+	/** The timing's words, and what the timing multiplies by. */
+	timing?: { text: string[] } & Factor;
+}
+
+/** Muted where the printed multiplier reads ×1.0: a coloured ×1.0 would claim a direction it doesn't show. */
+export const TONE_CLASS = { up: 'text-emerald-700', down: 'text-red-600', flat: 'text-muted-foreground' };
+
+interface Factor {
 	multiplier: string;
-	up: boolean;
+	tone: keyof typeof TONE_CLASS;
+}
+
+function factor(m: number): Factor {
+	const multiplier = formatMultiplier(m);
+	return { multiplier, tone: multiplier === '×1.0' ? 'flat' : m > 1 ? 'up' : 'down' };
 }
 
 /** The tooltip's rows, led by what the verdict says: a recommended tile's in the pie's order
  *  and then what pulls it down, a not-recommended one's the other way round, a ranked one's
- *  strongest first. */
+ *  strongest first. A timed row splits its multiplier between the reason and its timing, the
+ *  two multiplying to the whole, since two numbers read as both applied. */
 export function reasonRows(rec: Recommendation): ReasonRow[] {
 	const down = rec.lines.filter((line) => line.multiplier <= 1);
 	const up = families(rec).flatMap((f) => f.lines);
@@ -96,9 +108,8 @@ export function reasonRows(rec: Recommendation): ReasonRow[] {
 	return lines.map((line) => ({
 		family: line.family,
 		...words(line),
-		timing: line.timing ? clock(line.timing, line) : undefined,
-		multiplier: formatMultiplier(line.multiplier),
-		up: line.multiplier > 1,
+		...factor(line.multiplier / (line.timing?.multiplier ?? 1)),
+		timing: line.timing ? { text: clock(line.timing, line), ...factor(line.timing.multiplier) } : undefined,
 	}));
 }
 
@@ -147,7 +158,7 @@ function words(line: RecommendationLine): { label: string; text: string[] } {
 			return { label: 'Finale', text: [text] };
 		}
 		case 'release':
-			return { label: 'Release', text: [line.year ? String(line.year) : 'no date yet'] };
+			return { label: 'Release', text: [String(line.year)] };
 		case 'genre':
 			return { label: 'Genre', text: joined(line.genres, '·') };
 		case 'galaxy': {
@@ -193,7 +204,7 @@ function clock(t: RecommendationTiming, line: RecommendationLine): string[] {
 			what = t.band ? `a Top ${range(t.band[0] || t.band[1], t.band[1])}% one` : 'an unscored one';
 			break;
 		case 'release':
-			what = t.first_year == null || t.last_year == null ? 'one with no date' : `one from ${range(t.first_year, t.last_year)}`;
+			what = `one from ${range(t.first_year!, t.last_year!)}`;
 			break;
 		case 'finale_fresh':
 		case 'finale_sequel': {

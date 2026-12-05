@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.models.recommendation import RecommendationConcept, RecommendationVerdict
+from app.models.recommendation import RecommendationVerdict
 
 
 class Timing(BaseModel):
@@ -17,6 +17,7 @@ class Timing(BaseModel):
         "genre", "sector", "region", "length", "list", "mal", "release", "finale_fresh", "finale_sequel",
         "continuation",
     ]
+    multiplier: float  # the dueness alone
     ago: int | None  # anime since that value was last picked; None when never, or only in the import
     in_import: bool  # picked only in the import
     band: list[int] | None = None  # mal: the Top N% band, [from, to]; None when unscored
@@ -53,7 +54,7 @@ class FinaleLine(_Line):
 
 class ReleaseLine(_Line):
     concept: Literal["release"]
-    year: int | None
+    year: int
 
 
 class GenreLine(_Line):
@@ -110,5 +111,4 @@ ReasonLine = Annotated[
 class RecommendationOut(BaseModel):
     verdict: RecommendationVerdict
     hot: bool  # in the hot tier: ranked after the rest, the user having turned hot anime off
-    heading: RecommendationConcept | None  # `recommender_compute._heading`; None when no line lifts it
     lines: list[ReasonLine]

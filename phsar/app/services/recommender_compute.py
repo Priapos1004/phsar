@@ -32,7 +32,7 @@ STANDALONE_SECONDS = 20 * 3600
 MEDIAN_EPISODES = {"TV": 13, "ONA": 12, "Movie": 1, "Special": 1, "OVA": 1, "TVSpecial": 1}
 MEDIAN_DURATION = {"TV": 1420, "Movie": 5160, "ONA": 641, "Special": 660, "OVA": 1500, "TVSpecial": 1441}
 
-VERSION = 5
+VERSION = 6
 EPOCH = date(1970, 1, 1)
 DAY = 86400.0
 
@@ -600,9 +600,9 @@ ORDER = (
     "release", "genre", "sector", "region", "length", "site", "mal",
 )
 TASTE = ("release", "genre", "sector", "region", "length", "mal")  # counted in the import too
-# A continuation's kind was decided when its first part started: these read ×1 on one, and are
-# estimated over fresh starts only.
-FRESH_SIDE = frozenset({"release", "genre", "sector", "region", "mal"})
+# Fresh starts only, reading ×1 on a continuation: taste, since a continuation's kind was decided
+# when its first part started, and the fresh finale curve, whose counterpart is the sequel's.
+FRESH_SIDE = frozenset({"release", "genre", "sector", "region", "mal", "finale_fresh"})
 DUE = ("genre", "sector", "region", "length", "list", "mal", "release", "finale_fresh", "finale_sequel", "continuation")
 # Each concept, in order, with the kind of reason it is: the tile's dot colours by its family,
 # and `_heading` reads it.
@@ -673,24 +673,6 @@ def _onehot(ix: np.ndarray, k: int) -> np.ndarray:
     return W
 
 
-def _kvec(grid: _Grid, u: np.ndarray, cls: np.ndarray, extra: int, w: np.ndarray | None = None) -> np.ndarray:
-    """Kernel mass on the grid for the items with `cls` < 0, and one class each past it for the rest."""
-    w = np.ones(len(u)) if w is None else w
-    on = cls < 0
-    v = np.zeros(len(grid.g) + extra)
-    v[: len(grid.g)] = grid.density(u[on], w[on])
-    if extra and (~on).any():
-        v[len(grid.g):] = np.bincount(cls[~on], w[~on], minlength=extra)
-    return v
-
-
-def _klog(grid: _Grid, loglam: np.ndarray, u: np.ndarray, cls: np.ndarray) -> np.ndarray:
-    G = len(grid.g)
-    out = grid.at(loglam[:G], np.where(cls < 0, u, grid.lo))
-    out[cls >= 0] = loglam[G + cls[cls >= 0]]
-    return out
-
-
 def genre_reduce(G: np.ndarray, loglam: np.ndarray) -> np.ndarray:
     """A candidate's genres as one log λ: their mean weighted by |log λ|, so a neutral genre is
     silent — BL ×10, Comedy ×1, Romance ×2 read ×6.9."""
@@ -699,20 +681,19 @@ def genre_reduce(G: np.ndarray, loglam: np.ndarray) -> np.ndarray:
     return np.where(den > 0, (np.abs(L) * L).sum(1) / np.where(den > 0, den, 1), 0.0)
 
 
-def _release_u(start: np.ndarray, t: float) -> tuple[np.ndarray, np.ndarray]:
-    """Years since a release start, squared; class 0 when the start is unknown."""
-    y = np.maximum((_day(t) - start) / 365.25, 0)
-    return np.nan_to_num(y ** 2), np.where(np.isnan(start), 0, -1)
+# The clocks: NaN off them, which every reader skips — a value there is no reason either way.
+def _release_u(start: np.ndarray | float, t: float) -> np.ndarray | float:
+    """Years since a release start, squared; NaN when undated."""
+    return np.maximum((_day(t) - start) / 365.25, 0) ** 2
 
 
-def _finale_u(finale: np.ndarray, t: float) -> tuple[np.ndarray, np.ndarray]:
-    """log(days since the finale + 8), a finale within the week reading fresh. Where one off the
-    clock (`_dated`) lands does not matter: it is out of every finale curve's reach."""
-    since = _day(t) - finale
-    return np.log(np.nan_to_num(np.maximum(since, -AIRING_AHEAD), nan=0) + 8), np.full(len(since), -1)
+def _finale_u(finale: np.ndarray | float, t: float) -> np.ndarray:
+    """log(days since the finale + 8), a finale within the week reading fresh; NaN off the clock
+    (`_dated`)."""
+    return np.where(_dated(finale, t), np.log(np.maximum(_day(t) - finale, -AIRING_AHEAD) + 8), np.nan)
 
 
-def _dated(finale: np.ndarray, t: float) -> np.ndarray:
+def _dated(finale: np.ndarray | float, t: float) -> np.ndarray | bool:
     """Whose finale is on the clock: neither airing nor undated, which are no reason either way."""
     return finale - _day(t) <= AIRING_AHEAD
 
@@ -891,10 +872,10 @@ def _import_level(cat: Catalogue, rows: np.ndarray, days: np.ndarray) -> dict[st
         for x in days_:
             idx, rs, w = x["idx"], x["rs"], _norm(x["logW"])
             m = len(rs)
-            if f == "release":
-                (ua, ca), (uc, cc) = x["rel_a"], x["rel"]
-                obs = obs + _kvec(_grid["release"], ua, ca, 1)
-                exp = exp + m * _kvec(_grid["release"], uc, cc, 1, w)
+            if f == "release":  # on its clock only
+                ua, ok = x["rel_a"][~np.isnan(x["rel_a"])], ~np.isnan(x["rel"])
+                obs = obs + _grid["release"].density(ua)
+                exp = exp + len(ua) * _grid["release"].density(x["rel"][ok], w[ok] / w[ok].sum())
             elif f == "sector":
                 obs = obs + _onehot(cat.sector_ix[rs], nS).sum(0)
                 exp = exp + m * np.bincount(cat.sector_ix[idx], w, minlength=nS)
@@ -918,7 +899,7 @@ def _import_level(cat: Catalogue, rows: np.ndarray, days: np.ndarray) -> dict[st
         for x in days_:
             idx = x["idx"]
             if f == "release":
-                s = _klog(_grid["release"], ll, *x["rel"])
+                s = np.nan_to_num(_grid["release"].at(ll, x["rel"]))
             elif f == "sector":
                 s = ll[cat.sector_ix[idx]]
             elif f == "region":  # E within the sector already centres it
@@ -926,7 +907,7 @@ def _import_level(cat: Catalogue, rows: np.ndarray, days: np.ndarray) -> dict[st
             elif f == "genre":
                 s = genre_reduce(cat.genres[idx].astype(float), ll)
             elif f == "length":
-                s = _klog(_grid["length"], ll, np.log(cat.story_hours[idx]), np.full(len(idx), -1))
+                s = _grid["length"].at(ll, np.log(cat.story_hours[idx]))
             else:
                 s = cat.mal_band[idx] @ ll
             x["logW"] = x["logW"] + s
@@ -1021,15 +1002,14 @@ def _visit(j: int, run: Run, M: _Moment, cat: Catalogue, led: Ledger, last: dict
         last["sector"][cat.sector_ix[row]] = j
         last["region"][cat.region_ix[row]] = j
         last["mal"][cat.mal_band[row] > 0] = j
-        u, cls = _release_u(np.array([start]), t)
-        visits["release"].append((float(u[0]), int(cls[0]), j))
+        if not math.isnan(u := float(_release_u(start, t))):
+            visits["release"].append((u, j))
     last["length"][_soft_classes(np.array([hours]), LENGTH_BUCKETS, LENGTH_SOFT)[0] > 0] = j
     if row in M.tag_of:  # listed then, which needs the log to be whole
         last["list"][M.tag_of[row]] = j
     last["continuation"][int(not fresh)] = j
-    fa = np.array([finale])
-    if _dated(fa, t)[0]:
-        visits["finale_fresh" if fresh else "finale_sequel"].append((float(_finale_u(fa, t)[0][0]), -1, j))
+    if not math.isnan(u := float(_finale_u(finale, t))):
+        visits["finale_fresh" if fresh else "finale_sequel"].append((u, j))
 
 
 # --- A kept past ---------------------------------------------------------------------------------
@@ -1049,7 +1029,7 @@ class Resume(NamedTuple):
     gone: dict[str, np.ndarray]  # per tally, the total of the runs before them
     last: dict[str, np.ndarray]  # per `_visit` clock, its values at each position from `lowest` on
     visit_len: np.ndarray  # per such position, how many visits each `_VISITED` facet held
-    visits: dict[str, np.ndarray]  # per `_VISITED` facet, every visit's (u, class, run)
+    visits: dict[str, np.ndarray]  # per `_VISITED` facet, every visit's (u, run)
 
     @property
     def first(self) -> int:
@@ -1138,7 +1118,7 @@ def _restore_point(kept: Resume | None, shape: str, prints: list[str]) -> int:
 
 def _keep(
     shape: str, prints: list[str], tallies: dict[str, _Tally],
-    snapshots: dict[int, tuple[dict[str, np.ndarray], np.ndarray]], visits: dict[str, list[tuple[float, int, int]]],
+    snapshots: dict[int, tuple[dict[str, np.ndarray], np.ndarray]], visits: dict[str, list[tuple[float, int]]],
 ) -> Resume:
     """The past to keep at the end of a replay: every position snapshotted is one a later replay
     can resume from."""
@@ -1150,7 +1130,7 @@ def _keep(
         {name: t.kept for name, t in tallies.items()}, {name: t.gone for name, t in tallies.items()},
         {f: np.stack([snapshots[p][0][f] for p in positions]) for f in snapshots[runs][0]},
         np.stack([snapshots[p][1] for p in positions]),
-        {f: np.array(visits[f], dtype=float).reshape(-1, 3) for f in _VISITED},
+        {f: np.array(visits[f], dtype=float).reshape(-1, 2) for f in _VISITED},
     )
 
 
@@ -1186,7 +1166,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
         "momentum": (np.ones(len(_grid["momentum"].g)), KAPPA_TASTE),
         "finale_fresh": (finale_prior, KAPPA_STRUCT),
         "finale_sequel": (finale_prior, KAPPA_STRUCT),
-        "release": (np.ones(len(_grid["release"].g) + 1), KAPPA_TASTE),
+        "release": (np.ones(len(_grid["release"].g)), KAPPA_TASTE),
         "genre": (np.ones(nG), KAPPA_TASTE),
         "sector": (np.ones(nS), KAPPA_TASTE),
         "region": (np.ones(nR), KAPPA_TASTE),
@@ -1219,7 +1199,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
         "length": np.full(len(LENGTH_BUCKETS) + 1, -1), "mal": np.full(nB, -1), "list": np.full(nT, -1),
         "continuation": np.full(2, -1),
     }
-    visits: dict[str, list[tuple[float, int, int]]] = {f: [] for f in _VISITED}
+    visits: dict[str, list[tuple[float, int]]] = {f: [] for f in _VISITED}
     # Per position within reach, the clocks and the visit counts a replay from there starts with.
     snapshots: dict[int, tuple[dict[str, np.ndarray], np.ndarray]] = {}
     if start:
@@ -1228,7 +1208,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
             snapshots[p] = ({f: v[p - kept.lowest] for f, v in kept.last.items()}, kept.visit_len[p - kept.lowest])
         last = {f: v[start - kept.lowest].copy() for f, v in kept.last.items()}
         for f, n_ in zip(_VISITED, kept.visit_len[start - kept.lowest].tolist(), strict=True):
-            visits[f] = [(u, int(c), int(r)) for u, c, r in kept.visits[f][:n_].tolist()]
+            visits[f] = [(u, int(r)) for u, r in kept.visits[f][:n_].tolist()]
     m: _Now | None = None
     for j in range(start, R + 1):
         at_now = j == R
@@ -1265,27 +1245,28 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
                 eligible[i] = True
                 momentum_runs[i] = n_before - np.searchsorted(run_t0, T, side="right")
         finale = _finale_u(M.s.finale[C], t)
-        dated = _dated(M.s.finale[C], t)
         enc: dict = {
             "priority": _onehot(prio, 4),
             "list": _onehot(np.where(listed, tag_c, -1), nT),
-            "entry_age": (np.log1p(np.maximum(entry_runs, 0)).astype(float), np.full(n, -1)),
+            "entry_age": np.log1p(np.maximum(entry_runs, 0)).astype(float),
             "continuation": _onehot(cont.astype(np.int64), 2),
-            "momentum": (np.log1p(np.maximum(momentum_runs, 0)), np.full(n, -1)),
+            "momentum": np.log1p(np.maximum(momentum_runs, 0)),
             "finale_fresh": finale, "finale_sequel": finale,
             "release": _release_u(M.s.start[C], t),
             "genre": cat.genres[C].astype(float),
             "sector": _onehot(cat.sector_ix[C], nS),
             "region": _onehot(cat.region_ix[C], nR),
-            "length": (np.log(np.maximum(M.s.hours[C], MIN_HOURS)), np.full(n, -1)),
+            "length": np.log(np.maximum(M.s.hours[C], MIN_HOURS)),
             "mal": cat.mal_band[C],
         }
 
         # The candidates each factor reads; it is ×1 on the rest.
         scope = {
-            **dict.fromkeys(FRESH_SIDE, fresh), "finale_fresh": fresh & dated, "finale_sequel": cont & dated,
+            **dict.fromkeys(FRESH_SIDE, fresh), "finale_sequel": cont,
             "list": listed, "entry_age": listed, "momentum": eligible,
         }
+        for f in _VISITED:  # and a clock only those on it
+            scope[f] = scope[f] & ~np.isnan(enc[f])
 
         level, imp_rows = imports_at(t)
         logW = np.zeros(n)
@@ -1300,17 +1281,17 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
                 logW = logW + static[f]
                 continue
             prior = None
-            parent = scope.get(f) if isinstance(enc[f], tuple) else None
+            parent = scope.get(f) if f in _grid else None
             if parent is not None and parent.any():  # a nested factor's prior shape averages ×1 over its parent
-                m_b = np.exp(_klog(_grid[f], np.log(est[f].prior), *enc[f]))
+                m_b = np.exp(_grid[f].at(np.log(est[f].prior), enc[f]))
                 prior = est[f].prior / float((w[parent] * m_b[parent]).sum() / w[parent].sum())
             lam = est[f].lam(level.get(f), prior)
             lams[f] = lam
             e, ll = enc[f], np.log(lam)
             if f == "genre":
                 x = genre_reduce(e, ll)
-            elif isinstance(e, tuple):
-                x = _klog(_grid[f], ll, *e)
+            elif f in _grid:
+                x = _grid[f].at(ll, e)
             else:
                 x = e @ ll
             if f in scope:
@@ -1345,22 +1326,17 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
             if f == "mal":
                 mal_since = since
         for f in _VISITED:
-            u, cls = enc[f]
+            u = enc[f]
             since = np.zeros(n)
             bw = _grid[f].bw
-            if visits[f]:  # a visit counts within one width, or in the same class
-                pu, pc, pj = (np.array(col) for col in zip(*visits[f], strict=True))
-                match = np.where((cls[:, None] < 0) & (pc[None, :] < 0), np.abs(u[:, None] - pu[None, :]) <= bw, cls[:, None] == pc[None, :])
+            if visits[f]:  # a visit counts within one width
+                pu, pj = (np.array(col) for col in zip(*visits[f], strict=True))
+                match = np.abs(u[:, None] - pu[None, :]) <= bw
                 k_last = len(pj) - 1 - np.argmax(match[:, ::-1], axis=1)
                 since = np.where(match.any(1), j - pj[k_last], 0)
-            on = cls < 0
-            order = np.argsort(u[on])
-            Wk = W_all * scope[f]
-            us, cw = u[on][order], np.r_[0, np.cumsum(Wk[on][order])]
-            mass = np.zeros(n)
-            mass[on] = cw[np.searchsorted(us, u[on] + bw, side="right")] - cw[np.searchsorted(us, u[on] - bw, side="left")]
-            for k in np.unique(cls[~on]).tolist():
-                mass[cls == k] = Wk[cls == k].sum()
+            order = np.argsort(u)  # an off-clock NaN sorts last, past every window
+            us, cw = u[order], np.r_[0, np.cumsum((W_all * scope[f])[order])]
+            mass = cw[np.searchsorted(us, u + bw, side="right")] - cw[np.searchsorted(us, u - bw, side="left")]
             lx = np.where(since > 0, np.log(np.maximum(since * mass / W_sum, 1e-300)), np.nan)
             items[f] = (np.arange(n), np.ones(n), lx, np.full(n, -1), since.astype(float))
         dueness: dict[str, np.ndarray] = {}
@@ -1410,10 +1386,8 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
                 continue
             w = _norm(before_f[f][sub])
             e = enc[f]
-            if isinstance(e, tuple):
-                u, cls = e
-                extra = len(tally.prior) - len(_grid[f].g)
-                tally.record(_kvec(_grid[f], u[[pi]], cls[[pi]], extra), _kvec(_grid[f], u[sub], cls[sub], extra, w))
+            if f in _grid:
+                tally.record(_grid[f].density(e[[pi]]), _grid[f].density(e[sub], w))
             else:
                 tally.record(e[pi], w @ e[sub])
         for f, tally in due.items():
@@ -1488,8 +1462,7 @@ def _facts(i: int, concept: str, m: _Now, cat: Catalogue, rate: float) -> dict[s
     if concept == "finale":
         return {"days": int(_day(M.t) - M.s.finale[r])}
     if concept == "release":
-        start = M.s.start[r]
-        return {"year": None if np.isnan(start) else _year(start)}
+        return {"year": _year(M.s.start[r])}
     if concept == "genre":
         ll = np.log(m.genre_lam)
         own = sorted(np.flatnonzero(cat.genres[r]).tolist(), key=lambda g: -abs(ll[g]))[:2]
@@ -1512,11 +1485,12 @@ def _facts(i: int, concept: str, m: _Now, cat: Catalogue, rate: float) -> dict[s
 
 def _timing(i: int, concept: str, m: _Now, cat: Catalogue) -> dict[str, Any] | None:
     """The clock of the value dominating a concept's dueness, when that dueness alone passes the
-    line floor: which facet, what was picked, and how many anime ago (None: never; `in_import`:
-    only in the import)."""
+    line floor: which facet, what was picked, how many anime ago (None: never; `in_import`: only
+    in the import), and the dueness's own multiplier, so a line without one plainly had little."""
     facets = [f for f in DUE if CONCEPT[f] == concept]
     up, down = _FLOOR_LOG
-    if not facets or down < sum(m.due[f][i] for f in facets) < up:
+    due = sum(m.due[f][i] for f in facets)
+    if down < due < up:  # a concept without dueness sums to 0, inside the floor
         return None
     f = max(facets, key=lambda f: abs(m.due[f][i]))
     r = int(m.M.C[i])
@@ -1532,14 +1506,12 @@ def _timing(i: int, concept: str, m: _Now, cat: Catalogue) -> dict[str, Any] | N
             what["genre"] = cat.genre_names[value]
         elif f == "continuation":
             what["continuation"] = value == 1
-        elif f == "release":
-            u, cls = m.enc["release"]
-            if cls[i] != 0:  # the start years the release kernel counts: ages a with |a² − u| ≤ bw
-                bw, today = BANDWIDTH["release"], _day(m.M.t)
-                what["first_year"] = _year(today - math.sqrt(u[i] + bw) * 365.25)
-                what["last_year"] = _year(today - math.sqrt(max(0.0, u[i] - bw)) * 365.25)
+        elif f == "release":  # the start years the release kernel counts: ages a with |a² − u| ≤ bw
+            u, bw, today = m.enc["release"][i], BANDWIDTH["release"], _day(m.M.t)
+            what["first_year"] = _year(today - math.sqrt(u + bw) * 365.25)
+            what["last_year"] = _year(today - math.sqrt(max(0.0, u - bw)) * 365.25)
     return {
-        "facet": f, **what,
+        "facet": f, **what, "multiplier": math.exp(due),
         "ago": since if 0 < since <= m.j else None,
         "in_import": since == m.j + 1,
     }

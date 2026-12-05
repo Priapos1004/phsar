@@ -274,7 +274,7 @@ class RecommendationDAO:
         reads them, each line's ids `named` in the caller's title language."""
         owner = Recommendation.anime_id if per_anime else Media.id
         stmt = (
-            select(owner, Recommendation.verdict, Recommendation.hot, Recommendation.heading, Recommendation.lines)
+            select(owner, Recommendation.verdict, Recommendation.hot, Recommendation.lines)
             .where(Recommendation.user_id == user_id)
         )
         if not per_anime:
@@ -299,9 +299,8 @@ class RecommendationDAO:
             )).tuples().all()
         } if anime_ids else {}
         return {
-            id_: {"verdict": verdict, "hot": hot, "heading": heading,
-                  "lines": [named(line, lists, groups, anime) for line in lines]}
-            for id_, verdict, hot, heading, lines in rows
+            id_: {"verdict": verdict, "hot": hot, "lines": [named(line, lists, groups, anime) for line in lines]}
+            for id_, verdict, hot, lines in rows
         }
 
     async def watchlist_events(self, db: AsyncSession, user_id: int) -> list[Row]:

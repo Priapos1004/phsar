@@ -75,16 +75,15 @@ export interface SortValues {
 export interface Recommendation {
 	verdict: 'recommended' | 'ranked' | 'not_recommended';
 	hot: boolean;
-	heading: RecommendationConcept | null;
 	lines: RecommendationLine[];
 }
 
-export type RecommendationConcept = RecommendationLine['concept'];
 export type RecommendationFamily = 'list' | 'timing' | 'taste' | 'quality' | 'length';
 
 /** A line's timing, as `recommendation_schema.Timing` carries it. */
 export interface RecommendationTiming {
 	facet: 'genre' | 'sector' | 'region' | 'length' | 'list' | 'mal' | 'release' | 'finale_fresh' | 'finale_sequel' | 'continuation';
+	multiplier: number;
 	ago: number | null;
 	in_import: boolean;
 	band?: [number, number] | null;
@@ -99,7 +98,7 @@ export type RecommendationLine = { family: RecommendationFamily; multiplier: num
 	| { concept: 'watchlist'; priority: number; list_name?: string | null; listed_ago?: number | null }
 	| { concept: 'continuation'; continues: boolean; last_watched_ago?: number | null; in_import?: boolean }
 	| { concept: 'finale'; days: number }
-	| { concept: 'release'; year: number | null }
+	| { concept: 'release'; year: number }
 	| { concept: 'genre'; genres: string[] }
 	| { concept: 'galaxy'; sector: string | null; region: string | null }
 	| { concept: 'length'; hours: number }

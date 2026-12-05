@@ -297,8 +297,8 @@ def test_freshness_runs_from_the_finale_not_the_start(media, days):
     """The finale clock is log(days since + 8); a finale weeks ahead, or none at all, is off it."""
     cat = _catalogue([_star(1, [0.0])], [_media(10, 1, **media)])
     finale = rc.state(cat, T0, *NO_RATINGS).finale
-    u, _ = rc._finale_u(finale, T0)
-    assert bool(rc._dated(finale, T0)[0]) == isinstance(days, int)
+    u = rc._finale_u(finale, T0)
+    assert math.isnan(u[0]) != isinstance(days, int)
     if isinstance(days, int):
         assert u[0] == pytest.approx(math.log(days + 8))
 
@@ -483,6 +483,33 @@ def test_an_airing_or_undated_finale_is_no_reason():
     assert m.static["finale_fresh"][finished] != 0
 
 
+def test_an_undated_start_is_no_reason():
+    """Release reads ×1 on an anime with no start date, its static λ and its dueness alike, and
+    picking one teaches it nothing: the dated 2024 show reads the same after an undated pick, and
+    its clock still counts from the last dated start, two anime ago."""
+    undated = {"year": None, "season": None}
+    media = [*(_media(10 * a, a) for a in (1, 2, 3, 6)), _media(40, 4, year=2010), *(_media(10 * a, a, **undated) for a in (5, 7))]
+    cat = _catalogue([_star(a, [float(a)]) for a in range(1, 8)], media)
+    picks = _days((10, 40), (20, 30), (30, 20))
+    before, after = (rc._replay(cat, _ledger(cat, picks + extra), T0)[0] for extra in ([], _days((50, 5))))
+    at = {a: after.M.C.tolist().index(cat.row_of[a]) for a in (6, 7)}
+    assert after.static["release"][at[7]] == 0 and after.due["release"][at[7]] == 0
+    assert after.static["release"][at[6]] > 0
+    assert after.static["release"][at[6]] == pytest.approx(before.static["release"][before.M.C.tolist().index(cat.row_of[6])])
+    assert after.due_top["release"][1][at[6]] == 2
+
+
+def test_the_import_learns_release_from_dated_anime_only():
+    """An undated anime the import rated, or could have, adds nothing to release's O or E: both
+    hold the one dated pick's mass, none of it where a missing date would land."""
+    media = [_media(10, 1, year=2015), _media(20, 2, year=None, season=None), _media(30, 3, year=2005)]
+    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3)], media)
+    rows = np.array([cat.row_of[1], cat.row_of[2]])
+    picked, expected = rc._import_level(cat, rows, np.full(2, int(T0 // DAY) - 100))["release"]
+    near_now = rc._grid["release"].g <= 20
+    assert picked.sum() == pytest.approx(expected.sum()) and not picked[near_now].any() and not expected[near_now].any()
+
+
 def test_the_next_part_takes_the_binge_rate():
     """A finish asks only when a next part was there: anime 1's first season, before its second
     aired, does not. The user went straight on after one of two finishes that did: 4/7 under the
@@ -528,7 +555,7 @@ def test_every_line_reads_into_its_schema_line():
     """Every concept's facts and every facet's timing, stored and read into names, validate as
     their schema line and hold no key it would drop: a fact renamed on one side alone would
     otherwise read None in silence. Every dueness is set past the floor so each facet's timing
-    is written."""
+    is written, carrying its concept's dueness alone as its multiplier."""
     cat = _hot_catalogue(genres=("Comedy",))
     led = _ledger(cat, [], [rc.ListingRow(30, 1, T0 - DAY, None, 7)])
     m = rc._replay(cat, led, T0)[0]
@@ -544,6 +571,7 @@ def test_every_line_reads_into_its_schema_line():
         schema[concept].model_validate(read)
         if line.timing:
             assert set(line.timing) <= set(Timing.model_fields), concept
+            assert line.timing["multiplier"] == pytest.approx(math.exp(sum(rc.CONCEPT[f] == concept for f in rc.DUE)))
             timed.add(concept)
     assert timed == {rc.CONCEPT[f] for f in rc.DUE}
 

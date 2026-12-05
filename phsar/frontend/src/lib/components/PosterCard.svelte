@@ -17,7 +17,7 @@
 	import { formatMediaType, resolveTitle } from '$lib/utils/formatString';
 	import { isAnimeResult, sortLine, unusualAnnouncedType, type SortKey } from '$lib/utils/search';
 	import { COVERAGE_STYLE } from '$lib/utils/ratingCoverage';
-	import { FAMILY_COLOUR, dotBackground, header, reasonRows } from '$lib/utils/recommendation';
+	import { FAMILY_COLOUR, TONE_CLASS, dotBackground, header, reasonRows } from '$lib/utils/recommendation';
 
 	interface Props {
 		row: AnimeSearchResult | MediaSearchResult;
@@ -94,11 +94,13 @@
 									{#each reason.rows as row, i (i)}
 										<span class="mt-1 size-2 rounded-full" style:background={FAMILY_COLOUR[row.family]}></span>
 										<span>{row.label}</span>
-										<span>
-											{@render pieces(row.text)}
-											{#if row.timing}<span class="block text-muted-foreground">{@render pieces(row.timing)}</span>{/if}
-										</span>
-										<span class="text-right tabular-nums {row.up ? 'text-emerald-700' : 'text-red-600'}">{row.multiplier}</span>
+										<span>{@render pieces(row.text)}</span>
+										<span class="text-right tabular-nums {TONE_CLASS[row.tone]}">{row.multiplier}</span>
+										{#if row.timing}
+											<!-- A row of its own, pulled up against its reason, so its multiplier lines up. -->
+											<span class="col-start-3 -mt-1 text-muted-foreground">{@render pieces(row.timing.text)}</span>
+											<span class="-mt-1 text-right tabular-nums {TONE_CLASS[row.timing.tone]}">{row.timing.multiplier}</span>
+										{/if}
 									{/each}
 								</div>
 							</div>

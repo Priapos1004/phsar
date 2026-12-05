@@ -120,7 +120,7 @@ candidates so the parent is never counted twice:
   it and learn without it, since ratings land at the finale, hiding who watched along, and a
   missing date is a gap in the data;
 - **release**: the years since it started, squared, so recent years blur into one era and only
-  the past spreads out;
+  the past spreads out; an undated start is off its clock the same way;
 - **genre**: per genre; an anime's genres reduce to the mean of their log λ weighted by its
   size, so a neutral genre is silent (`genre_reduce`);
 - **galaxy**: the sector, then the region within its sector;
@@ -130,7 +130,7 @@ candidates so the parent is never counted twice:
   continuations, since sequels exist mostly for shows that did well; MAL then learns only the
   user's residual, so a new user gets new-but-not-bad until their own picks take over.
 
-**Taste is for fresh starts** (`FRESH_SIDE`): release, genre, galaxy and MAL are learned over
+**Taste is for fresh starts** (`FRESH_SIDE`, with the fresh finale curve): release, genre, galaxy and MAL are learned over
 fresh starts and read ×1 on a continuation, whose kind was decided when its first part was
 started.
 
@@ -179,14 +179,15 @@ onto them), each with its multiplier and the facts the frontend words:
 - up to `LINES` of those past `LINE_FLOOR` either way, largest first, with at least one up and
   one down whenever there are any;
 - a concept the same on every candidate is hidden: it explains no tile over another;
-- a line names its timing when its dueness alone passes the floor — what was picked and how
-  many anime ago — so a timing effect never reads as taste;
+- a line names its timing when its dueness alone passes the floor — what was picked, how many
+  anime ago, and that dueness's own multiplier — so a timing effect never reads as taste;
 - the run in progress reads its binge rate.
 
 **Each line carries its family** (`FAMILY`), the kind of reason it is, which the tile's dot is
 drawn in. The heading is the strongest line of the family whose lines lift the tile most
 (`_heading`), so it is always a line shown, and on a recommended tile it names the dot's largest
-wedge.
+wedge. It is stored for the exposure log (Serving), not served: the frontend draws the dot from
+the lines.
 
 **A line holds ids where a name can change** — the list, the galaxy groups, the favourite — so
 neither a rename nor the reader's title language needs a recompute; serving reads them into names.
