@@ -501,8 +501,10 @@ def test_an_undated_start_is_no_reason():
 
 def test_the_import_learns_release_from_dated_anime_only():
     """An undated anime the import rated, or could have, adds nothing to release's O or E: both
-    hold the one dated pick's mass, none of it where a missing date would land."""
-    media = [_media(10, 1, year=2015), _media(20, 2, year=None, season=None), _media(30, 3, year=2005)]
+    hold the one dated pick's mass, none of it where a missing date would land. The dated anime are
+    old enough that their kernels lie whole on the grid (it ends at 0), so the sums hold all their
+    mass and no tail reaches where an undated one would land."""
+    media = [_media(10, 1, year=2000), _media(20, 2, year=None, season=None), _media(30, 3, year=1990)]
     cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3)], media)
     rows = np.array([cat.row_of[1], cat.row_of[2]])
     picked, expected = rc._import_level(cat, rows, np.full(2, int(T0 // DAY) - 100))["release"]

@@ -12,7 +12,7 @@ import { priorityLabel } from '$lib/utils/watchlist';
  */
 export const FAMILY_COLOUR: Record<RecommendationFamily, string> = {
 	list: '#22c55e',
-	timing: '#06b6d4',
+	timing: '#ec4899',
 	taste: '#a855f7',
 	quality: '#f59e0b',
 	length: '#3b82f6',
@@ -23,7 +23,7 @@ const RANKED = '#a1a1aa';
 const NOT_RECOMMENDED = '#ef4444';
 
 /** A family whose share of the lift is below this drops out of the dot, so a dominant reason fills it. */
-const WEDGE_FLOOR = 0.2;
+const WEDGE_FLOOR = 0.1;
 
 interface Family {
 	family: RecommendationFamily;
@@ -120,7 +120,8 @@ export function formatMultiplier(m: number): string {
 
 /** Every count a user reads is in anime, the clock the ranking keeps. */
 const animeAgo = (n: number) => (n === 0 ? 'since your last anime' : `${n} anime ago`);
-const days = (n: number) => (n < 60 ? `${n} day${n === 1 ? '' : 's'}` : n < 730 ? `${Math.round(n / 30.4)} months` : `${Math.round(n / 365.25)} years`);
+/** Years count as an age does, completed ones, so a finale's years ago never reach back past its release year beside it. */
+const days = (n: number) => (n < 60 ? `${n} day${n === 1 ? '' : 's'}` : n < 2 * 365.25 ? `${Math.round(n / 30.4)} months` : `${Math.floor(n / 365.25)} years`);
 const hours = (h: number) => `${h < 10 ? h.toFixed(1) : Math.round(h)} h`;
 const top = (share: number) => Math.max(1, Math.round(share));
 /** A span the line never breaks inside: an en dash is otherwise a break opportunity. */

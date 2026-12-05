@@ -567,7 +567,7 @@ KAPPA_TASTE = 2.0  # κ for a factor whose prior is flat (×1)
 KAPPA_STRUCT = 1.0  # κ for a factor with a population prior: the user's own picks take over sooner
 PRIORITY_PRIOR = (0.5, 20.0, 6.0, 2.0)  # unlisted, high, medium, low
 CONTINUATION_PRIOR = (1.0, 3.0)  # fresh start, continuation
-FINALE_PRIOR = ((30, 10.0), (90, 3.0), (365, 1.0), (math.inf, 0.5))  # days since the finale → lift
+FINALE_PRIOR = ((30, 4.0), (90, 2.0), (365, 1.0), (math.inf, 0.7))  # days since the finale → lift
 ENTRY_AGE_PRIOR = ((1, 10.0), (30, 2.0))  # runs since listed → lift, log-linear between
 BINGE_PRIOR = (3.0, 2.0)  # Beta(went straight on, did not)
 MIN_HOURS = 0.05  # a length's floor, so its log stays finite
@@ -576,20 +576,22 @@ MIN_HOURS = 0.05  # a length's floor, so its log stays finite
 MAL_BANDS = (5, 10, 20, 35, 50, 75, 85)
 SITE_RANK = (3.0, 2.2, 1.6, 1.2, 1.0, 1.0, 0.6, 1 / 3, 1 / 5)
 MAL_SOFT = 2.5  # Top N% points each band edge ramps over, either side
-LENGTH_BUCKETS = (5.0, 10.0)  # hours: the edges of the buckets the length dueness reads
+# Hours: the length dueness's buckets — a film or short, one cour, two cours, a long series — each
+# edge in a gap between the lengths shows pile up at, so no edge splits one kind of show.
+LENGTH_BUCKETS = (3.0, 7.5, 14.0)
 LENGTH_SOFT = 1.0  # hours each bucket edge ramps over, either side
 # Kernel widths, each about one step a person would notice: finale on log(days + 8), release on
 # years² (recent years blur into one era, the past spreads out), length on log hours, entry age
 # and momentum on log(1 + runs), dueness on log(runs since × rate).
-BANDWIDTH = {"finale": 0.5, "release": 10.0, "length": 0.35, "entry_age": 0.5, "momentum": 0.5, "dueness": 0.4}
+BANDWIDTH = {"finale": 0.5, "release": 40.0, "length": 0.35, "entry_age": 0.5, "momentum": 0.5, "dueness": 0.4}
 AIRING_AHEAD = 7  # days: a finale further ahead is airing, off the finale clock (`_dated`)
 # Recency weights: runs within `RECENT_RUNS[0]` of the decision, then up to `RECENT_RUNS[1]`, then
 # older runs with the import.
 RECENT_RUNS = (10, 50)
 RECENCY = (1.0, 0.5, 0.25)
-BONUS = {"predicted_score": 1.5, "favourite": 1.3, "hidden_gem": 1.3}
+BONUS = {"predicted_score": 1.5, "favourite": 1.3, "hidden_gem": 1.4}
 KNN = 20  # the rated anime nearest a candidate whose own percentiles predict its score
-FAVOURITE = 0.8  # own percentile at or above which a rated anime is a favourite (top 20%)
+FAVOURITE = 0.9  # own percentile at or above which a rated anime is a favourite (top 10%)
 FAVOURITE_NEIGHBOURS = 10  # the candidates nearest each favourite that read as near it
 LINE_FLOOR = (1.2, 0.83)  # a concept between these multipliers is no reason
 LINES = 5

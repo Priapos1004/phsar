@@ -124,7 +124,7 @@ candidates so the parent is never counted twice:
 - **genre**: per genre; an anime's genres reduce to the mean of their log λ weighted by its
   size, so a neutral genre is silent (`genre_reduce`);
 - **galaxy**: the sector, then the region within its sector;
-- **length**: the hours picking it commits to;
+- **length**: the hours picking it commits to; its dueness reads its bucket (`LENGTH_BUCKETS`);
 - **site rank and MAL**: the catalogue's Top N% band (`MAL_BANDS`, soft-edged). Site rank is a
   fixed lift (`SITE_RANK`), the same for everyone and centred within fresh starts and within
   continuations, since sequels exist mostly for shows that did well; MAL then learns only the

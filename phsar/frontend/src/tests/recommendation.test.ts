@@ -35,7 +35,7 @@ describe('the dot', () => {
 
 	it('fills with one colour when one family dominates', () => {
 		const strong = { ...L.watchlist, multiplier: 8 };
-		expect(wedges(rec([strong, { ...L.genre, multiplier: 1.4 }]))).toEqual([{ family: 'list', share: 1 }]);
+		expect(wedges(rec([strong, { ...L.genre, multiplier: 1.2 }]))).toEqual([{ family: 'list', share: 1 }]);
 	});
 
 	it('draws the pie clockwise from 12, and one colour for every other verdict', () => {
@@ -96,7 +96,8 @@ describe('a line’s words', () => {
 
 	it('dates a finale in days, then months, then years', () => {
 		const finale = (days: number) => row({ ...L.finale, days }).text;
-		expect([finale(-5), finale(76), finale(1000)]).toEqual(['ends in 5 days', 'ended 3 months ago', 'ended 3 years ago']);
+		// Years start at two completed ones: 730 days is 1.999 years, 1000 is 2.7.
+		expect([finale(-5), finale(76), finale(730), finale(1000)]).toEqual(['ends in 5 days', 'ended 3 months ago', 'ended 24 months ago', 'ended 2 years ago']);
 	});
 
 	it('quotes a favourite’s title, one piece with its “near”', () => {
