@@ -705,21 +705,26 @@ def _dated(finale: np.ndarray | float, t: float) -> np.ndarray | bool:
     return finale - _day(t) <= AIRING_AHEAD
 
 
+def finale_step(days: np.ndarray | float) -> np.ndarray:
+    """`FINALE_PRIOR` as written: each step's lift over the days it reaches."""
+    edges, lifts = zip(*FINALE_PRIOR, strict=True)
+    return np.asarray(lifts)[np.searchsorted(edges, days)]
+
+
+def entry_age_lift(runs: np.ndarray | float) -> np.ndarray:
+    """`ENTRY_AGE_PRIOR` as written, over the runs since listed: log-linear in log(1 + runs)
+    between its anchors, flat past them."""
+    (r0, m0), (r1, m1) = ENTRY_AGE_PRIOR
+    return np.exp(np.interp(np.log1p(runs), [math.log1p(r0), math.log1p(r1)], [math.log(m0), math.log(m1)]))
+
+
 def _finale_prior() -> np.ndarray:
     """`FINALE_PRIOR`'s steps as a smooth curve over the finale grid."""
     g = _finale_grid
-    days = finale_days(g.g)
-    step = np.full(len(g.g), math.log(FINALE_PRIOR[-1][1]))
-    for edge, lift in reversed(FINALE_PRIOR):
-        step[days <= edge] = math.log(lift)
+    step = np.log(finale_step(finale_days(g.g)))
     pad = len(g.taps) // 2
     smooth = np.convolve(np.pad(step, pad, mode="edge"), g.taps / g.taps.sum(), mode="valid")
     return np.exp(smooth)
-
-
-def _entry_age_prior() -> np.ndarray:
-    (r0, m0), (r1, m1) = ENTRY_AGE_PRIOR
-    return np.exp(np.interp(_grid["entry_age"].g, [math.log1p(r0), math.log1p(r1)], [math.log(m0), math.log(m1)]))
 
 
 def _norm(logw: np.ndarray) -> np.ndarray:
@@ -974,13 +979,12 @@ def _bonuses(cat: Catalogue, led: Ledger, M: _Moment, cont: np.ndarray) -> tuple
 
 class Evidence(NamedTuple):
     """One factor with a population prior at now, as the nightly audit reads it (`recommender_audit`): the picks and
-    the expected picks per class or grid point, pooled with the recency weights λ reads, in picks; the
-    prior λ shrinks them toward, a nested factor's centred over its parent's candidates; and the
-    prior as written. `at` is a curve's grid, None for classes."""
+    the expected picks per class or grid point, pooled with the recency weights λ reads, in picks; and the
+    prior λ shrinks them toward, a nested factor's centred over its parent's candidates. `at` is a
+    curve's grid, None for classes."""
     obs: np.ndarray
     exp: np.ndarray
     prior: np.ndarray
-    table: np.ndarray
     at: np.ndarray | None
 
 
@@ -1181,7 +1185,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
     est = {f: from_start(f, prior, kappa) for f, (prior, kappa) in {
         "priority": (PRIORITY_PRIOR, KAPPA_STRUCT),
         "list": (np.ones(nT), KAPPA_TASTE),
-        "entry_age": (_entry_age_prior(), KAPPA_STRUCT),
+        "entry_age": (entry_age_lift(np.expm1(_grid["entry_age"].g)), KAPPA_STRUCT),
         "continuation": (CONTINUATION_PRIOR, KAPPA_STRUCT),
         "momentum": (np.ones(len(_grid["momentum"].g)), KAPPA_TASTE),
         "finale_fresh": (finale_prior, KAPPA_STRUCT),
@@ -1311,7 +1315,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
             if at_now and est[f].kappa == KAPPA_STRUCT:  # a population prior, what the audit checks
                 obs, exp = est[f].pooled(level.get(f))
                 mass, at = (_grid[f].taps.sum(), _grid[f].g) if f in _grid else (1.0, None)  # a pick's kernel mass
-                evidence[f] = Evidence(obs / mass, exp / mass, prior, est[f].prior, at)
+                evidence[f] = Evidence(obs / mass, exp / mass, prior, at)
             e, ll = enc[f], np.log(lam)
             if f == "genre":
                 x = genre_reduce(e, ll)

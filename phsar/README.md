@@ -217,6 +217,10 @@ phsar/
 │   │   │   │   │   ├── JobDetailCounters.svelte
 │   │   │   │   │   ├── JobDetailHeader.svelte
 │   │   │   │   │   ├── MediaChangeCard.svelte
+│   │   │   │   │   ├── RecommenderCard.svelte
+│   │   │   │   │   ├── RecommenderDriftTable.svelte
+│   │   │   │   │   ├── RecommenderPriorsTable.svelte
+│   │   │   │   │   ├── RecommenderWatchThrough.svelte
 │   │   │   │   │   ├── RegistrationTokensCard.svelte
 │   │   │   │   │   ├── SweepTiersCard.svelte
 │   │   │   │   │   └── types.ts
@@ -388,6 +392,7 @@ phsar/
 │   │   │       ├── ratingNeighbors.ts
 │   │   │       ├── ratingStats.ts
 │   │   │       ├── recommendation.ts
+│   │   │       ├── recommenderAudit.ts
 │   │   │       ├── relations.ts
 │   │   │       ├── resumeSession.ts
 │   │   │       ├── returnTo.ts
@@ -494,6 +499,7 @@ phsar/
 │   │       ├── rating-scores-store.test.ts
 │   │       ├── rating-stats.test.ts
 │   │       ├── recommendation.test.ts
+│   │       ├── recommender-audit.test.ts
 │   │       ├── resume-session.test.ts
 │   │       ├── return-to.test.ts
 │   │       ├── scroll-focus.test.ts

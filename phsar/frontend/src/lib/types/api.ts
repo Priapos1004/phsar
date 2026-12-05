@@ -782,6 +782,70 @@ export interface RecommenderRefreshSummary extends JobResultSummary {
 	users?: number;
 	refreshed?: number;
 	failed_users?: RecommenderRefreshFailure[];
+	// v2+: the audit (`recommender_audit.summarize`).
+	drift?: RecommenderDrift;
+	priors?: RecommenderPriors;
+	watch_through?: RecommenderWatchThrough;
+}
+
+// The audit's figures mirror admin_schema.py's Drift*, Prior* and Recommender* models; the field
+// notes live there.
+export interface RecommenderDriftStat {
+	median: number;
+	worst: number;
+}
+
+export interface RecommenderDriftGroup {
+	users: number;
+	turnover: RecommenderDriftStat | null;
+	verdict_changes: RecommenderDriftStat | null;
+	rbo: RecommenderDriftStat | null;
+}
+
+export interface RecommenderDrift {
+	unknown: number;
+	quiet: RecommenderDriftGroup;
+	active: RecommenderDriftGroup;
+}
+
+export interface RecommenderPriorCheck {
+	prior: number | null;
+	pooled: number | null;
+	own: { min: number; max: number } | null;
+	users: number;
+}
+
+export interface RecommenderPriorClass extends RecommenderPriorCheck {
+	factor: string;
+	label: string;
+	written: number[];
+}
+
+export interface RecommenderPriors {
+	classes: RecommenderPriorClass[];
+	binge: RecommenderPriorCheck;
+}
+
+export interface RecommenderWatchThrough {
+	users: number;
+	picks: number;
+	offered: number;
+	positions: Record<string, number>;
+	families: Record<RecommendationFamily, number>;
+}
+
+export interface RecommenderNight {
+	job_uuid: string;
+	finished_at: string;
+	drift: RecommenderDrift;
+}
+
+export interface AdminRecommenderOverview {
+	trend: RecommenderNight[];
+	latest: {
+		watch_through: RecommenderWatchThrough;
+		priors: RecommenderPriors;
+	} | null;
 }
 
 export interface GalaxyRebuildSummary extends JobResultSummary {
@@ -1130,6 +1194,7 @@ export interface AdminOverviewStats {
 	media_sweep_tiers: AdminSweepTierBreakdown;
 	sweep_media_per_night: number;
 	sweep_max_per_run: number;
+	recommender: AdminRecommenderOverview;
 }
 
 // Admin Jobs Log — paginated all-jobs view with flattened requested_by.

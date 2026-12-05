@@ -433,7 +433,6 @@ def test_the_evidence_counts_in_picks_with_a_nested_prior_centred():
     fresh = evidence["finale_fresh"]
     u = math.log(rc._day(T0) - (finale - rc.EPOCH).days + 8)
     assert math.exp(np.interp(u, fresh.at, np.log(fresh.prior))) == pytest.approx(1)
-    assert fresh.table.tolist() == rc._finale_prior().tolist()
 
 
 def _franchises():

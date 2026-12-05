@@ -21,6 +21,7 @@ from app.daos.anime_dao import (
     AnimeDAO,
 )
 from app.daos.delete_candidate_dao import DeleteCandidateDAO
+from app.daos.job_dao import JobDAO
 from app.daos.merge_candidate_dao import MergeCandidateDAO
 from app.daos.split_candidate_dao import SplitCandidateDAO
 from app.daos.tag_dao import TagDAO
@@ -38,12 +39,16 @@ from app.schemas.admin_schema import (
     CurationPendingCounts,
     JobKindStats,
     JobsStats,
+    RecommenderLatest,
+    RecommenderNight,
+    RecommenderOverview,
     SweepTierBreakdown,
     WatchlistStats,
 )
 
 anime_dao = AnimeDAO()
 delete_candidate_dao = DeleteCandidateDAO()
+job_dao = JobDAO()
 merge_candidate_dao = MergeCandidateDAO()
 split_candidate_dao = SplitCandidateDAO()
 watchlist_dao = WatchlistDAO()
@@ -245,6 +250,20 @@ async def _watchlist_stats(db: AsyncSession) -> WatchlistStats:
     )
 
 
+# The refreshes the drift chart spans, counted rather than dated, so a pause in the nightly job
+# shows as a jump in the dates instead of an empty chart.
+RECOMMENDER_TREND = 30
+
+
+async def _recommender_stats(db: AsyncSession) -> RecommenderOverview:
+    rows = await job_dao.audited_refreshes(db, RECOMMENDER_TREND)
+    latest = await job_dao.get_by_uuid(db, rows[0].uuid) if rows else None
+    return RecommenderOverview(
+        trend=[RecommenderNight(job_uuid=r.uuid, finished_at=r.finished_at, drift=r.drift) for r in reversed(rows)],
+        latest=RecommenderLatest.model_validate(latest.result_summary) if latest else None,
+    )
+
+
 async def get_overview_stats(db: AsyncSession) -> AdminOverviewStats:
     # One clock read for the whole response, so every number on the card is
     # as of the same instant. Catalog and activity share a 7d cutoff; job
@@ -262,6 +281,7 @@ async def get_overview_stats(db: AsyncSession) -> AdminOverviewStats:
         media_sweep_tiers=media_sweep_tiers,
         sweep_media_per_night=_media_per_night(media_sweep_tiers),
         sweep_max_per_run=settings.JOBS_SWEEP_MAX_PER_RUN,
+        recommender=await _recommender_stats(db),
     )
 
 

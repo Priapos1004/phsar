@@ -3,6 +3,7 @@
 	import { api, ApiError } from '$lib/api';
 	import * as Card from '$lib/components/ui/card';
 	import SweepTiersCard from '$lib/components/admin/SweepTiersCard.svelte';
+	import RecommenderCard from '$lib/components/admin/RecommenderCard.svelte';
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import { formatJobKind, formatNumber, percentOf } from '$lib/utils/formatString';
 	import { byWindow } from '$lib/utils/jobHealth';
@@ -129,6 +130,8 @@
 			perNight={stats.sweep_media_per_night}
 			cap={stats.sweep_max_per_run}
 		/>
+
+		<RecommenderCard overview={stats.recommender} />
 
 		<Card.Root>
 			<Card.Header>

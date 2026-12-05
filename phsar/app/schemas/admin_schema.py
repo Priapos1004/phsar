@@ -313,6 +313,76 @@ class WatchlistStats(BaseModel):
     avg_custom_lists_per_user: float
 
 
+class DriftStat(BaseModel):
+    median: float
+    worst: float  # the most for a count, the lowest for the overlap
+
+
+class DriftGroup(BaseModel):
+    users: int
+    turnover: DriftStat | None  # None for a group without users
+    verdict_changes: DriftStat | None
+    rbo: DriftStat | None
+
+
+class RecommenderDrift(BaseModel):
+    unknown: int
+    quiet: DriftGroup
+    active: DriftGroup
+
+
+class OwnRatios(BaseModel):
+    min: float
+    max: float
+
+
+class PriorCheck(BaseModel):
+    prior: float | None  # None for a class no user had evidence in
+    pooled: float | None
+    own: OwnRatios | None
+    users: int  # counted by `recommender_audit._check`: `pooled` and `own` are over them
+
+
+class PriorClass(PriorCheck):
+    factor: str
+    label: str
+    written: list[float]  # `recommender_audit._written`
+
+
+class RecommenderPriors(BaseModel):
+    classes: list[PriorClass]
+    binge: PriorCheck
+
+
+class RecommenderWatchThrough(BaseModel):
+    users: int
+    picks: int
+    offered: int
+    positions: dict[str, int]
+    families: dict[str, int]
+
+
+class RecommenderNight(BaseModel):
+    job_uuid: UUID
+    finished_at: datetime
+    drift: RecommenderDrift
+
+
+class RecommenderLatest(BaseModel):
+    """The trend's last refresh."""
+
+    watch_through: RecommenderWatchThrough
+    priors: RecommenderPriors
+
+
+class RecommenderOverview(BaseModel):
+    """The recommender card, from the nightly refresh's audit (docs/features/recommender.md,
+    "Serving"): the last audited refreshes' drift, oldest first, and the last one's watch-through and
+    priors check."""
+    trend: list[RecommenderNight]
+    latest: RecommenderLatest | None
+
+
 class AdminOverviewStats(BaseModel):
     catalog: CatalogStats
     # Unsuffixed because job health windows each kind separately — the window
@@ -329,6 +399,7 @@ class AdminOverviewStats(BaseModel):
     # The sweep's settled nightly load (`_media_per_night`) and its cap.
     sweep_media_per_night: int
     sweep_max_per_run: int
+    recommender: RecommenderOverview
 
 
 class CurationPendingCounts(BaseModel):

@@ -16,6 +16,9 @@
 	import MediaChangeCard from '$lib/components/admin/MediaChangeCard.svelte';
 	import AnimeUmbrellaCard from '$lib/components/admin/AnimeUmbrellaCard.svelte';
 	import Notice from '$lib/components/Notice.svelte';
+	import RecommenderDriftTable from '$lib/components/admin/RecommenderDriftTable.svelte';
+	import RecommenderPriorsTable from '$lib/components/admin/RecommenderPriorsTable.svelte';
+	import RecommenderWatchThrough from '$lib/components/admin/RecommenderWatchThrough.svelte';
 	import * as cls from '$lib/styles/classes';
 	import type {
 		AdminJobResponse,
@@ -505,6 +508,28 @@
 				<Notice>
 					<p>The counts appear once the refresh has finished.</p>
 				</Notice>
+			{/if}
+			<!-- The audit, v2 on. -->
+			{#if refresh?.drift}
+				<Card.Root>
+					<Card.Header>
+						<h2 class="text-lg font-semibold text-card-foreground">Drift</h2>
+						<p class="text-sm text-muted-foreground">Each ranking against the one it replaced.</p>
+					</Card.Header>
+					<Card.Content><RecommenderDriftTable drift={refresh.drift} /></Card.Content>
+				</Card.Root>
+			{/if}
+			{#if refresh?.watch_through}
+				<Card.Root>
+					<Card.Header><h2 class="text-lg font-semibold text-card-foreground">Watch-through</h2></Card.Header>
+					<Card.Content><RecommenderWatchThrough watch={refresh.watch_through} /></Card.Content>
+				</Card.Root>
+			{/if}
+			{#if refresh?.priors}
+				<Card.Root>
+					<Card.Header><h2 class="text-lg font-semibold text-card-foreground">Priors check</h2></Card.Header>
+					<Card.Content><RecommenderPriorsTable priors={refresh.priors} /></Card.Content>
+				</Card.Root>
 			{/if}
 			{#if refresh?.failed_users?.length}
 				{@const failedUsers = refresh.failed_users}

@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from app.daos.recommendation_dao import ROW
+from app.schemas import admin_schema
 from app.services import recommender_audit as ra
 from app.services import recommender_compute as rc
 
@@ -45,30 +46,55 @@ def test_turnover_counts_anime_new_to_the_row_and_verdicts_change_only_where_bot
 
 
 def _finale(obs, exp, centring=1.2):
-    """A fresh finale curve with one grid point per band: 30 and 31 days either side of the first edge."""
-    table = np.array([4.0, 2.0, 1.0, 0.7])
+    """A fresh finale curve with one grid point per band, 30 and 31 days either side of the first
+    edge, its prior the steps centred."""
+    prior = np.array([4.0, 2.0, 1.0, 0.7]) * centring
     at = np.log(np.array([30.0, 31.0, 200.0, 1000.0]) + 8)
-    return {"finale_fresh": rc.Evidence(np.array(obs, dtype=float), np.array(exp, dtype=float), table * centring, table, at)}
+    return {"finale_fresh": rc.Evidence(np.array(obs, dtype=float), np.array(exp, dtype=float), prior, at)}
 
 
-def test_the_priors_pool_every_users_picks_and_count_who_sits_above_their_prior():
-    """Each band sums the users' picks and expected picks; the prior is the centred one they shrink
-    toward, the table the prior as written, both weighted by the evidence. A user sits above when
-    their picks pass their own prior's expectation; a band without evidence reads none."""
+def test_the_priors_count_the_users_their_prior_predicts_a_pick_for():
+    """Each band's prior is the centred one users shrink toward, weighted by every user's evidence,
+    beside the prior as the constants write it. Its picks count from the users whose prior predicts
+    one there, pooled and as the range of their own: the first user's half an expected pick at ×4.8 predicts
+    2.4, the second's tenth 0.48, which leaves them out. A band without evidence reads none; the
+    binge rate counts from the finishes its 60% predicts one straight on in."""
     users = [
-        ra.audit("quiet", [], _ranking(evidence=_finale([6, 0, 0, 1], [1, 1, 0, 1]), binge=(10, 8)), []),
-        ra.audit("quiet", [], _ranking(evidence=_finale([0, 1, 0, 0], [1, 0, 0, 1]), binge=(5, 1)), []),
+        ra.audit("quiet", [], _ranking(evidence=_finale([3, 0, 0, 1], [0.5, 1, 0, 1]), binge=(10, 8)), []),
+        ra.audit("quiet", [], _ranking(evidence=_finale([0, 1, 0, 0], [0.1, 0, 0, 1]), binge=(1, 0)), []),
         ra.audit("unknown", [], _ranking(binge=(0, 0)), []),
     ]
     priors = ra.summarize(users)["priors"]
-    bands = {c["class"]: c for c in priors["classes"]}
+    bands = {c["label"]: c for c in priors["classes"]}
     assert list(bands) == ["≤ 30", "31–90", "91–365", "> 365"]
     assert bands["≤ 30"] == {
-        "factor": "finale_fresh", "class": "≤ 30", "picks": 6, "expected": 2, "observed": 3,
-        "prior": 4.8, "table": 4, "above": 1, "below": 1,
+        "factor": "finale_fresh", "label": "≤ 30", "prior": 4.8, "written": [4.0], "pooled": 6,
+        "own": {"min": 6, "max": 6}, "users": 1,
     }
-    assert (bands["91–365"]["observed"], bands["91–365"]["above"], bands["91–365"]["below"]) == (None, 0, 0)
-    assert priors["binge"] == {"finishes": 15, "straight_on": 9, "observed": 0.6, "prior": 0.6, "above": 1, "below": 1}
+    assert bands["91–365"] == {
+        "factor": "finale_fresh", "label": "91–365", "prior": None, "written": [1.0], "pooled": None,
+        "own": None, "users": 0,
+    }
+    assert priors["binge"] == {"prior": 0.6, "pooled": 0.8, "own": {"min": 0.8, "max": 0.8}, "users": 1}
+
+
+def test_the_summary_reads_as_the_admin_overview_types_it():
+    """The audit writes plain dicts that the Overview validates against its schema, so a field one
+    side renames fails here rather than as a 500 after the next nightly refresh."""
+    user = ra.audit("quiet", [], _ranking(evidence=_finale([3, 0, 0, 1], [0.5, 1, 0, 1]), binge=(10, 8)), [])
+    summary = ra.summarize([user, _user("active", turnover=2, rbo=None)])
+    admin_schema.RecommenderDrift.model_validate(summary["drift"])
+    latest = admin_schema.RecommenderLatest.model_validate(summary)
+    assert latest.priors.classes and latest.priors.classes[0].own
+
+
+def test_a_sloped_band_writes_its_prior_at_both_ends():
+    """Entry age falls log-linearly from ×10 at one anime to ×2 at thirty; the finale's steps hold
+    across each band."""
+    assert ra._WRITTEN["entry_age", "≤ 1"] == [10]
+    assert ra._WRITTEN["entry_age", "2–5"] == pytest.approx([7.881, 5.246])
+    assert ra._WRITTEN["entry_age", "> 30"] == [2]
+    assert ra._WRITTEN["finale_sequel", "> 365"] == [0.7]
 
 
 def test_drift_splits_quiet_from_active_users_and_counts_the_unknown():
@@ -107,11 +133,11 @@ def test_a_pick_is_the_rows_when_it_sat_on_a_row_since_the_rating_before_it():
     assert ra.watch_through(led, cat, []) == []
 
 
-def test_watch_through_counts_the_share_offered_by_place_and_family():
+def test_watch_through_counts_the_picks_offered_by_place_and_family():
     users = [
         _user(picks=[(4, "watchlist"), (6, "genre"), None]), _user(picks=[(25, "finale"), (1, None)]), _user(),
     ]
     watch = ra.summarize(users)["watch_through"]
-    assert (watch["users"], watch["picks"], watch["offered"], watch["share"]) == (2, 5, 4, 0.8)
+    assert (watch["users"], watch["picks"], watch["offered"]) == (2, 5, 4)
     assert watch["positions"] == {"1–5": 2, "6–10": 1, "11–25": 1}
     assert watch["families"] == {"list": 1, "timing": 1, "taste": 1, "length": 0, "quality": 0}
