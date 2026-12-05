@@ -17,13 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.job_versions import make_job
 from app.daos.job_dao import JobDAO
 from app.daos.rating_dao import RatingDAO
-from app.daos.recommendation_dao import RecommendationDAO
+from app.daos.recommendation_dao import CATALOGUE_INPUTS, RecommendationDAO
 from app.daos.search_filters import utc_today
 from app.exceptions import RatingNotFoundError
 from app.models.job import JobKind, JobStatus
 from app.schemas.media_filter_schema import CatalogueSearchFilters, SortKey
 from app.schemas.rating_schema import HistoryStart, HistoryStartRating
 from app.seeders.browse_seeder import CAROUSELS
+from app.services import recommender_audit
 from app.services import recommender_compute as rc
 from app.services.filter_service import chronological_media_key
 from app.services.job_worker import job_worker
@@ -82,7 +83,19 @@ async def load_ledger(db: AsyncSession, cat: rc.Catalogue, user_id: int, history
 
 
 def _key(inputs: Row) -> str:
-    return hashlib.sha256(repr((rc.version(), utc_today().isoformat(), tuple(inputs))).encode()).hexdigest()
+    """`inputs` hashed in two halves: docs/features/recommender.md, "Serving". A column
+    `CATALOGUE_INPUTS` doesn't list is the user's, so a setting added to `inputs` reads as activity
+    rather than hiding among the quiet."""
+    values = inputs._mapping
+    own = tuple(v for c, v in values.items() if c not in CATALOGUE_INPUTS)
+    rest = (rc.version(), utc_today().isoformat(), *(values[c] for c in CATALOGUE_INPUTS))
+    return ".".join(hashlib.sha256(repr(half).encode()).hexdigest() for half in (own, rest))
+
+
+def _own(key: str) -> str | None:
+    """A key's own half; None for a key without halves."""
+    own, halves, _ = key.partition(".")
+    return own if halves else None
 
 
 async def ensure_fresh(db: AsyncSession, user_id: int) -> None:
@@ -106,31 +119,38 @@ async def ensure_fresh(db: AsyncSession, user_id: int) -> None:
 
 async def _recompute(
     db: AsyncSession, user_id: int, inputs: Row, key: str, cat: rc.Catalogue, kept: bytes | None,
-) -> None:
+) -> rc.Ranking:
     """Rank and store, resumed from `kept`, under the caller's lock and commit."""
     led = await load_ledger(db, cat, user_id, inputs.history_start)
-    tiles, keep = await anyio.to_thread.run_sync(partial(_rank, cat, led, time.time(), inputs.recommend_hot, kept))
-    await recommendation_dao.replace(db, user_id, tiles, key)
+    ranking, keep = await anyio.to_thread.run_sync(partial(_rank, cat, led, time.time(), inputs.recommend_hot, kept))
+    await recommendation_dao.replace(db, user_id, ranking.tiles, key)
     if keep is not None:
         await recommendation_dao.keep(db, user_id, keep)
+    return ranking
 
 
-async def refresh(db: AsyncSession, user_id: int, cat: rc.Catalogue) -> None:
-    """Replay the user's ranking from nothing, logging no exposure: no one has read it yet."""
+async def refresh(db: AsyncSession, user_id: int, cat: rc.Catalogue) -> recommender_audit.UserAudit:
+    """Replay the user's ranking from nothing, logging no exposure: no one has read it yet. Audits it
+    against the ranking it replaces (`recommender_audit.audit`)."""
     inputs = await recommendation_dao.inputs(db, user_id)
-    await recommendation_dao.lock(db, user_id)
-    await _recompute(db, user_id, inputs, _key(inputs), cat, None)
+    stored = await recommendation_dao.lock(db, user_id)
+    before = await recommendation_dao.ranking(db, user_id)
+    key = _key(inputs)
+    ranking = await _recompute(db, user_id, inputs, key, cat, None)
     await db.commit()
+    was = _own(stored.inputs_key)
+    group = "unknown" if was is None else "quiet" if was == _own(key) else "active"
+    return recommender_audit.audit(group, before, ranking)
 
 
 def _rank(
     cat: rc.Catalogue, led: rc.Ledger, now: float, hot: bool, kept: bytes | None,
-) -> tuple[list[rc.Tile], bytes | None]:
+) -> tuple[rc.Ranking, bytes | None]:
     """`rank`, resumed from the past the last ranking kept, and the past this one keeps, None when
     it is that one unchanged: one thread, since reading and writing that past is CPU work too."""
     past = rc.Resume.from_bytes(kept) if kept else None
     ranking = rc.rank(cat, led, now, hot=hot, kept=past)
-    return ranking.tiles, None if ranking.kept is past else ranking.kept.to_bytes()
+    return ranking, None if ranking.kept is past else ranking.kept.to_bytes()
 
 
 async def enqueue_refresh(db: AsyncSession, *, not_before_at: datetime) -> UUID | None:

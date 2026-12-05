@@ -216,7 +216,9 @@ Each user's ranking is stored whole (`recommendations`) — every candidate's ra
 tier, heading and lines — beside the key of everything it was computed from
 (`recommendation_state`): the user's ratings' and log events' count, latest change and the sum of their media's anime ids (a merge or split moves media between anime without
 touching those rows), the map's stars — a refit replaces every one — the recommender settings,
-`recommender_compute.version()` and the UTC date. A note edit touches none of them.
+`recommender_compute.version()` and the UTC date. A note edit touches none of them. The key
+hashes them in two halves: what only the user moves (the counts, the latest changes and the
+settings), then the rest.
 
 **Home's recommendation row is a search over the ranking**, seeded as a carousel
 ([browse](browse.md)): its Recommended anime outside the hot tier, in order, the first `ROW`
@@ -242,6 +244,14 @@ by a day at most and the day's first read finds its ranking fresh. A user whose 
 rolled back, keeps the ranking they had, and is recorded on the job by uuid. Two failing in a
 row stop the job, since that points at something broken for everyone rather than at one user's
 data.
+
+**The refresh audits each ranking against the one it replaces** (`recommender_audit`), into its
+job summary: the anime new to the Home row, the verdicts changed among anime in both rankings
+and the rank-biased overlap of the two orders, apart for quiet users, whose key's own half is
+unchanged, and active ones (a key without halves as unknown). Beside them, the priors check: per
+class of each factor with a population prior, every user's recency-weighted picks against
+expected summed, beside the prior they shrink toward and the prior as written; and the users'
+straight-on rate against `BINGE_PRIOR`'s.
 
 **The row's exposure is logged as stretches** (`recommendation_exposure`), by the first read
 of each new ranking against the row last logged: an anime entering the row opens one under its

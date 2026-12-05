@@ -62,7 +62,9 @@ JOB_KIND_VERSIONS: dict[JobKind, int] = {
     # {users, refreshed, failed_users[{user_uuid, error, at}]} (`recommender_dispatcher._failure`):
     # `users` has a ranking, and fewer than that were tried when the job stopped. Not omitted from
     # the Jobs Log list, which shows the errors' types, and as short as the failures are rare.
-    JobKind.recommender_refresh: 1,
+    #   v2  `drift` and `priors` (`recommender_audit.summarize`), bumped for the reason
+    #       update_sweep's list gives above
+    JobKind.recommender_refresh: 2,
 }
 
 # result_summary keys the Jobs Log *list* never reads — only the
@@ -95,6 +97,8 @@ LIST_OMITTED_SUMMARY_KEYS: tuple[str, ...] = (
     "probe_attached_anime",    # update_sweep v6
     "hentai_removed",          # update_sweep v7
     "gone_upstream",           # update_sweep v9
+    "drift",                   # recommender_refresh v2
+    "priors",                  # recommender_refresh v2
 )
 
 

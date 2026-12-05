@@ -163,6 +163,7 @@ phsar/
 │       ├── merge_detection_service.py
 │       ├── progress_reporter.py
 │       ├── rating_service.py
+│       ├── recommender_audit.py
 │       ├── recommender_compute.py
 │       ├── recommender_dispatcher.py
 │       ├── recommender_service.py
@@ -619,6 +620,7 @@ phsar/
         ├── test_merge_preservation.py
         ├── test_progress_reporter.py
         ├── test_rating_coverage.py
+        ├── test_recommender_audit.py
         ├── test_recommender_compute.py
         ├── test_recommender_service.py
         ├── test_relation_classifier.py

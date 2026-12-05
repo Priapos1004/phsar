@@ -46,7 +46,7 @@ row to `failed`, so a mid-job restart can't strand a row forever.
 | `backup` | `pg_dump` + verify + retention | no |
 | `restore` | Restores a dump | yes (request-scoped) |
 | `galaxy_rebuild` | Refits the [galaxy](galaxy.md) map in a child process and swaps it in | no |
-| `recommender_refresh` | Replays every stored [recommender](recommender.md#serving) ranking in full | no |
+| `recommender_refresh` | Replays every stored [recommender](recommender.md#serving) ranking in full and audits it against the one it replaces | no |
 
 `restore` has no dispatcher and is never queued or drained: its row is written
 afterwards with its final status already set, as an audit record. Every other kind

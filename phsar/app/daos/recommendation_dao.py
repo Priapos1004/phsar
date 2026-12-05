@@ -106,10 +106,15 @@ def for_you_key(*, per_anime: bool) -> tuple:
     return Recommendation.rank, (case((ranked, SEASON_KEY)).asc().nulls_last(), case((ranked, Media.mal_id)).asc())
 
 
-def _changes(model, user_id: int):
+# `inputs`' columns the catalogue moves, the anime-id sums with a merge or a split: `recommender_service._key`.
+CATALOGUE_INPUTS = ("ratings_anime", "log_anime", "stars_n", "stars_newest")
+
+
+def _changes(model, user_id: int, name: str):
     """One row of `inputs`' key: count, latest change and the sum of the rows' anime ids."""
     return select(
-        func.count().label("n"), func.max(model.modified_at).label("at"), func.sum(Media.anime_id).label("anime"),
+        func.count().label(f"{name}_n"), func.max(model.modified_at).label(f"{name}_at"),
+        func.sum(Media.anime_id).label(f"{name}_anime"),
     ).join(Media, Media.id == model.media_id).where(model.user_id == user_id).subquery()
 
 
@@ -180,8 +185,8 @@ class RecommendationDAO:
         version: docs/features/recommender.md, "Serving". Carries the recommender settings
         by name: `history_start`, the media whose rating the user's own order starts at (one
         rating per media), and `recommend_hot`."""
-        ratings, log = _changes(Ratings, user_id), _changes(WatchlistEvent, user_id)
-        stars = select(func.count().label("n"), func.max(GalaxyStar.id).label("newest")).subquery()
+        ratings, log = _changes(Ratings, user_id, "ratings"), _changes(WatchlistEvent, user_id, "log")
+        stars = select(func.count().label("stars_n"), func.max(GalaxyStar.id).label("stars_newest")).subquery()
         # One-row aggregates beside the settings row: the join is deliberately on nothing.
         stmt = (
             select(
@@ -243,6 +248,14 @@ class RecommendationDAO:
                        for position, t in row if t.anime_id not in shown]:
             await db.execute(insert(stretch), entered)
         await db.execute(update(RecommendationState).where(RecommendationState.user_id == user_id).values(exposed=True))
+
+    async def ranking(self, db: AsyncSession, user_id: int) -> list[tuple[int, str, bool]]:
+        """The stored ranking in order: anime id, verdict, hot."""
+        rows = await db.execute(
+            select(Recommendation.anime_id, Recommendation.verdict, Recommendation.hot)
+            .where(Recommendation.user_id == user_id).order_by(Recommendation.rank)
+        )
+        return list(rows.tuples())
 
     async def ranked_users(self, db: AsyncSession) -> Sequence[Row]:
         """Every user with a stored ranking: `id`, `uuid`."""

@@ -156,6 +156,11 @@ stored summary the panel reads holds to the same rule, with one more exception: 
 failed for a user names them by uuid, never by name, beside the error, so its page can be
 debugged without the backend log.
 
+What it protects is a user's own data, such as their ratings, notes, watchlist entries and the
+names they chose. A figure about how the app behaves for its users, such as how the recommender's
+row changed or how often a pick came from it, may be reported over a group of any size, since
+it reveals none of those.
+
 ## Triggering operational jobs
 
 Sweeps, backups and scrapes run through the **running backend API**, never a

@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import RecommenderRefreshStoppedError
 from app.models.job import Job
-from app.services import recommender_service
+from app.services import recommender_audit, recommender_service
 from app.services.progress_reporter import ProgressReporter
 from app.services.recommender_service import recommendation_dao
 
@@ -24,28 +24,29 @@ async def recommender_refresh_dispatcher(session: AsyncSession, job: Job) -> dic
     progress = ProgressReporter(job.id)
     users = await recommendation_dao.ranked_users(session)
     cat = await recommender_service.load_catalogue(session)
-    refreshed = streak = 0
+    streak = 0
     failed: list[dict[str, str]] = []
+    audits: list[recommender_audit.UserAudit] = []
     for done, user in enumerate(users):
         await progress.update(stage="Refreshing rankings", items_done=done, items_total=len(users))
         try:
-            await recommender_service.refresh(session, user.id, cat)
+            audits.append(await recommender_service.refresh(session, user.id, cat))
         except Exception as e:
             await session.rollback()
             logger.exception("Recommender refresh failed for user %s", user.id)
             failed.append(_failure(user.uuid, e))
             streak += 1
             if streak == 2:
-                raise RecommenderRefreshStoppedError(_summary(len(users), refreshed, failed)) from e
+                raise RecommenderRefreshStoppedError(_summary(len(users), failed, audits)) from e
         else:
-            refreshed += 1
             streak = 0
     await progress.update(stage="Done", items_done=len(users), items_total=len(users), force=True)
-    return _summary(len(users), refreshed, failed)
+    return _summary(len(users), failed, audits)
 
 
-def _summary(users: int, refreshed: int, failed: list[dict[str, str]]) -> dict[str, Any]:
-    return {"users": users, "refreshed": refreshed, "failed_users": failed}
+def _summary(users: int, failed: list[dict[str, str]], audits: list[recommender_audit.UserAudit]) -> dict[str, Any]:
+    """A stopped job's too, its audit over the users refreshed before it stopped."""
+    return {"users": users, "refreshed": len(audits), "failed_users": failed, **recommender_audit.summarize(audits)}
 
 
 def _failure(user_uuid: UUID, e: Exception) -> dict[str, str]:

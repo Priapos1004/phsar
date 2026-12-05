@@ -695,6 +695,11 @@ def _finale_u(finale: np.ndarray | float, t: float) -> np.ndarray:
     return np.where(_dated(finale, t), np.log(np.maximum(_day(t) - finale, -AIRING_AHEAD) + 8), np.nan)
 
 
+def finale_days(u: np.ndarray) -> np.ndarray:
+    """The finale clock back in days since the finale: `_finale_u` undone."""
+    return np.exp(u) - 8
+
+
 def _dated(finale: np.ndarray | float, t: float) -> np.ndarray | bool:
     """Whose finale is on the clock: neither airing nor undated, which are no reason either way."""
     return finale - _day(t) <= AIRING_AHEAD
@@ -703,7 +708,7 @@ def _dated(finale: np.ndarray | float, t: float) -> np.ndarray | bool:
 def _finale_prior() -> np.ndarray:
     """`FINALE_PRIOR`'s steps as a smooth curve over the finale grid."""
     g = _finale_grid
-    days = np.exp(g.g) - 8
+    days = finale_days(g.g)
     step = np.full(len(g.g), math.log(FINALE_PRIOR[-1][1]))
     for edge, lift in reversed(FINALE_PRIOR):
         step[days <= edge] = math.log(lift)
@@ -967,6 +972,18 @@ def _bonuses(cat: Catalogue, led: Ledger, M: _Moment, cont: np.ndarray) -> tuple
     return bonus, p, near
 
 
+class Evidence(NamedTuple):
+    """One factor with a population prior at now, as the nightly audit reads it (`recommender_audit`): the picks and
+    the expected picks per class or grid point, pooled with the recency weights λ reads, in picks; the
+    prior λ shrinks them toward, a nested factor's centred over its parent's candidates; and the
+    prior as written. `at` is a curve's grid, None for classes."""
+    obs: np.ndarray
+    exp: np.ndarray
+    prior: np.ndarray
+    table: np.ndarray
+    at: np.ndarray | None
+
+
 class _Now(NamedTuple):
     """The model at `now`, per candidate: what `rank` orders and explains."""
     M: _Moment
@@ -987,6 +1004,7 @@ class _Now(NamedTuple):
     enc: dict
     mal_since: np.ndarray  # runs since each MAL band was picked
     due_top: dict[str, tuple[np.ndarray, np.ndarray]]  # per facet, the value dominating each candidate's dueness and its runs since
+    evidence: dict[str, Evidence]
 
 
 def _visit(j: int, run: Run, M: _Moment, cat: Catalogue, led: Ledger, last: dict, visits: dict, in_C: bool) -> None:
@@ -1275,6 +1293,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
         before_f: dict[str, np.ndarray] = {}
         static: dict[str, np.ndarray] = {}
         lams: dict[str, np.ndarray] = {}
+        evidence: dict[str, Evidence] = {}
         for f in ORDER:
             before_f[f] = logW
             w = np.exp(logW - logW.max())
@@ -1282,13 +1301,17 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
                 static[f] = _centre(enc["mal"] @ _SITE_LOG, w, cont.astype(np.int64))
                 logW = logW + static[f]
                 continue
-            prior = None
+            prior = est[f].prior
             parent = scope.get(f) if f in _grid else None
             if parent is not None and parent.any():  # a nested factor's prior shape averages ×1 over its parent
-                m_b = np.exp(_grid[f].at(np.log(est[f].prior), enc[f]))
-                prior = est[f].prior / float((w[parent] * m_b[parent]).sum() / w[parent].sum())
+                m_b = np.exp(_grid[f].at(np.log(prior), enc[f]))
+                prior = prior / float((w[parent] * m_b[parent]).sum() / w[parent].sum())
             lam = est[f].lam(level.get(f), prior)
             lams[f] = lam
+            if at_now and est[f].kappa == KAPPA_STRUCT:  # a population prior, what the audit checks
+                obs, exp = est[f].pooled(level.get(f))
+                mass, at = (_grid[f].taps.sum(), _grid[f].g) if f in _grid else (1.0, None)  # a pick's kernel mass
+                evidence[f] = Evidence(obs / mass, exp / mass, prior, est[f].prior, at)
             e, ll = enc[f], np.log(lam)
             if f == "genre":
                 x = genre_reduce(e, ll)
@@ -1365,7 +1388,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
             bonus, predicted, near = _bonuses(cat, led, M, cont)
             m = _Now(
                 M, j, static, dueness, bonus, predicted, near, listed, cont, eligible, momentum_runs, entry_runs,
-                tag_c, tags, lams["genre"], enc, mal_since, due_top,
+                tag_c, tags, lams["genre"], enc, mal_since, due_top, evidence,
             )
             break
 
@@ -1551,6 +1574,8 @@ def _heading(lines: tuple[Line, ...]) -> str | None:
 class Ranking(NamedTuple):
     tiles: list[Tile]
     kept: Resume  # the past to resume the next ranking from
+    evidence: dict[str, Evidence]  # per factor with a population prior, empty with no candidate
+    binge: tuple[int, int, float]  # `binge_rate`
 
 
 def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True, kept: Resume | None = None) -> Ranking:
@@ -1558,8 +1583,9 @@ def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True, kept: Res
     `hot` on, all of them by score; off, the anime that aren't hot by score, then the hot ones.
     `kept` is a past an earlier ranking kept, replayed only from where the history changed."""
     m, past = _replay(cat, led, now, kept)
+    straight_on = binge_rate(cat, led)
     if m is None:
-        return Ranking([], past)
+        return Ranking([], past, {}, straight_on)
     n = len(m.M.C)
     conc = {c: np.zeros(n) for c in CONCEPTS}
     for parts in (m.static, m.due):
@@ -1568,7 +1594,7 @@ def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True, kept: Res
     for c, v in m.bonus.items():
         conc[c] += v
     total = np.sum(list(conc.values()), axis=0)
-    rate = binge_rate(cat, led)[2]
+    rate = straight_on[2]
 
     # The run in progress: its next part's score is set so its chance of being next is the
     # user's binge rate. It is judged apart, since its fixed chance would deflate every other.
@@ -1606,4 +1632,4 @@ def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True, kept: Res
             anime_id=int(cat.anime_id[m.M.C[i]]), rank=position, verdict=str(verdict[i]), hot=bool(is_hot[i]) and not hot,
             heading=_heading(lines), lines=lines,
         ))
-    return Ranking(tiles, past)
+    return Ranking(tiles, past, m.evidence, straight_on)

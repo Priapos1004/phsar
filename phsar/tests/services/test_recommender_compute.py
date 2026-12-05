@@ -303,6 +303,11 @@ def test_freshness_runs_from_the_finale_not_the_start(media, days):
         assert u[0] == pytest.approx(math.log(days + 8))
 
 
+def test_the_finale_clock_reads_back_in_days():
+    """`finale_days` undoes `_finale_u`, so the prior's steps and the audit's bands cut at the days."""
+    assert rc.finale_days(rc._finale_u(np.array([rc._day(T0) - 45.0]), T0))[0] == pytest.approx(45)
+
+
 # --- The ranking ----------------------------------------------------------------------------------------
 
 def _days(*pairs):
@@ -412,6 +417,23 @@ def test_a_users_own_picks_lift_the_genre_they_pick():
     assert {t.anime_id for t in tiles[:3]} == {4, 5, 6}
     genre = next(ln for ln in tiles[0].lines if ln.concept == "genre")
     assert genre.facts == {"genres": ["Isekai"]} and genre.multiplier > 1.2
+
+
+def test_the_evidence_counts_in_picks_with_a_nested_prior_centred():
+    """Three fresh starts among the last ten: the continuation factor holds three picks against
+    three expected, and the fresh finale curve as many once its kernel's mass is divided out. That
+    curve's prior is centred over now's candidates, which all sit at one finale age, so it reads ×1
+    there."""
+    finale = date(2023, 3, 20)
+    media = [_media(a * 10, a, aired_from=date(2023, 1, 1), aired_to=finale) for a in range(1, 9)]
+    cat = _catalogue([_star(a, [float(a)]) for a in range(1, 9)], media)
+    evidence = rc.rank(cat, _ledger(cat, _days((10, 30), (20, 20), (30, 10))), T0).evidence
+    for factor in ("continuation", "finale_fresh"):
+        assert (evidence[factor].obs.sum(), evidence[factor].exp.sum()) == pytest.approx((3, 3))
+    fresh = evidence["finale_fresh"]
+    u = math.log(rc._day(T0) - (finale - rc.EPOCH).days + 8)
+    assert math.exp(np.interp(u, fresh.at, np.log(fresh.prior))) == pytest.approx(1)
+    assert fresh.table.tolist() == rc._finale_prior().tolist()
 
 
 def _franchises():

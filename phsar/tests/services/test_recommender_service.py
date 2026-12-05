@@ -34,8 +34,8 @@ from app.models.users import Users
 from app.models.watchlist import Watchlist
 from app.models.watchlist_event import WatchlistEvent
 from app.schemas.recommendation_schema import ReasonLine, Timing
+from app.services import recommender_audit, recommender_dispatcher, recommender_service
 from app.services import recommender_compute as rc
-from app.services import recommender_dispatcher, recommender_service
 from app.services.filter_service import chronological_media_key
 from tests._helpers import NoopProgressReporter, fake_job, make_user, media_kwargs
 
@@ -58,9 +58,9 @@ class Ranking:
         self.handed.append(kept and kept.shape)
         time.sleep(self.delay)
         if self.unchanged and kept is not None:
-            return rc.Ranking(self.tiles, kept)
+            return rc.Ranking(self.tiles, kept, {}, (0, 0, 0.6))
         past = rc.Resume(f"call {self.calls}", 0, np.array([], dtype="U16"), {}, {}, {}, np.zeros(1, dtype=np.int64), {})
-        return rc.Ranking(self.tiles, past)
+        return rc.Ranking(self.tiles, past, {}, (0, 0, 0.6))
 
     def rank(self, *anime_ids):
         """Every anime Recommended outside the hot tier, in this order."""
@@ -83,28 +83,34 @@ async def world(db_session, monkeypatch):
 
 
 async def test_the_ranking_recomputes_once_per_change_of_its_inputs(world, monkeypatch):
+    """Its key's own half moves with what the user changes, and only with that."""
     db, user, tag, anime, media, ranking = world
+    own = []
 
     async def fresh():
         await recommender_service.ensure_fresh(db, user.id)
+        own.append(recommender_service._own((await recommender_service.recommendation_dao.stored(db, user.id)).inputs_key))
         return ranking.calls
+
+    def moved():
+        return own[-1] != own[-2]
 
     assert await fresh() == 1
     assert await fresh() == 1
     rated = Ratings(user_id=user.id, media_id=media[0].id, rating=7.0, watch_status=WatchStatus.completed)
     db.add(rated)
     await db.flush()
-    assert await fresh() == 2
+    assert await fresh() == 2 and moved()
     db.add(Watchlist(user_id=user.id, media_id=media[1].id, tag_id=tag.id, priority=2))
     await db.flush()
-    assert await fresh() == 3
+    assert await fresh() == 3 and moved()
     await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=False))
-    assert await fresh() == 4
+    assert await fresh() == 4 and moved()
     await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(history_start_rating_id=rated.id))
-    assert await fresh() == 5
-    # A merge moves a rated media to another anime without touching the rating.
-    await db.execute(update(Media).where(Media.id == media[0].id).values(anime_id=anime[2].id))
-    assert await fresh() == 6
+    assert await fresh() == 5 and moved()
+    # A merge moves a rated and a listed media to another anime without touching their rows.
+    await db.execute(update(Media).where(Media.id.in_([media[0].id, media[1].id])).values(anime_id=anime[2].id))
+    assert await fresh() == 6 and not moved()
     fit = GalaxyFit(models=b"", params={})
     db.add(fit)
     await db.flush()
@@ -116,9 +122,9 @@ async def test_the_ranking_recomputes_once_per_change_of_its_inputs(world, monke
         features=[0.0], uncertainty=0.0, between=False, trained=True,
     ))
     await db.flush()
-    assert await fresh() == 7
+    assert await fresh() == 7 and not moved()
     monkeypatch.setattr(recommender_service, "utc_today", lambda: date(2099, 1, 1))
-    assert await fresh() == 8
+    assert await fresh() == 8 and not moved()
     assert await fresh() == 8
 
 
@@ -168,6 +174,25 @@ async def test_a_refresh_replays_from_nothing_and_leaves_its_row_to_the_next_rea
     assert ranking.calls == 2 and (await _stretches(db, user))[1] == at
 
 
+async def test_a_refresh_audits_its_ranking_against_the_one_it_replaces(world):
+    """Quiet when the user changed nothing since the ranking it replaces, active when they rated
+    since, unknown when that ranking's key has no halves; the turnover counts the anime new to the
+    row."""
+    db, user, _, anime, media, ranking = world
+    a, b, _ = (x.id for x in anime)
+    cat = await recommender_service.load_catalogue(db)
+    ranking.rank(a)
+    await recommender_service.ensure_fresh(db, user.id)
+    ranking.rank(b, a)
+    quiet = await recommender_service.refresh(db, user.id, cat)
+    assert (quiet.group, quiet.turnover) == ("quiet", 1)
+    db.add(Ratings(user_id=user.id, media_id=media[0].id, rating=7.0, watch_status=WatchStatus.completed))
+    await db.flush()
+    assert (await recommender_service.refresh(db, user.id, cat)).group == "active"
+    await db.execute(update(RecommendationState).where(RecommendationState.user_id == user.id).values(inputs_key="0" * 64))
+    assert (await recommender_service.refresh(db, user.id, cat)).group == "unknown"
+
+
 @pytest.mark.parametrize("failing", [(0, 2), (0, 1)])
 async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(db_engine, monkeypatch, failing):
     """Every user with a ranking is replayed in full; a failing one is recorded by uuid and the rest
@@ -186,6 +211,7 @@ async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(db_eng
         seen.append(user_id)
         if user_id in bad:
             rc.Resume.from_bytes(b"no past")  # raises inside numpy
+        return recommender_audit.UserAudit("quiet", 0, 0, 1.0, {}, (0, 0))
 
     monkeypatch.setattr(recommender_service, "refresh", refresh)
     monkeypatch.setattr(recommender_dispatcher, "ProgressReporter", NoopProgressReporter)
@@ -200,7 +226,7 @@ async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(db_eng
             else:
                 summary = await recommender_dispatcher.recommender_refresh_dispatcher(db, job)
                 assert seen[-3:] == [u.id for u in users]
-        assert summary["refreshed"] == len(seen) - 2
+        assert summary["refreshed"] == len(seen) - 2 == summary["drift"]["quiet"]["users"]
         # Every user with a ranking, the ones a stop left untried included.
         assert summary["users"] == len(seen) + (failing == (0, 1))
         assert [f["user_uuid"] for f in summary["failed_users"]] == [str(users[i].uuid) for i in failing]
