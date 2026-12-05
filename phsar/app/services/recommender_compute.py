@@ -31,7 +31,7 @@ STANDALONE_SECONDS = 20 * 3600
 MEDIAN_EPISODES = {"TV": 13, "ONA": 12, "Movie": 1, "Special": 1, "OVA": 1, "TVSpecial": 1}
 MEDIAN_DURATION = {"TV": 1420, "Movie": 5160, "ONA": 641, "Special": 660, "OVA": 1500, "TVSpecial": 1441}
 
-VERSION = 3
+VERSION = 4
 EPOCH = date(1970, 1, 1)
 DAY = 86400.0
 
@@ -962,8 +962,8 @@ class _Now(NamedTuple):
 
 
 def _visit(j: int, run: Run, M: _Moment, cat: Catalogue, led: Ledger, last: dict, visits: dict, in_C: bool) -> None:
-    """Record what run `j` picked, for every later "runs since last picked". A taste clock ticks
-    on fresh starts only, and each kind's finale clock on its own picks."""
+    """Record what run `j` picked, for every later "runs since last picked". Taste facets record
+    fresh starts only and each finale its own kind's picks; every since counts runs."""
     row, t = run.row, run.t
     fresh = not bool(M.s.continuation[row])
     if in_C:
@@ -977,16 +977,13 @@ def _visit(j: int, run: Run, M: _Moment, cat: Catalogue, led: Ledger, last: dict
         last["region"][cat.region_ix[row]] = j
         last["mal"][cat.mal_band[row] > 0] = j
         u, cls = _release_u(np.array([start]), t)
-        visits["release"][0].append(float(u[0]))
-        visits["release"][1].append(int(cls[0]))
+        visits["release"].append((float(u[0]), int(cls[0]), j))
     last["length"][_soft_classes(np.array([hours]), LENGTH_BUCKETS, LENGTH_SOFT)[0] > 0] = j
     if row in M.tag_of:  # listed then, which needs the log to be whole
         last["list"][M.tag_of[row]] = j
     last["continuation"][int(not fresh)] = j
     u, cls = _finale_u(np.array([finale]), t)
-    side = visits["finale_fresh" if fresh else "finale_sequel"]
-    side[0].append(float(u[0]))
-    side[1].append(int(cls[0]))
+    visits["finale_fresh" if fresh else "finale_sequel"].append((float(u[0]), int(cls[0]), j))
 
 
 def _replay(cat: Catalogue, led: Ledger, now: float) -> _Now | None:
@@ -1041,7 +1038,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float) -> _Now | None:
         "length": np.full(len(LENGTH_BUCKETS) + 1, -1), "mal": np.full(nB, -1), "list": np.full(nT, -1),
         "continuation": np.full(2, -1),
     }
-    visits: dict[str, tuple[list, list]] = {f: ([], []) for f in ("release", "finale_fresh", "finale_sequel")}
+    visits: dict[str, list[tuple[float, int, int]]] = {f: [] for f in ("release", "finale_fresh", "finale_sequel")}
     for j in range(R + 1):
         at_now = j == R
         t = now if at_now else runs[j].t
@@ -1155,13 +1152,13 @@ def _replay(cat: Catalogue, led: Ledger, now: float) -> _Now | None:
                 mal_since = since
         for f in ("release", "finale_fresh", "finale_sequel"):
             u, cls = enc[f]
-            pu, pc = (np.array(x) for x in visits[f])
             since = np.zeros(n)
             bw = _grid[f].bw
-            if len(pu):  # a visit counts within one width, or in the same class
+            if visits[f]:  # a visit counts within one width, or in the same class
+                pu, pc, pj = (np.array(col) for col in zip(*visits[f], strict=True))
                 match = np.where((cls[:, None] < 0) & (pc[None, :] < 0), np.abs(u[:, None] - pu[None, :]) <= bw, cls[:, None] == pc[None, :])
-                k_last = len(pu) - 1 - np.argmax(match[:, ::-1], axis=1)
-                since = np.where(match.any(1), j - k_last, 0)
+                k_last = len(pj) - 1 - np.argmax(match[:, ::-1], axis=1)
+                since = np.where(match.any(1), j - pj[k_last], 0)
             on = cls < 0
             order = np.argsort(u[on])
             Wk = W_all * scope[f]

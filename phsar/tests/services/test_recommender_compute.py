@@ -425,6 +425,19 @@ def test_momentum_counts_only_when_the_next_part_was_watchable():
     assert rc._facts(at[2], "continuation", m, cat, 0.5) == {"continues": True, "last_watched_ago": 2}
 
 
+def test_release_and_finale_count_runs_since_on_the_run_clock():
+    """Each facet is visited on some picks only — release and the fresh finale on fresh starts,
+    the sequel finale on continuations — so its runs since counts every run between, not its
+    own visits: anime 1's second season was picked two runs ago, the last fresh start one."""
+    media = [_media(10, 1), _media(11, 1, year=2025), *(_media(10 * a, a) for a in range(2, 10))]
+    cat = _catalogue([_star(a, [float(a)]) for a in range(1, 10)], media)
+    ratings = _days((10, 20), *((10 * a, 20 - a) for a in range(2, 8)), (11, 5), (80, 3))
+    m = rc._replay(cat, _ledger(cat, ratings), T0)
+    assert [int(cat.anime_id[r]) for r in m.M.C.tolist()] == [9]
+    since = {f: m.due_top[f][1].tolist() for f in ("release", "finale_fresh", "finale_sequel")}
+    assert since == {"release": [1.0], "finale_fresh": [1.0], "finale_sequel": [2.0]}
+
+
 def test_taste_reads_neutral_on_a_continuation():
     """A continuation's kind was decided when its first part started: genre, galaxy, MAL and
     release read ×1 on it, and the fresh finale curve too, while its own kind's curve applies."""
