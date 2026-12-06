@@ -110,8 +110,8 @@ def _own(key: str) -> str | None:
 
 async def ensure_fresh(db: AsyncSession, user_id: int) -> None:
     """Recompute the user's stored ranking when anything it reads has changed since, and log its
-    Home row as seen once per ranking: docs/features/recommender.md, "Serving". Commits whenever it
-    took the lock."""
+    Home row as seen once per ranking: docs/features/recommender.md, "Serving" and "The exposure
+    log". Commits whenever it took the lock."""
     inputs = await recommendation_dao.inputs(db, user_id)
     key = _key(inputs)
     stored = await recommendation_dao.stored(db, user_id)

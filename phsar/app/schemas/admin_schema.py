@@ -377,7 +377,7 @@ class RecommenderLatest(BaseModel):
 
 class RecommenderOverview(BaseModel):
     """The recommender card, from the nightly refresh's audit (docs/features/recommender.md,
-    "Serving"): the last audited refreshes' drift, oldest first, and the last one's watch-through and
+    "The audit"): the last audited refreshes' drift, oldest first, and the last one's watch-through and
     priors check."""
     trend: list[RecommenderNight]
     latest: RecommenderLatest | None

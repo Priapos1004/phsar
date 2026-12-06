@@ -227,7 +227,7 @@ class RecommendationDAO:
 
     async def expose(self, db: AsyncSession, user_id: int, now: datetime) -> None:
         """Log the stored ranking's row as seen, against the row last logged: docs/features/recommender.md,
-        "Serving"."""
+        "The exposure log"."""
         stretch = RecommendationExposure
         shown = {anime: (id_, best) for anime, id_, best in (await db.execute(
             select(stretch.anime_id, stretch.id, stretch.best_rank).where(stretch.user_id == user_id, stretch.open)

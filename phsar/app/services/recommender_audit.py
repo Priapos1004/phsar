@@ -1,5 +1,5 @@
 """The nightly refresh's audit of the recommender across users (docs/features/recommender.md,
-"Serving"). Pure: the refresh hands it what it read and computed.
+"The audit"). Pure: the refresh hands it what it read and computed.
 
 Its constants live here, not in `recommender_compute`, whose `version()` hashes every constant
 there: one added to it would recompute every stored ranking."""
@@ -76,7 +76,7 @@ Pick = tuple[int, str | None] | None  # the best place a pick held on the row an
 
 class UserAudit(NamedTuple):
     """One user's night, summable across users: no figure here leaves the summary on its own."""
-    group: str  # "quiet", "active" or "unknown": docs/features/recommender.md, "Serving"
+    group: str  # "quiet", "active" or "unknown": docs/features/recommender.md, "The audit"
     turnover: int  # anime new to the Home row
     verdict_changes: int  # among anime in both rankings
     rbo: float | None  # over the whole order; None when both are empty
@@ -128,7 +128,7 @@ def _priors(evidence: dict[str, rc.Evidence]) -> dict[tuple[str, str], tuple[flo
 
 
 def watch_through(led: rc.Ledger, cat: rc.Catalogue, stretches: Sequence[Stretch]) -> list[Pick]:
-    """The user's natural picks, each a `Pick`: docs/features/recommender.md, "Serving"."""
+    """The user's natural picks, each a `Pick`: docs/features/recommender.md, "The audit"."""
     by_anime: defaultdict[int, list[Stretch]] = defaultdict(list)
     for s in stretches:
         by_anime[s.anime].append(s)
@@ -180,7 +180,7 @@ def _check(users: Sequence[tuple[float, float, float]]) -> dict[str, Any]:
 
 
 def summarize(audits: list[UserAudit]) -> dict[str, Any]:
-    """The refresh summary's audit: docs/features/recommender.md, "Serving"."""
+    """The refresh summary's audit: docs/features/recommender.md, "The audit"."""
     drift: dict[str, Any] = {"unknown": sum(a.group == "unknown" for a in audits)}
     for g in ("quiet", "active"):
         group = [a for a in audits if a.group == g]

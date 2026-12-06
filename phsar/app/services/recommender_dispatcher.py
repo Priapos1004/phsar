@@ -1,5 +1,5 @@
 """Dispatcher for the `recommender_refresh` JobKind: replay every stored ranking in full, one user
-at a time (docs/features/recommender.md, "Serving")."""
+at a time (docs/features/recommender.md, "The nightly refresh")."""
 
 import logging
 import traceback

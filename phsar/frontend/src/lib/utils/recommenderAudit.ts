@@ -5,7 +5,7 @@ import { formatMonthDay } from '$lib/utils/formatString';
 import { TONE_CLASS } from '$lib/utils/recommendation';
 
 /**
- * The nightly refresh's audit as the admin reads it (docs/features/recommender.md, "Serving"):
+ * The nightly refresh's audit as the admin reads it (docs/features/recommender.md, "The audit"):
  * every page that shows the audit reads these words, so a figure is explained the same way
  * wherever it appears.
  */

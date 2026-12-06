@@ -1,6 +1,6 @@
 <script lang="ts">
 	// The recommender's quality across users, from the nightly refresh's audit
-	// (docs/features/recommender.md, "Serving"): drift over the refreshes the backend sends, and the
+	// (docs/features/recommender.md, "The audit"): drift over the refreshes the backend sends, and the
 	// last one's watch-through and priors check.
 	import { ChevronDown, ChevronRight } from 'lucide-svelte';
 	import * as Card from '$lib/components/ui/card';
