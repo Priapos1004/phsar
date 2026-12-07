@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.daos.base_dao import BaseDAO
 from app.daos.search_filters import (
     MAIN_STORY,
     SEASON_KEY,
@@ -122,7 +123,10 @@ def _changes(model, user_id: int, name: str):
     ).join(Media, Media.id == model.media_id).where(model.user_id == user_id).subquery()
 
 
-class RecommendationDAO:
+class RecommendationDAO(BaseDAO[RecommendationState]):
+    def __init__(self):
+        super().__init__(RecommendationState)
+
     async def catalogue(self, db: AsyncSession) -> tuple[list[StarRow], list[MediaRow]]:
         """Every star with what the app says of its anime — MAL score, votes and "Top N%" as the
         card shows them, the majority genres — and every media of a
@@ -148,6 +152,8 @@ class RecommendationDAO:
                 top_percent=top_percent,
             )
             for anime_id, features, uncertainty, sector, region, top_percent in (await db.execute(
+                # A vector column reads through its text form, which the event loop parses; a real
+                # array parses about ten times faster.
                 select(
                     GalaxyStar.anime_id, cast(GalaxyStar.features, ARRAY(REAL)), GalaxyStar.uncertainty,
                     GalaxyStar.sector_id, GalaxyStar.region_id, top.c.top_percent,

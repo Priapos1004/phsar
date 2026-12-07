@@ -207,7 +207,8 @@ path can skip it; the service turns it into the listing stretches the watchlist 
 (`listings_from_log`).
 
 **It merges churn.** A write within three days of the entry's last event folds into that
-event — dated at the write, as the change from the state before it — or deletes it when the
+event — dated at the write, as the change from the state before it, unless it stays an add,
+which keeps its listing's date — or deletes it when the
 entry is back where it was. A toggle or a priority changed and changed back leaves nothing, and
 churn leaves at most one row per entry. A rating or watch of the media from three hours before
 the event a write would fold into keeps both: a watch and the removal it caused belong together,
@@ -241,7 +242,8 @@ media, listed with nothing to start yet, finished, dropped; anything else waits 
 `recommended` filter ([search](search.md#personal-filters-and-sort)) — compares the key first;
 when it changed, it takes a lock on the user's state row, checks again, computes in a thread,
 replaces the rows and commits. A second request arriving meanwhile waits on the lock and finds
-the ranking fresh.
+the ranking fresh. A recompute that fails is rolled back, and the stored ranking serves as a failed
+nightly replay leaves it; the next read tries again.
 
 **A recompute resumes from the past the last one kept** (`recommendation_resume`): each past
 run's estimates read only what came before it, so the replay starts at the first run an edit
@@ -269,7 +271,8 @@ nightly schedule skips it while one waits or runs, and `POST /admin/jobs/schedul
 which queues one on its own, answers 409. A user whose replay fails is
 rolled back and keeps the ranking they had; one whose audit fails keeps the new one, already
 committed. Either is recorded on the job by uuid, and two failing in a row stop the job, since
-that points at something broken for everyone rather than at one user's data.
+that points at something broken for everyone rather than at one user's data. A restore while it
+runs stops it too (`recommender_refresh_dispatcher` says why).
 
 ### The audit
 
@@ -299,6 +302,8 @@ and the ones offered, by place on the row (`POSITIONS`) and by heading family.
 ---
 
 **Why it is this way**
-- [Recommender](../../compound-docs/2026-11-12-v0.16.6-recommender.md): the watchlist rebuilt
-  from the backups, the pooled logit and its measurements, and the rework to
-  per-user estimates — every structural choice, the prototype runs behind them and what lost
+- [Recommender](../../compound-docs/2026-11-12-v0.16.6-recommender.md): the pooled logit that
+  failed, and the rework to per-user estimates — every structural choice and what lost
+- [Recommender study](../../compound-docs/2026-11-12-v0.16.6-recommender-study.md): the
+  measurements behind them — the watchlist rebuilt from the backups, the logit's fits, the
+  per-user model's replays, and each constant's tuning

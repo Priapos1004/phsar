@@ -527,13 +527,15 @@ class GalaxyVectorsStaleError(PermanentPhsarError):
         super().__init__("The stored embeddings are being re-encoded; the map is rebuilt once they are.")
 
 
-class GalaxyRestoredError(PhsarBaseError):
-    """Raised when a restore ran while `galaxy_service.run_in_child` computed. Retryable: a
-    retry reads the restored database."""
+class DatabaseRestoredError(PhsarBaseError):
+    """Raised by work a restore overtook (`maintenance.restores` says why). Retryable: a retry
+    reads the restored database. Carries what the job had done as `partial_summary`, when it has
+    a summary."""
     status_code = 409
 
-    def __init__(self):
-        super().__init__("The database was restored while the galaxy map was being computed; the result was discarded.")
+    def __init__(self, partial_summary: dict | None = None):
+        self.partial_summary = partial_summary
+        super().__init__("The database was restored while the job ran; what it had not written was discarded.")
 
 
 class RecommenderRefreshStoppedError(PhsarBaseError):

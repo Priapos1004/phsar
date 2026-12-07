@@ -539,8 +539,9 @@
 							Failed rankings ({failedUsers.length})
 						</h2>
 						<p class="text-sm text-muted-foreground">
-							Users whose ranking failed to replay, by uuid. Each keeps the ranking it had, and
-							their next search and the next night's refresh try again.
+							Users whose refresh failed, by uuid, at the line it failed on. A failed replay keeps
+							the ranking it had, which their next search and the next night's refresh try again; a
+							failed audit keeps the new one.
 						</p>
 					</Card.Header>
 					<Card.Content>

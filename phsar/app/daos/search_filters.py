@@ -345,19 +345,6 @@ def anime_genre_majority_relation(genre_names: set[str] | None = None):
     ).subquery()
 
 
-def anime_main_studios(anime_id_scope):
-    """Per anime in `anime_id_scope`, the studios behind its main story — a subquery of
-    `(anime_id, studios)`."""
-    return (
-        select(Media.anime_id.label("anime_id"), func.array_agg(distinct(Studio.name)).label("studios"))
-        .join(MediaStudio, MediaStudio.media_id == Media.id)
-        .join(Studio, Studio.id == MediaStudio.studio_id)
-        .where(Media.anime_id.in_(anime_id_scope), MAIN_STORY)
-        .group_by(Media.anime_id)
-        .subquery()
-    )
-
-
 _GENRE_NAMES = ARRAY(Text)
 
 

@@ -270,6 +270,17 @@ class Run(NamedTuple):
     last: int
 
 
+class Listed(NamedTuple):
+    """A `ListingRow` as `Ledger.listed` holds it: at its media's catalogue position, an open one
+    until inf, and its entry age's start filled in."""
+    position: int
+    priority: int
+    since: float
+    until: float
+    tag: int | None
+    age_from: float
+
+
 class Ledger(NamedTuple):
     """One user's history, prepared once: every rated media with its event time, the
     natural events in order and their runs, the watchlist's stretches and the franchise signals
@@ -281,7 +292,7 @@ class Ledger(NamedTuple):
     natural: list[Event]
     runs: list[Run]
     start: int | None  # the first natural day
-    listed: list[tuple[int, int, float, float, float, int | None]]  # (position, priority, since, until, age_from, tag)
+    listed: list[Listed]
     listed_from: float  # when `listed` starts to hold the whole history, inf when it never does
     franchise: dict[int, tuple[bool, int | None]]  # per star: `franchise_signals`
 
@@ -373,8 +384,8 @@ def ledger(
     )
     status = np.array([r.status for r in rated], dtype="U9")
     listed = [
-        (cat.position_of[x.media_id], x.priority, x.since, math.inf if x.until is None else x.until,
-         x.since if x.age_from is None else x.age_from, x.tag)
+        Listed(cat.position_of[x.media_id], x.priority, x.since, math.inf if x.until is None else x.until,
+               x.tag, x.since if x.age_from is None else x.age_from)
         for x in listings if x.media_id in cat.position_of
     ]
     runs: list[Run] = []
@@ -390,17 +401,17 @@ def ledger(
     )
 
 
-def _active(listed: list, listed_from: float, t: float) -> list[tuple[int, int, float, float, float, int | None]]:
+def _active(listed: list[Listed], listed_from: float, t: float) -> list[Listed]:
     """The stretches on the list at `t`: none before `listed_from`, docs/features/recommender.md,
     "The watchlist's history"."""
     if t < listed_from:
         return []
-    return [x for x in listed if x[2] <= t < x[3]]
+    return [x for x in listed if x.since <= t < x.until]
 
 
 def listing(
     cat: Catalogue, led: Ledger, t: float,
-) -> tuple[list[tuple[int, int, float, float, float, int | None]], np.ndarray, np.ndarray, dict[int, int | None]]:
+) -> tuple[list[Listed], np.ndarray, np.ndarray, dict[int, int | None]]:
     """The watchlist at `t`: its stretches then active, as `Ledger.listed` holds them, and per star
     its best entry's priority (0 when unlisted), where that entry's age starts and, when listed, its
     list, all one entry's so a line never names one's priority beside another's age:
@@ -409,9 +420,9 @@ def listing(
     priority = np.zeros(len(cat.anime_id), dtype=np.int64)
     age_from = np.full(len(cat.anime_id), -math.inf)
     tag_of: dict[int, int | None] = {}
-    for p, prio, _, _, aged, tag in sorted(active, key=lambda x: (-x[1], x[2])):  # each star's best last
-        r = int(cat.media_row[p])
-        priority[r], age_from[r], tag_of[r] = prio, aged, tag
+    for x in sorted(active, key=lambda x: (-x.priority, x.since)):  # each star's best last
+        r = int(cat.media_row[x.position])
+        priority[r], age_from[r], tag_of[r] = x.priority, x.age_from, x.tag
     return active, priority, age_from, tag_of
 
 
@@ -571,7 +582,7 @@ def _rank(x: np.ndarray) -> np.ndarray:
 # --- The ranking -------------------------------------------------------------------------------------
 # `rank` is the entry point. What the estimator and each constant below mean:
 # docs/features/recommender.md, "The ranking"; why each is set where it is:
-# compound-docs/2026-11-12-v0.16.6-recommender.md, "The rework".
+# compound-docs/2026-11-12-v0.16.6-recommender-study.md, "Constants".
 
 KAPPA_TASTE = 2.0  # κ for a factor whose prior is flat (×1)
 KAPPA_STRUCT = 1.0  # κ for a factor with a population prior: the user's own picks take over sooner
@@ -852,7 +863,7 @@ def _moment(cat: Catalogue, led: Ledger, t: float, exclude: int | None, tag_ix: 
     before = led.t < t
     rated, status = led.position[before], led.status[before]
     active, priority, age_from, tag_of = listing(cat, led, t)
-    lp = np.array([p for p, *_ in active], dtype=np.int64)
+    lp = np.array([x.position for x in active], dtype=np.int64)
     s = state(cat, t, rated, status, lp)
     C = np.flatnonzero(s.candidate)
     v = _verdicts(cat, C, led, lp, s.planned, dict(zip(rated.tolist(), status.tolist(), strict=True)), t, full=now)
@@ -1117,8 +1128,8 @@ def _prints(cat: Catalogue, led: Ledger, natural: set[int]) -> list[str]:
         (item[0], repr(item)) for item in [
             ((t, 1), int(mid[p]), st, rt, p in natural)
             for p, t, st, rt in zip(led.position.tolist(), led.t.tolist(), led.status.tolist(), led.rating.tolist(), strict=True)
-        ] + [((since, 0), "listed", int(mid[p]), prio, tag, aged) for p, prio, since, _, aged, tag in led.listed]
-        + [((until, 0), "unlisted", int(mid[p])) for p, _, _, until, *_ in led.listed if until < math.inf]
+        ] + [((x.since, 0), "listed", int(mid[x.position]), x.priority, x.tag, x.age_from) for x in led.listed]
+        + [((x.until, 0), "unlisted", int(mid[x.position])) for x in led.listed if x.until < math.inf]
     )
     h = hashlib.blake2b(digest_size=8)
     prints = [h.hexdigest()]
@@ -1169,7 +1180,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
     runs = led.runs
     R = len(runs)
     run_t0 = np.array([r.t for r in runs], dtype=float)
-    tags: list[int | None] = sorted({tag for *_, tag in led.listed}, key=lambda t: -1 if t is None else t) or [None]
+    tags: list[int | None] = sorted({x.tag for x in led.listed}, key=lambda t: -1 if t is None else t) or [None]
     tag_ix = {t: i for i, t in enumerate(tags)}
     nG, nB, nT = cat.genres.shape[1], cat.mal_band.shape[1], len(tags)
     nS, nR = int(cat.sector_ix.max(initial=-1)) + 1, int(cat.region_ix.max(initial=-1)) + 1

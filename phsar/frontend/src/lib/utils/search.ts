@@ -77,7 +77,6 @@ export interface MediaSearchFilters {
 	// its rank among theirs — the twins of the score range and `top_percent`.
 	rated?: RatedState[] | null;
 	watchlisted?: boolean | null;
-	/** The top `RECOMMENDED` of the caller's ranking, or false the rest. */
 	recommended?: boolean | null;
 	your_score_min?: number | null;
 	your_score_max?: number | null;

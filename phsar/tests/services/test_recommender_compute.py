@@ -757,3 +757,9 @@ def test_a_past_another_version_kept_is_none(short_window):
         np.savez_compressed(older, **({k: z[k] for k in z.files} | {"version": np.array("0-older")}))
     assert rc.Resume.from_bytes(blob) is not None
     assert rc.Resume.from_bytes(older.getvalue()) is None
+
+
+def test_the_version_names_no_address():
+    """`version` hashes every constant's repr, so one naming an object's address would change it
+    at every boot and throw each stored ranking and kept past away."""
+    assert not [k for k, v in vars(rc).items() if k.isupper() and " at 0x" in repr(v)]

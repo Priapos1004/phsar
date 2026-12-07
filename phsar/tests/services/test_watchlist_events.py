@@ -3,11 +3,10 @@
 A test runs in one transaction, so `now()` is the same for every write in it: an event is
 made older by moving its `at`, which is all the merge window reads."""
 
-import importlib.util
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
+from alembic.script import ScriptDirectory
 from sqlalchemy import delete, func, select, text, update
 
 from app.daos.user_dao import UserDAO
@@ -19,6 +18,7 @@ from app.models.user_settings import NameLanguage
 from app.models.watchlist import Watchlist
 from app.models.watchlist_event import WatchlistEvent
 from app.services import export_service, watchlist_service
+from tests._database import alembic_config
 from tests._helpers import make_user, media_kwargs
 
 
@@ -57,6 +57,11 @@ async def _set(db, user, media, **values):
 
 async def _unlist(db, user, media):
     await db.execute(delete(Watchlist).where(Watchlist.user_id == user.id, Watchlist.media_id == media.id))
+
+
+def _migration(revision: str):
+    """A migration's module, for the SQL it runs."""
+    return ScriptDirectory.from_config(alembic_config()).get_revision(revision).module
 
 
 async def _age(db, days):
@@ -193,17 +198,32 @@ async def test_an_old_rating_keeps_no_quick_relisting_apart(entry):
     assert row["watchlist_added_at"] == listed.isoformat()
 
 
-async def test_the_added_date_is_the_listing_not_an_edit_folded_into_it(entry):
-    """A change soon after listing folds into the listing and moves its `at`; the added date
-    stays when the entry was first listed."""
-    db, user, media, tag, _ = entry
-    await _list(db, user, media, tag)
+@pytest.mark.parametrize("edit", ["raise", "lower", "move"])
+async def test_a_change_folded_into_a_listing_keeps_its_time(entry, edit):
+    """A change soon after listing folds into the listing, which keeps its `at`: the added date
+    and the recommender's entry age, both read from it, start when the entry was first listed."""
+    db, user, media, tag, other = entry
+    await _list(db, user, media, tag, priority=2)
     listed = await db.scalar(select(func.now())) - timedelta(days=2)
     await db.execute(update(WatchlistEvent).values(at=listed, created_at=listed))
-    await _set(db, user, media, priority=1)
-    assert await _log(db, user, media) == [("added", 1, tag.id)]
+    await _set(db, user, media, **{"raise": {"priority": 1}, "lower": {"priority": 3}, "move": {"tag_id": other.id}}[edit])
+    assert [kind for kind, *_ in await _log(db, user, media)] == ["added"]
+    assert await db.scalar(select(WatchlistEvent.at).where(WatchlistEvent.media_id == media.id)) == listed
     [item] = await watchlist_service.get_watchlist_items(db, user.id)
     assert item.added_at == listed
+
+
+async def test_the_repair_dates_a_folded_add_by_its_first_logging(entry):
+    """An add a fold moved takes back the time it was first logged; a seeded add, logged after
+    its listing, keeps its `at`."""
+    db, user, media, tag, _ = entry
+    await _list(db, user, media, tag)
+    logged = await db.scalar(select(WatchlistEvent.created_at).where(WatchlistEvent.media_id == media.id))
+    migration = _migration("358d14dbe276")
+    for at, repaired in ((logged + timedelta(days=1), logged), (logged - timedelta(days=9), logged - timedelta(days=9))):
+        await db.execute(update(WatchlistEvent).where(WatchlistEvent.media_id == media.id).values(at=at))
+        await db.execute(text(migration.REPAIR))
+        assert await db.scalar(select(WatchlistEvent.at).where(WatchlistEvent.media_id == media.id)) == repaired
 
 
 async def test_a_rating_just_before_the_span_still_keeps_its_events(entry):
@@ -246,11 +266,7 @@ async def test_the_migration_seeds_every_entry_as_found(entry):
     await db.execute(delete(WatchlistEvent))
     created = await db.scalar(select(Watchlist.created_at).where(Watchlist.media_id == media.id))
     await _set(db, user, media, tag_id=other.id, modified_at=created + timedelta(days=5))
-    path = next((Path(__file__).parents[2] / "alembic" / "versions").glob("4b7e1c9d2a60_*.py"))
-    spec = importlib.util.spec_from_file_location("seed_migration", path)
-    migration = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(migration)
-    await db.execute(text(migration.SEED))
+    await db.execute(text(_migration("4b7e1c9d2a60").SEED))
     await db.execute(text("ALTER TABLE watchlist ENABLE TRIGGER watchlist_events_log"))
     rows = (await db.execute(
         select(WatchlistEvent.kind, WatchlistEvent.tag_id, WatchlistEvent.at)

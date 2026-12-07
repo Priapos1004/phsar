@@ -31,9 +31,7 @@ from app.models.watchlist_event import WatchlistEvent, WatchlistEventKind
 def added_at():
     """The entry's added date (docs/features/watchlist.md, "The reads whose shape is a
     decision"); the row's `created_at` for an entry the log never saw."""
-    # A later write folded into the event moves its `at`; `created_at` is when it was first
-    # logged, and a seeded row's `at` its listing, so the earlier of the two is the listing.
-    logged = select(func.max(func.least(WatchlistEvent.at, WatchlistEvent.created_at))).where(
+    logged = select(func.max(WatchlistEvent.at)).where(
         WatchlistEvent.user_id == Watchlist.user_id, WatchlistEvent.media_id == Watchlist.media_id,
         WatchlistEvent.kind == WatchlistEventKind.ADDED,
     ).scalar_subquery()

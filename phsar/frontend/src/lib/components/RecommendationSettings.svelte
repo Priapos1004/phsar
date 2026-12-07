@@ -29,6 +29,7 @@
 	let { settings, isRestricted, onSave }: Props = $props();
 
 	let start = $state<HistoryStart | null>(null);
+	let loadFailed = $state(false);
 	let open = $state(false);
 	let query = $state('');
 	let toggle = $state<HTMLButtonElement | null>(null);
@@ -37,7 +38,7 @@
 	// A guest has no ratings, and the endpoint refuses them.
 	$effect(() => {
 		if (isRestricted) return;
-		api.get<HistoryStart>('/ratings/history-start').then((s) => (start = s), () => {});
+		api.get<HistoryStart>('/ratings/history-start').then((s) => (start = s), () => (loadFailed = true));
 	});
 
 	const title = (r: HistoryStartRating) => resolveTitle(r.title, r.name_eng, r.name_jap, settings.name_language);
@@ -129,7 +130,9 @@
 
 			{#if !isRestricted}
 				{#if !start}
-					<p class="text-sm text-muted-foreground">Loading your ratings…</p>
+					<p class="text-sm text-muted-foreground">
+						{loadFailed ? "Couldn't load your ratings. Reload the page to try again." : 'Loading your ratings…'}
+					</p>
 				{:else if !ratings.length}
 					<p class="text-sm text-muted-foreground">It starts at your first rating.</p>
 				{:else}

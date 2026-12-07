@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.daos.recommendation_dao import ROW
 from app.daos.search_filters import SEASON_KEY
 from app.daos.user_dao import UserDAO
-from app.exceptions import RecommenderRefreshStoppedError
+from app.exceptions import DatabaseRestoredError, RecommenderRefreshStoppedError
 from app.models.anime import Anime
 from app.models.galaxy import GalaxyFit, GalaxyGroup, GalaxyStar
 from app.models.media import AIRING_STATUS_NOT_YET_AIRED, Media, SeasonType
@@ -39,6 +39,9 @@ from app.services import recommender_audit, recommender_dispatcher, recommender_
 from app.services import recommender_compute as rc
 from app.services.filter_service import chronological_media_key
 from tests._helpers import NoopProgressReporter, fake_job, make_user, media_kwargs
+
+# A refresh's audit where nothing it measures moved, for the stubs standing in for `refresh`.
+QUIET = recommender_audit.UserAudit("quiet", 0, 0, 1.0, {}, (0, 0), [])
 
 
 class Ranking:
@@ -230,7 +233,7 @@ async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(db_eng
         seen.append(user_id)
         if user_id in bad:
             rc.Resume.from_bytes(b"no past")  # raises inside numpy
-        return recommender_audit.UserAudit("quiet", 0, 0, 1.0, {}, (0, 0), [])
+        return QUIET
 
     monkeypatch.setattr(recommender_service, "refresh", refresh)
     monkeypatch.setattr(recommender_dispatcher, "ProgressReporter", NoopProgressReporter)
@@ -256,6 +259,52 @@ async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(db_eng
         async with sessions() as db:
             await db.execute(delete(Users).where(Users.id.in_([u.id for u in users])))
             await db.commit()
+
+
+async def test_a_restore_during_the_refresh_stops_it(world, monkeypatch):
+    """The users and catalogue the refresh read belong to the replaced database, so no user after
+    a restore is refreshed from them."""
+    db, user, *_ = world
+    other = await make_user(db, "rec-restored")
+    db.add_all(RecommendationState(user_id=u.id, inputs_key="") for u in (user, other))
+    await db.flush()
+    seen = []
+
+    async def refresh(db, user_id, cat):
+        seen.append(user_id)  # a restore starts while this user refreshes
+        return QUIET
+
+    monkeypatch.setattr(recommender_service, "refresh", refresh)
+    monkeypatch.setattr(recommender_dispatcher, "restores", lambda: len(seen))
+    monkeypatch.setattr(recommender_dispatcher, "ProgressReporter", NoopProgressReporter)
+    with pytest.raises(DatabaseRestoredError) as stopped:
+        await recommender_dispatcher.recommender_refresh_dispatcher(db, fake_job())
+    assert len(seen) == 1 == stopped.value.partial_summary["refreshed"]
+
+
+async def test_a_failed_recompute_serves_the_ranking_stored_before(world, monkeypatch):
+    """A recompute failing after it wrote half its ranking rolls back to the stored one, which the
+    read serves rather than failing, and the next read tries again."""
+    db, user, _, anime, media, ranking = world
+    dao = recommender_service.recommendation_dao
+    ranking.rank(anime[0].id, anime[1].id)
+    await recommender_service.ensure_fresh(db, user.id)
+    key = (await dao.stored(db, user.id)).inputs_key
+
+    async def fail(*args):
+        raise RuntimeError("the past failed to store")
+
+    keep = dao.keep
+    monkeypatch.setattr(dao, "keep", fail)  # after `replace` wrote the new ranking
+    db.add(Ratings(user_id=user.id, media_id=media[2].id, rating=7.0, watch_status=WatchStatus.completed))
+    await db.flush()
+    ranking.rank(anime[2].id)
+    await recommender_service.ensure_fresh(db, user.id)
+    assert [a for a, *_ in await dao.ranking(db, user.id)] == [anime[0].id, anime[1].id]
+    assert (await dao.stored(db, user.id)).inputs_key == key
+    monkeypatch.setattr(dao, "keep", keep)
+    await recommender_service.ensure_fresh(db, user.id)
+    assert [a for a, *_ in await dao.ranking(db, user.id)] == [anime[2].id]
 
 
 async def test_the_history_start_lists_every_rating_in_order_with_the_detected_start(world):
@@ -332,6 +381,8 @@ async def test_the_row_is_the_recommended_outside_the_hot_tier(world):
     ]
     await recommender_service.ensure_fresh(db, user.id)
     assert (await _stretches(db, user))[0] == [(c, 1)]
+    # The audit's Home row is the logged one (`recommender_audit.home_row`).
+    assert recommender_audit.home_row(await recommender_service.recommendation_dao.ranking(db, user.id)) == [c]
     assert await db.scalar(select(RecommendationExposure.concept).where(RecommendationExposure.user_id == user.id)) == (
         RecommendationConcept.GENRE
     )

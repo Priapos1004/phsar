@@ -67,15 +67,22 @@ jobs:
       with:
         python-version: '3.12'
 
+    # The ISO week the cached virtualenv is keyed on: requirements.txt leaves FastAPI's own
+    # dependencies unpinned and the image resolves them fresh on every build, so a cache
+    # that never expired would go on testing a resolve the image no longer ships.
+    - name: Week
+      id: week
+      run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
     # The installed virtualenv, not pip's download cache: unpacking the wheels — torch's
-    # above all — is most of what an install costs. Keyed on the exact interpreter the
-    # venv links to and on every requirements file, torch's pin included.
+    # above all — is most of what an install costs. The interpreter is the exact one the
+    # venv links to; the requirements glob takes in torch's pin.
     - name: Cache the virtualenv
       id: venv
       uses: actions/cache@v4
       with:
         path: .venv
-        key: venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('phsar/requirements*.txt') }}
+        key: venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('phsar/requirements*.txt') }}-${{ steps.week.outputs.week }}
 
     # Torch before requirements.txt; requirements-torch.txt explains why.
     - name: Install dependencies

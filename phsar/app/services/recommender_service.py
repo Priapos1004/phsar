@@ -2,6 +2,7 @@
 docs/features/recommender.md."""
 
 import hashlib
+import logging
 import math
 import time
 from datetime import UTC, datetime
@@ -33,6 +34,7 @@ from app.services.job_worker import job_worker
 from app.services.rating_service import rated_states_by_anime_id
 from app.services.user_settings_service import settings_row
 
+logger = logging.getLogger(__name__)
 rating_dao = RatingDAO()
 recommendation_dao = RecommendationDAO()
 # The hidden-gem bonus reads the Hidden gems carousel's own thresholds, and a test pins the filters
@@ -124,7 +126,12 @@ async def ensure_fresh(db: AsyncSession, user_id: int, *, expose: bool = True) -
     stored = await recommendation_dao.lock(db, user_id)
     stale = stored.inputs_key != key
     if stale:
-        await _recompute(db, user_id, inputs, key, await load_catalogue(db), await recommendation_dao.kept(db, user_id))
+        try:
+            async with db.begin_nested():
+                await _recompute(db, user_id, inputs, key, await load_catalogue(db), await recommendation_dao.kept(db, user_id))
+        except Exception:
+            logger.exception("Recommender recompute failed for user %s", user_id)
+            stale = False
     if expose and (stale or not stored.exposed):
         await recommendation_dao.expose(db, user_id, datetime.now(UTC))
     await db.commit()  # releases the lock

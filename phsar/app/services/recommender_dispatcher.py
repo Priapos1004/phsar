@@ -9,7 +9,8 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.exceptions import RecommenderRefreshStoppedError
+from app.core.maintenance import restores
+from app.exceptions import DatabaseRestoredError, RecommenderRefreshStoppedError
 from app.models.job import Job
 from app.services import recommender_audit, recommender_service
 from app.services.progress_reporter import ProgressReporter
@@ -20,14 +21,19 @@ _APP = str(Path(__file__).resolve().parents[1])
 
 
 async def recommender_refresh_dispatcher(session: AsyncSession, job: Job) -> dict[str, Any]:
-    """Raises `RecommenderRefreshStoppedError` when it stops."""
+    """Raises `RecommenderRefreshStoppedError` when it stops, `DatabaseRestoredError` when a restore
+    overtook it."""
     progress = ProgressReporter(job.id)
+    restores_before = restores()
     users = await recommendation_dao.ranked_users(session)
     cat = await recommender_service.load_catalogue(session)
     streak = 0
     failed: list[dict[str, str]] = []
     audits: list[recommender_audit.UserAudit] = []
     for done, user in enumerate(users):
+        # The users and catalogue read above are the replaced database's (`maintenance.restores`).
+        if restores() != restores_before:
+            raise DatabaseRestoredError(_summary(len(users), failed, audits))
         await progress.update(stage="Refreshing rankings", items_done=done, items_total=len(users))
         try:
             audits.append(await recommender_service.refresh(session, user.id, cat))
