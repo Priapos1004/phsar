@@ -566,6 +566,14 @@ def test_the_list_is_empty_before_listed_from():
     assert rc.listing(cat, led, T0)[1].any()
 
 
+def test_the_entry_age_starts_where_the_stretch_says():
+    """A stretch keeps the age its entry had (`listings_from_log`), not the age of the change
+    that opened it."""
+    cat = _franchise_catalogue()
+    led = _ledger(cat, [], [rc.ListingRow(10, 3, T0 - DAY, None, None, T0 - 10 * DAY)])
+    assert rc.listing(cat, led, T0)[2][cat.media_row[cat.position_of[10]]] == T0 - 10 * DAY
+
+
 def test_a_line_holds_ids_for_what_can_be_renamed():
     """The list and the galaxy groups go by id, for the reading to name: a list can be renamed
     and a group named after the fact."""

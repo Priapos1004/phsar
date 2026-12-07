@@ -37,7 +37,7 @@ class WatchlistLine(_Line):
     concept: Literal["watchlist"]
     priority: int  # 1 high, 2 medium, 3 low; 0 unlisted
     list_name: str | None = None  # None when unlisted, or when the entry's list was deleted
-    listed_ago: int | None = None  # anime since it was listed or last changed
+    listed_ago: int | None = None  # anime since it was listed or its priority last raised
 
 
 class ContinuationLine(_Line):

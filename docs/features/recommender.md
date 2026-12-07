@@ -91,7 +91,9 @@ expect. Per factor and class,
 candidates of each past pick, and `m` is a prior that `κ` expected picks of evidence outweigh:
 with no history λ is the prior, and a class never picked keeps `κ·m` rather than reading zero.
 An ordered value — finale, release, length, entry age, momentum — is kernel-smoothed
-(`BANDWIDTH`), so a pick counts toward its neighbours too and no bucket edge splits them.
+(`BANDWIDTH`), so a pick counts toward its neighbours too and no bucket edge splits them. On such
+a curve κ counts kernel density, a fraction of a pick, so its prior gives way sooner than a
+class's.
 
 **A pick is a run**: consecutive finishes of one anime, whatever the days between, are one
 pick with their watch time summed (`Ledger.runs`). Every count of picks, and every "anime ago"
@@ -111,9 +113,10 @@ prior is centred over its parent's candidates so the parent is never counted twi
 
 - **watchlist**: the priority of the anime's best entry, high to unlisted, as a rate per listed
   anime so a long low list doesn't outweigh a short high one; and among listed anime, which list
-  and the runs since the entry was listed or changed. Learned only from `listed_from` on: today's
-  list replayed at a past moment holds only what was not picked since, so it would teach that
-  listed means not picked;
+  and the runs since the entry was listed or its priority last raised: a lowered priority or a
+  move to another list keeps the age it had. Learned only from `listed_from` on: today's list
+  replayed at a past moment holds only what was not picked since, so it would teach that listed
+  means not picked;
 - **continuation**: continuing a started anime or starting a fresh one; and among
   continuations, momentum — the runs since the franchise was last watched, read only when its
   next part was already watchable then, since how fast a studio made it is no user's momentum;

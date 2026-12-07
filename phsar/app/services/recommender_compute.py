@@ -32,7 +32,7 @@ STANDALONE_SECONDS = 20 * 3600
 MEDIAN_EPISODES = {"TV": 13, "ONA": 12, "Movie": 1, "Special": 1, "OVA": 1, "TVSpecial": 1}
 MEDIAN_DURATION = {"TV": 1420, "Movie": 5160, "ONA": 641, "Special": 660, "OVA": 1500, "TVSpecial": 1441}
 
-VERSION = 6
+VERSION = 7
 EPOCH = date(1970, 1, 1)
 DAY = 86400.0
 
@@ -85,28 +85,33 @@ class RatingRow(NamedTuple):
 
 
 class ListingRow(NamedTuple):
-    """One stretch of a watchlist entry at one priority. A live entry runs from its last
-    change to now (`until` None); history rebuilt from the dumps splits an entry at each
+    """One stretch of a watchlist entry at one priority and on one list. A live entry runs from
+    its last change to now (`until` None); history rebuilt from the dumps splits an entry at each
     change and ends it where it left the list."""
     media_id: int
     priority: int
     since: float  # listed, or last changed
     until: float | None
     tag: int | None = None  # the list's id
+    age_from: float | None = None  # where its entry age starts (`listings_from_log`); None for `since`
 
 
 def listings_from_log(events: list[tuple[int, str, int, int | None, float]]) -> list[ListingRow]:
     """Each entry's stretches from the watchlist's log, `(media_id, kind, priority, tag, at)` in
-    order: an add or a change opens one, closing the one before, and a removal closes it."""
-    current: dict[int, tuple[int, float, int | None]] = {}
+    order: an add or a change opens one, closing the one before, and a removal closes it. Each
+    carries where its entry age starts: docs/features/recommender.md, "The ranking", watchlist."""
+    current: dict[int, ListingRow] = {}
     out = []
     for media_id, kind, priority, tag, at in events:
-        if media_id in current:
-            prio, since, list_ = current.pop(media_id)
-            out.append(ListingRow(media_id, prio, since, at, list_))
+        before = current.pop(media_id, None)
+        if before is not None:
+            out.append(before._replace(until=at))
         if kind != "removed":
-            current[media_id] = (priority, at, tag)
-    out.extend(ListingRow(m, prio, since, None, list_) for m, (prio, since, list_) in current.items())
+            age_from: float | None = at
+            if kind == "changed" and before is not None and priority >= before.priority:  # 1 is high
+                age_from = before.age_from
+            current[media_id] = ListingRow(media_id, priority, at, None, tag, age_from)
+    out.extend(current.values())
     return out
 
 
@@ -276,7 +281,7 @@ class Ledger(NamedTuple):
     natural: list[Event]
     runs: list[Run]
     start: int | None  # the first natural day
-    listed: list[tuple[int, int, float, float, int | None]]  # (position, priority, since, until, tag)
+    listed: list[tuple[int, int, float, float, float, int | None]]  # (position, priority, since, until, age_from, tag)
     listed_from: float  # when `listed` starts to hold the whole history, inf when it never does
     franchise: dict[int, tuple[bool, int | None]]  # per star: `franchise_signals`
 
@@ -368,7 +373,8 @@ def ledger(
     )
     status = np.array([r.status for r in rated], dtype="U9")
     listed = [
-        (cat.position_of[x.media_id], x.priority, x.since, math.inf if x.until is None else x.until, x.tag)
+        (cat.position_of[x.media_id], x.priority, x.since, math.inf if x.until is None else x.until,
+         x.since if x.age_from is None else x.age_from, x.tag)
         for x in listings if x.media_id in cat.position_of
     ]
     runs: list[Run] = []
@@ -384,25 +390,25 @@ def ledger(
     )
 
 
-def _active(listed: list, listed_from: float, t: float) -> list[tuple[int, int, float, int | None]]:
+def _active(listed: list, listed_from: float, t: float) -> list[tuple[int, int, float, float, float, int | None]]:
     """The stretches on the list at `t`: none before `listed_from`, docs/features/recommender.md,
     "The watchlist's history"."""
     if t < listed_from:
         return []
-    return [(p, prio, since, tag) for p, prio, since, until, tag in listed if since <= t < until]
+    return [x for x in listed if x[2] <= t < x[3]]
 
 
-def listing(cat: Catalogue, led: Ledger, t: float) -> tuple[list[tuple[int, int, float, int | None]], np.ndarray, np.ndarray]:
-    """The watchlist at `t`: its stretches then active (position, priority, since, tag), and
-    per star the best priority (0 when unlisted) and when it was last listed or changed."""
+def listing(cat: Catalogue, led: Ledger, t: float) -> tuple[list[tuple[int, int, float, float, float, int | None]], np.ndarray, np.ndarray]:
+    """The watchlist at `t`: its stretches then active, as `Ledger.listed` holds them, and per star
+    the best priority (0 when unlisted) and where its entry age starts, the latest of its entries'."""
     active = _active(led.listed, led.listed_from, t)
     priority = np.zeros(len(cat.anime_id), dtype=np.int64)
-    touched = np.full(len(cat.anime_id), -math.inf)
-    for p, prio, since, _ in active:
+    age_from = np.full(len(cat.anime_id), -math.inf)
+    for p, prio, _, _, aged, _ in active:
         r = cat.media_row[p]
         priority[r] = prio if priority[r] == 0 else min(priority[r], prio)
-        touched[r] = max(touched[r], since)
-    return active, priority, touched
+        age_from[r] = max(age_from[r], aged)
+    return active, priority, age_from
 
 
 # --- Can it be started tonight? ----------------------------------------------------------------
@@ -827,7 +833,7 @@ class _Moment(NamedTuple):
     verdict: np.ndarray  # judged only at now: before it, "" for every candidate
     s: State
     priority: np.ndarray  # per star, 0 unlisted
-    touched: np.ndarray  # per star, when last listed or changed
+    age_from: np.ndarray  # per star, where its entry age starts (`listing`)
     tag_of: dict[int, int]  # per listed star, the index in `_Now.tags` of its best entry's list
     rated: np.ndarray
     status: np.ndarray
@@ -841,7 +847,7 @@ def _moment(cat: Catalogue, led: Ledger, t: float, exclude: int | None, tag_ix: 
     `now`'s are judged whole: before it, a verdict only tells waiting apart."""
     before = led.t < t
     rated, status = led.position[before], led.status[before]
-    active, priority, touched = listing(cat, led, t)
+    active, priority, age_from = listing(cat, led, t)
     lp = np.array([p for p, *_ in active], dtype=np.int64)
     s = state(cat, t, rated, status, lp)
     C = np.flatnonzero(s.candidate)
@@ -850,12 +856,12 @@ def _moment(cat: Catalogue, led: Ledger, t: float, exclude: int | None, tag_ix: 
     if exclude is not None:
         keep &= exclude != C
     best: dict[int, tuple] = {}
-    for p, prio, since, tag in active:
+    for p, prio, since, _, _, tag in active:
         r = int(cat.media_row[p])
         key = (prio, -since)
         if r not in best or key < best[r][0]:
             best[r] = (key, tag_ix[tag])
-    return _Moment(t, C[keep], v[keep], s, priority, touched, {r: b[1] for r, b in best.items()}, rated, status, before)
+    return _Moment(t, C[keep], v[keep], s, priority, age_from, {r: b[1] for r, b in best.items()}, rated, status, before)
 
 
 def _import_level(cat: Catalogue, rows: np.ndarray, days: np.ndarray) -> dict[str, tuple[np.ndarray, np.ndarray]]:
@@ -1113,8 +1119,8 @@ def _prints(cat: Catalogue, led: Ledger, natural: set[int]) -> list[str]:
         (item[0], repr(item)) for item in [
             ((t, 1), int(mid[p]), st, rt, p in natural)
             for p, t, st, rt in zip(led.position.tolist(), led.t.tolist(), led.status.tolist(), led.rating.tolist(), strict=True)
-        ] + [((since, 0), "listed", int(mid[p]), prio, tag) for p, prio, since, _, tag in led.listed]
-        + [((until, 0), "unlisted", int(mid[p])) for p, _, _, until, _ in led.listed if until < math.inf]
+        ] + [((since, 0), "listed", int(mid[p]), prio, tag, aged) for p, prio, since, _, aged, tag in led.listed]
+        + [((until, 0), "unlisted", int(mid[p])) for p, _, _, until, *_ in led.listed if until < math.inf]
     )
     h = hashlib.blake2b(digest_size=8)
     prints = [h.hexdigest()]
@@ -1256,7 +1262,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
         cont = M.s.continuation[C]
         fresh = ~cont
         n_before = int(np.searchsorted(run_t0, t, side="left"))
-        entry_runs = n_before - np.searchsorted(run_t0, np.where(listed, M.touched[C], t), side="left")
+        entry_runs = n_before - np.searchsorted(run_t0, np.where(listed, M.age_from[C], t), side="left")
         last_seen = np.full(len(cat.anime_id), -math.inf)
         np.maximum.at(last_seen, cat.media_row[M.rated], led.t[M.before])
         # Momentum counts only when the next part was already watchable when the user last

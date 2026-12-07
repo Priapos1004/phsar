@@ -443,13 +443,16 @@ async def test_concurrent_recomputes_for_one_user_compute_once(db_engine, monkey
 
 
 def test_listings_follow_the_log():
-    """An add or a change opens a stretch, closing the one before; a removal closes it."""
+    """An add or a change opens a stretch, closing the one before; a removal closes it. The entry
+    age starts at an add or a raise, and a list move or a lowered priority keeps it."""
     t = 1_000.0
     events = [(1, "added", 3, 7, t), (2, "added", 2, None, t + 1), (1, "changed", 1, 7, t + 2),
-              (2, "removed", 2, None, t + 3), (1, "removed", 1, 7, t + 4), (1, "added", 2, 8, t + 5)]
+              (2, "changed", 2, 8, t + 3), (2, "changed", 3, 8, t + 4), (2, "removed", 3, 8, t + 5),
+              (1, "removed", 1, 7, t + 6), (1, "added", 2, 8, t + 7)]
     assert rc.listings_from_log(events) == [
-        rc.ListingRow(1, 3, t, t + 2, 7), rc.ListingRow(2, 2, t + 1, t + 3, None),
-        rc.ListingRow(1, 1, t + 2, t + 4, 7), rc.ListingRow(1, 2, t + 5, None, 8),
+        rc.ListingRow(1, 3, t, t + 2, 7, t), rc.ListingRow(2, 2, t + 1, t + 3, None, t + 1),
+        rc.ListingRow(2, 2, t + 3, t + 4, 8, t + 1), rc.ListingRow(2, 3, t + 4, t + 5, 8, t + 1),
+        rc.ListingRow(1, 1, t + 2, t + 6, 7, t + 2), rc.ListingRow(1, 2, t + 7, None, 8, t + 7),
     ]
 
 

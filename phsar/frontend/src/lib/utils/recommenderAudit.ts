@@ -130,7 +130,7 @@ export const FAMILY_LABEL: Record<RecommendationFamily, string> = {
 export const FACTOR: Record<string, { label: string; tip: string }> = {
 	priority: { label: 'Priority', tip: "Unlisted, or the watchlist entry's priority." },
 	continuation: { label: 'Continuation', tip: "A fresh start, or a franchise's next part." },
-	entry_age: { label: 'Entry age', tip: 'Anime picked since the watchlist entry was listed or last changed.' },
+	entry_age: { label: 'Entry age', tip: 'Anime picked since the watchlist entry was listed or its priority last raised.' },
 	finale_fresh: { label: 'Finale, fresh start', tip: 'Days since the finale, for an anime that starts a franchise for the user.' },
 	finale_sequel: { label: 'Finale, continuation', tip: "Days since the finale, for a franchise's next part." },
 	binge: { label: 'Next part', tip: 'Going straight on at a finish that left a next part watchable.' },
