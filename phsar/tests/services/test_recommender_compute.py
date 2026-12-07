@@ -574,6 +574,16 @@ def test_the_entry_age_starts_where_the_stretch_says():
     assert rc.listing(cat, led, T0)[2][cat.media_row[cat.position_of[10]]] == T0 - 10 * DAY
 
 
+def test_an_anime_reads_its_best_entry_whole():
+    """Its priority, list and entry age all come from its best entry: a lower-priority part listed
+    later doesn't make a long-wanted anime read as freshly listed."""
+    cat = _franchise_catalogue()
+    led = _ledger(cat, [], [rc.ListingRow(20, 1, T0 - 10 * DAY, None, 7), rc.ListingRow(21, 3, T0 - DAY, None, 8)])
+    _, priority, age_from, tag_of = rc.listing(cat, led, T0)
+    r = cat.row_of[2]
+    assert (priority[r], age_from[r], tag_of[r]) == (1, T0 - 10 * DAY, 7)
+
+
 def test_a_line_holds_ids_for_what_can_be_renamed():
     """The list and the galaxy groups go by id, for the reading to name: a list can be renamed
     and a group named after the fact."""

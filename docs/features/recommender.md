@@ -111,12 +111,12 @@ rest. A factor with a population prior (`*_PRIOR`) starts from it (`KAPPA_STRUCT
 factor starts neutral (`KAPPA_TASTE`). A nested factor's
 prior is centred over its parent's candidates so the parent is never counted twice:
 
-- **watchlist**: the priority of the anime's best entry, high to unlisted, as a rate per listed
-  anime so a long low list doesn't outweigh a short high one; and among listed anime, which list
-  and the runs since the entry was listed or its priority last raised: a lowered priority or a
-  move to another list keeps the age it had. Learned only from `listed_from` on: today's list
-  replayed at a past moment holds only what was not picked since, so it would teach that listed
-  means not picked;
+- **watchlist**: the anime's best entry — the highest priority, then the latest change — read
+  whole: its priority, high to unlisted, as a rate per listed anime so a long low list doesn't
+  outweigh a short high one; and among listed anime, its list and the runs since it was listed or
+  its priority last raised: a lowered priority or a move to another list keeps the age it had.
+  Learned only from `listed_from` on: today's list replayed at a past moment holds only what was
+  not picked since, so it would teach that listed means not picked;
 - **continuation**: continuing a started anime or starting a fresh one; and among
   continuations, momentum — the runs since the franchise was last watched, read only when its
   next part was already watchable then, since how fast a studio made it is no user's momentum;

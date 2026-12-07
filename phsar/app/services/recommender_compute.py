@@ -398,17 +398,21 @@ def _active(listed: list, listed_from: float, t: float) -> list[tuple[int, int, 
     return [x for x in listed if x[2] <= t < x[3]]
 
 
-def listing(cat: Catalogue, led: Ledger, t: float) -> tuple[list[tuple[int, int, float, float, float, int | None]], np.ndarray, np.ndarray]:
+def listing(
+    cat: Catalogue, led: Ledger, t: float,
+) -> tuple[list[tuple[int, int, float, float, float, int | None]], np.ndarray, np.ndarray, dict[int, int | None]]:
     """The watchlist at `t`: its stretches then active, as `Ledger.listed` holds them, and per star
-    the best priority (0 when unlisted) and where its entry age starts, the latest of its entries'."""
+    its best entry's priority (0 when unlisted), where that entry's age starts and, when listed, its
+    list, all one entry's so a line never names one's priority beside another's age:
+    docs/features/recommender.md, "The ranking", watchlist."""
     active = _active(led.listed, led.listed_from, t)
     priority = np.zeros(len(cat.anime_id), dtype=np.int64)
     age_from = np.full(len(cat.anime_id), -math.inf)
-    for p, prio, _, _, aged, _ in active:
-        r = cat.media_row[p]
-        priority[r] = prio if priority[r] == 0 else min(priority[r], prio)
-        age_from[r] = max(age_from[r], aged)
-    return active, priority, age_from
+    tag_of: dict[int, int | None] = {}
+    for p, prio, _, _, aged, tag in sorted(active, key=lambda x: (-x[1], x[2])):  # each star's best last
+        r = int(cat.media_row[p])
+        priority[r], age_from[r], tag_of[r] = prio, aged, tag
+    return active, priority, age_from, tag_of
 
 
 # --- Can it be started tonight? ----------------------------------------------------------------
@@ -847,7 +851,7 @@ def _moment(cat: Catalogue, led: Ledger, t: float, exclude: int | None, tag_ix: 
     `now`'s are judged whole: before it, a verdict only tells waiting apart."""
     before = led.t < t
     rated, status = led.position[before], led.status[before]
-    active, priority, age_from = listing(cat, led, t)
+    active, priority, age_from, tag_of = listing(cat, led, t)
     lp = np.array([p for p, *_ in active], dtype=np.int64)
     s = state(cat, t, rated, status, lp)
     C = np.flatnonzero(s.candidate)
@@ -855,13 +859,7 @@ def _moment(cat: Catalogue, led: Ledger, t: float, exclude: int | None, tag_ix: 
     keep = v != "waiting"
     if exclude is not None:
         keep &= exclude != C
-    best: dict[int, tuple] = {}
-    for p, prio, since, _, _, tag in active:
-        r = int(cat.media_row[p])
-        key = (prio, -since)
-        if r not in best or key < best[r][0]:
-            best[r] = (key, tag_ix[tag])
-    return _Moment(t, C[keep], v[keep], s, priority, age_from, {r: b[1] for r, b in best.items()}, rated, status, before)
+    return _Moment(t, C[keep], v[keep], s, priority, age_from, {r: tag_ix[x] for r, x in tag_of.items()}, rated, status, before)
 
 
 def _import_level(cat: Catalogue, rows: np.ndarray, days: np.ndarray) -> dict[str, tuple[np.ndarray, np.ndarray]]:
