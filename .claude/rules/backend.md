@@ -91,6 +91,12 @@ string. Write `query: Annotated[SearchQuery, Query(...)] = ""`, or no `Query` at
 all. Pinned by `test_out_of_range_is_rejected`, whose `url` list a new search route
 joins.
 
+## A write stamps `modified_at`
+
+`onupdate` runs only through SQLAlchemy, so an `on_conflict_do_update` names the column in its
+`set_` and raw SQL sets it by hand. The recommender's catalogue cache keys on these stamps
+(`RecommendationDAO.catalogue_key`): a write that skips one can serve every user a stale catalogue.
+
 ## Exceptions
 
 Extend `PhsarBaseError` with a `status_code` class attribute — one handler in

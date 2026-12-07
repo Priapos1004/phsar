@@ -41,6 +41,7 @@ from app.models.media import (
     MAIN_STORY_RELATIONS,
     Media,
 )
+from app.models.media_genre import MediaGenre
 from app.models.ratings import Ratings
 from app.models.recommendation import (
     Recommendation,
@@ -182,6 +183,18 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
             for m in rows
         ]
         return stars, media
+
+    async def catalogue_key(self, db: AsyncSession) -> tuple:
+        """A fingerprint of the rows `catalogue` reads, each table's `modified_at` stamps summed; not
+        `genre`'s, which only the startup seeder writes. An insert adds a stamp, a delete takes one
+        away, an update, a merge's or a split's included, moves one to its transaction's start, and
+        a restore brings back others. Summed rather than maxed, since a long transaction commits
+        behind a shorter one's stamp. Over every media, not only a star's: "Top N%" ranks the whole
+        catalogue."""
+        return tuple((await db.execute(select(*(
+            select(func.sum(func.extract("epoch", table.modified_at))).scalar_subquery()
+            for table in (Media, MediaGenre, GalaxyStar)
+        )))).one())
 
     async def franchise(self, db: AsyncSession, user_id: int) -> dict[int, tuple[bool, int | None]]:
         """`franchise_signals` for every starred anime, listed or not: the readiness verdict's

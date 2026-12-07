@@ -479,6 +479,20 @@ def test_release_and_finale_count_runs_since_on_the_run_clock():
     assert since == {"release": [1.0], "finale_fresh": [1.0], "finale_sequel": [2.0]}
 
 
+@pytest.mark.parametrize("bw", [0.5, 40.0])
+def test_the_last_visit_within_a_width_is_the_pairwise_tests(bw):
+    """`_last_within` against the pairwise test: the last visit, in append order, whose value is
+    within ±bw. Values on a grid of bw/2 put many visits exactly on a window's edge and tie
+    others; runs repeat, and a NaN is within nothing."""
+    rng = np.random.default_rng(7)
+    for v in (0, 1, 2, 3, 5, 8, 33, 100):
+        pu = rng.integers(0, 40, v) * bw / 2
+        pj = np.sort(rng.integers(0, 60, v))
+        u = np.r_[rng.integers(-4, 44, 300) * bw / 2, rng.uniform(-bw, 21 * bw, 100), np.nan]
+        brute = [next((pj[k] for k in reversed(range(v)) if abs(x - pu[k]) <= bw), -1) for x in u]
+        assert rc._last_within(u, pu, pj, bw).tolist() == brute, v
+
+
 def test_taste_reads_neutral_on_a_continuation():
     """A continuation's kind was decided when its first part started: genre, galaxy, MAL and
     release read ×1 on it, and the fresh finale curve too, while its own kind's curve applies."""
@@ -555,6 +569,63 @@ def test_the_next_part_takes_the_binge_rate():
     top = rc.rank(cat, led, T0).tiles[0]
     assert top.anime_id == 5 and top.verdict == "recommended"
     assert [ln.facts for ln in top.lines if ln.concept == "next_part"] == [{"rate": pytest.approx(4 / 7)}]
+
+
+@pytest.mark.parametrize("make", [_franchises, _franchise_catalogue])
+def test_one_stars_continuation_is_the_catalogues(make):
+    """`_continues` reads one star's media for what `state` reads over the catalogue, at every
+    rating time, just before it and now: completed, paused and dropped seasons, a dropped side
+    story and a season that aired only after the first was watched."""
+    cat = make()
+    statuses = {10: "completed", 20: "on_hold", 21: "completed", 22: "dropped", 30: "dropped", 31: "completed",
+                40: "completed", 50: "completed"}
+    ratings = [_rating(m, T0 - (400 - 30 * i) * DAY, s) for i, (m, s) in enumerate(statuses.items())
+               if m in cat.position_of]
+    led = _ledger(cat, ratings)
+    seen = set()
+    for T in sorted({*led.t.tolist(), *(led.t - 1).tolist(), T0}):
+        b = led.t <= T
+        whole = rc.state(cat, T, led.position[b], led.status[b]).continuation
+        for row in range(len(cat.anime_id)):
+            assert rc._continues(cat, led, T, row) == whole[row], (T, row)
+            seen.add(bool(whole[row]))
+    assert seen == {True, False}
+
+
+def test_a_past_moment_finds_the_candidates_now_would():
+    """A past moment tells waiting apart through the catalogue's answer for an untouched star,
+    and must find what judging each candidate whole finds: an untouched airing season with its
+    sequel announced waits; a started franchise and a listed rewatch wait on their statuses and
+    their list, which the kept answer, read off the main story alone, would not see."""
+    media = [
+        _media(10, 1, airing=True, aired_from=date(2026, 7, 13)), _media(11, 1, unaired=True, year=2027),
+        _media(20, 2),
+        _media(30, 3), _media(31, 3, airing=True, aired_from=date(2026, 7, 13)), _media(32, 3, unaired=True, year=2027),
+        _media(40, 4), _media(41, 4, unaired=True, year=2027),
+    ]
+    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4)], media)
+    listing = [rc.ListingRow(40, 1, T0 - 50 * DAY, None), rc.ListingRow(41, 1, T0 - 50 * DAY, None)]
+    led = _ledger(cat, [_rating(30, T0 - 40 * DAY), _rating(40, T0 - 60 * DAY)], listing)
+    for t in (T0 - 30 * DAY, T0 - 120 * DAY, T0):
+        past = rc._moment(cat, led, t, None, {None: 0}, now=False)
+        assert past.C.tolist() == rc._moment(cat, led, t, None, {None: 0}, now=True).C.tolist(), t
+    assert [int(cat.anime_id[r]) for r in past.C] == [2]
+    assert cat.waits.tolist() == [True, False, False, False]
+
+
+def test_an_untouched_star_waits_alike_in_every_season():
+    """`Catalogue.waits` holds `something_to_watch` for one season, so the rule must give every
+    season the same answer for a main story nobody touched: soon, later and tba wait alike."""
+    media = [
+        _media(10, 1, unaired=True, year=2026, season="Summer"), _media(20, 2, unaired=True, year=2027),
+        _media(30, 3, unaired=True, year=None), _media(40, 4, airing=True), _media(50, 5),
+    ]
+    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4, 5)], media)
+    for next_key in (0, _key("Spring", 2026), _key("Summer", 2026), _key("Fall", 2026), _key("Winter", 2028)):
+        assert cat.waits.tolist() == [
+            not rc.something_to_watch([cat.ready[p] for p in ps], next_key) for ps in cat.main_of
+        ], next_key
+    assert cat.waits.tolist() == [True, True, True, False, False]
 
 
 def test_the_list_is_empty_before_listed_from():

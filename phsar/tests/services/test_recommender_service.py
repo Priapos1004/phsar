@@ -19,7 +19,9 @@ from app.daos.user_dao import UserDAO
 from app.exceptions import DatabaseRestoredError, RecommenderRefreshStoppedError
 from app.models.anime import Anime
 from app.models.galaxy import GalaxyFit, GalaxyGroup, GalaxyStar
+from app.models.genre import Genre, GenreType
 from app.models.media import AIRING_STATUS_NOT_YET_AIRED, Media, SeasonType
+from app.models.media_genre import MediaGenre
 from app.models.ratings import Ratings, WatchStatus
 from app.models.recommendation import (
     Recommendation,
@@ -491,6 +493,44 @@ async def test_concurrent_recomputes_for_one_user_compute_once(db_engine, monkey
         async with sessions() as db:
             await db.execute(delete(Users).where(Users.id == user.id))
             await db.commit()
+
+
+async def _added_media(db, anime, media, monkeypatch):
+    db.add(Media(**media_kwargs(anime[0].id, -92100)))
+
+
+async def _deleted_media(db, anime, media, monkeypatch):
+    await db.execute(delete(Media).where(Media.id == media[0].id))
+
+
+async def _updated_media(db, anime, media, monkeypatch):
+    # A later transaction's stamp: this test's own transaction would stamp the one it inserted with.
+    await db.execute(update(Media).where(Media.id == media[0].id).values(anime_id=anime[1].id, modified_at=func.clock_timestamp()))
+
+
+async def _added_genre(db, anime, media, monkeypatch):
+    genre = Genre(name="G-92000-rec", genre_type=GenreType.Genres)
+    db.add(genre)
+    await db.flush()
+    db.add(MediaGenre(media_id=media[0].id, genre_id=genre.id))
+
+
+async def _refit(db, anime, media, monkeypatch):
+    await _on_map(db, anime[0])
+
+
+@pytest.mark.parametrize("change", [_added_media, _deleted_media, _updated_media, _added_genre, _refit])
+async def test_the_catalogue_is_kept_until_a_row_it_is_built_from_changes(world, monkeypatch, change):
+    """Every ranking reads one catalogue, built again only once a write moved what it was built
+    from, and read-only, since every user shares it."""
+    db, _, _, anime, media, _ = world
+    kept = await recommender_service.load_catalogue(db)
+    assert await recommender_service.load_catalogue(db) is kept
+    with pytest.raises(ValueError, match="read-only"):
+        kept.anime_id[:] = 0
+    await change(db, anime, media, monkeypatch)
+    await db.flush()
+    assert await recommender_service.load_catalogue(db) is not kept
 
 
 def test_listings_follow_the_log():

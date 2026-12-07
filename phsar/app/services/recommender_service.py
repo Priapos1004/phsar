@@ -40,6 +40,12 @@ recommendation_dao = RecommendationDAO()
 # The hidden-gem bonus reads the Hidden gems carousel's own thresholds, and a test pins the filters
 # it checks to the carousel's, so the two can't drift.
 HIDDEN_GEM = next(c for c in CAROUSELS if c.key == "hidden-gems").params
+# The recommender's CPU work runs in threads, two at a time: the nightly replay's and a request's
+# beside it, so a burst of stale rankings queues rather than crowding a two-core VM.
+_cpu = anyio.CapacityLimiter(2)
+# The last catalogue built, under the key `load_catalogue` gives it: every ranking reads one, and
+# building it costs about what a ranking does.
+_catalogue: tuple[tuple, rc.Catalogue] | None = None
 
 
 class History(NamedTuple):
@@ -50,9 +56,16 @@ class History(NamedTuple):
 
 
 async def load_catalogue(db: AsyncSession) -> rc.Catalogue:
-    """The catalogue as the map sees it, built in a thread: it is CPU work."""
-    stars, media = await recommendation_dao.catalogue(db)
-    return await anyio.to_thread.run_sync(rc.catalogue, stars, media, chronological_media_key, HIDDEN_GEM)
+    """The catalogue as the map sees it, built in a thread, since it is CPU work, and kept while
+    the rows it is built from stand (`RecommendationDAO.catalogue_key`)."""
+    global _catalogue
+    # Read before the rows it fingerprints: a write landing between rebuilds once more, never less.
+    key = await recommendation_dao.catalogue_key(db)
+    if _catalogue is None or _catalogue[0] != key:
+        stars, media = await recommendation_dao.catalogue(db)
+        cat = await anyio.to_thread.run_sync(rc.catalogue, stars, media, chronological_media_key, HIDDEN_GEM, limiter=_cpu)
+        _catalogue = (key, cat)
+    return _catalogue[1]
 
 
 async def load_log_start(db: AsyncSession) -> float:
@@ -94,7 +107,7 @@ async def load_ledger(db: AsyncSession, cat: rc.Catalogue, user_id: int, history
     override = next((rc.event_time(r) for r in h.ratings if r.media_id == history_start), None)
     led = partial(rc.ledger, cat, h.ratings, h.listings, override, franchise=h.franchise,
                   listed_from=await load_log_start(db))
-    return await anyio.to_thread.run_sync(led)
+    return await anyio.to_thread.run_sync(led, limiter=_cpu)
 
 
 def _key(inputs: Row) -> str:
@@ -142,7 +155,7 @@ async def _recompute(
 ) -> tuple[rc.Ranking, rc.Ledger]:
     """Rank and store, resumed from `kept`, under the caller's lock and commit."""
     led = await load_ledger(db, cat, user_id, inputs.history_start)
-    ranking, keep = await anyio.to_thread.run_sync(partial(_rank, cat, led, time.time(), inputs.recommend_hot, kept))
+    ranking, keep = await anyio.to_thread.run_sync(partial(_rank, cat, led, time.time(), inputs.recommend_hot, kept), limiter=_cpu)
     await recommendation_dao.replace(db, user_id, ranking.tiles, key)
     if keep is not None:
         await recommendation_dao.keep(db, user_id, keep)

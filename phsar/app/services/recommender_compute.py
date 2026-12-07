@@ -145,7 +145,8 @@ def _finale_day(m: MediaRow) -> float:
 
 class Catalogue(NamedTuple):
     """Every star with the facts the ranking reads, and every media of a starred anime in
-    (anime, chronological) order. Built once per recompute from the DAO's rows."""
+    (anime, chronological) order. Built from the DAO's rows and shared read-only across recomputes
+    (`recommender_service.load_catalogue`)."""
     anime_id: np.ndarray
     row_of: dict[int, int]
     features: np.ndarray
@@ -177,6 +178,7 @@ class Catalogue(NamedTuple):
     story_hours: np.ndarray  # per star, its aired main story's hours and earliest start, as an
     story_start: np.ndarray  # import's anime is weighed when its whole story was the commitment
     first_aired: np.ndarray  # per star, the day its main story first aired
+    waits: np.ndarray  # per star, whether its main story waits for someone who touched none of it
 
 
 def catalogue(
@@ -221,6 +223,10 @@ def catalogue(
     np.minimum.at(first_aired, rows[main], np.where(np.isnan(aired_day), np.where(unaired, np.inf, -np.inf), aired_day)[main])
     sector = np.array([s.sector for s in stars], dtype=np.int64)
     region = np.array([s.region for s in stars], dtype=np.int64)
+    ready = [
+        ReadyItem(m.main, "airing" if m.airing else "unaired" if m.unaired else "aired", m.season_key, None, m.total_watch_time)
+        for m in media
+    ]
     cat = Catalogue(
         anime_id=np.array([s.anime_id for s in stars], dtype=np.int64), row_of=row_of,
         features=np.array([s.features for s in stars], dtype=np.float64) if n else np.zeros((0, 0)),
@@ -235,18 +241,21 @@ def catalogue(
         start=np.array([_start_day(m) for m in media]),
         finale=np.array([_finale_day(m) for m in media]),
         aired_day=aired_day, unaired=unaired,
-        ready=[
-            ReadyItem(m.main, "airing" if m.airing else "unaired" if m.unaired else "aired",
-                      m.season_key, None, m.total_watch_time)
-            for m in media
-        ],
+        ready=ready,
         main_of=main_of, genre_names=list(genre_col),
         top_percent=top, mal_band=band, gem=gem,
         sector_ix=np.unique(sector, return_inverse=True)[1], region_ix=np.unique(region, return_inverse=True)[1],
         story_hours=np.zeros(n), story_start=np.zeros(n), first_aired=first_aired,
+        # Any season's answer: with no watch status, soon, later and tba media all wait alike.
+        waits=np.array([not something_to_watch([ready[p] for p in ps], 0) for ps in main_of], dtype=bool),
     )
     hours_, start_, _ = _commitment(cat, cat.main & ~cat.unaired, n)
-    return cat._replace(story_hours=np.maximum(hours_, MIN_HOURS), story_start=start_)
+    cat = cat._replace(story_hours=np.maximum(hours_, MIN_HOURS), story_start=start_)
+    # Read-only: one catalogue serves every user's ranking (`recommender_service.load_catalogue`).
+    for field in cat:
+        if isinstance(field, np.ndarray):
+            field.flags.writeable = False
+    return cat
 
 
 # --- A user's history --------------------------------------------------------------------------
@@ -481,26 +490,34 @@ def readiness(items: list[ReadyItem], franchise_airing: bool, franchise_upcoming
 
 
 def _verdicts(
-    cat: Catalogue, C: np.ndarray, led: Ledger, listed: np.ndarray, planned: np.ndarray, status_of: dict[int, str], t: float,
+    cat: Catalogue, C: np.ndarray, led: Ledger, listed: np.ndarray, s: "State", status_of: dict[int, str], t: float,
     *, full: bool = True,
 ) -> np.ndarray:
     """Each candidate's verdict, as docs/features/recommender.md, "Candidates", gives it. Without
-    `full`, only whether it is waiting ("" otherwise): all a past moment's candidates need."""
+    `full`, only whether it is waiting ("" otherwise): all a past moment's candidates need. One
+    neither listed nor continuing is, by the candidate rule, one nobody touched, and reads its
+    answer off `Catalogue.waits`."""
     selection: dict[int, list[int]] = defaultdict(list)
     for p in listed.tolist():
         selection[int(cat.media_row[p])].append(p)
     next_key = next_season_key(t)
-    out = []
-    for r in C.tolist():
+    out = np.full(len(C), "", dtype="U10")
+    judged = np.ones(len(C), dtype=bool)
+    if not full:
+        untouched = ~s.planned[C] & ~s.continuation[C]
+        out[untouched & cat.waits[C]] = "waiting"
+        judged = ~untouched
+    for i in np.flatnonzero(judged).tolist():
+        r = int(C[i])
         items = [
             cat.ready[p]._replace(watch_status=status_of[p]) if p in status_of else cat.ready[p]
-            for p in (selection[r] if planned[r] else cat.main_of[r])
+            for p in (selection[r] if s.planned[r] else cat.main_of[r])
         ]
         if not something_to_watch(items, next_key):
-            out.append("waiting")
-        else:
-            out.append(readiness(items, *led.franchise.get(r, (False, None)), next_key) if full else "")
-    return np.array(out, dtype="U10")
+            out[i] = "waiting"
+        elif full:
+            out[i] = readiness(items, *led.franchise.get(r, (False, None)), next_key)
+    return out
 
 
 # --- What can be picked at a moment ---------------------------------------------------------------
@@ -520,32 +537,46 @@ def state(
     """Each star's standing at `t`, from the media rated before it (`rated`, catalogue
     positions, with each one's `status`) and the media listed at it. Who is a candidate:
     docs/features/recommender.md, "Candidates"."""
-    n, day = len(cat.anime_id), _day(t)
-    aired = np.where(np.isnan(cat.aired_day), ~cat.unaired, cat.aired_day <= day)
-    aired_main = cat.main & aired
-
-    def flag(positions: np.ndarray) -> np.ndarray:
-        mask = np.zeros(len(cat.media_row), dtype=bool)
-        mask[positions] = True
-        return mask
-
-    def per_star(mask: np.ndarray) -> np.ndarray:
-        return np.bincount(cat.media_row[mask], minlength=n)
-
-    unwatched = aired_main & ~flag(rated[status == "completed"])
-    touched = per_star(flag(rated)) > 0
-    has_main = per_star(aired_main) > 0
-    dropped_main = per_star(cat.main & flag(rated[status == "dropped"])) > 0
-    continuation = touched & ~dropped_main & (per_star(unwatched) > 0)
+    n = len(cat.anime_id)
+    aired, unwatched, touched, has_main, continuation = _standing(cat, _day(t), rated, status, 0, n)
     candidate = (has_main & ~touched) | continuation
     commit = unwatched
     planned = np.zeros(n, dtype=bool)
     if listed is not None:
-        on_list = flag(listed) & aired
-        planned = per_star(on_list) > 0
+        on_list = np.zeros(len(cat.media_row), dtype=bool)
+        on_list[listed] = True
+        on_list &= aired
+        planned = np.bincount(cat.media_row[on_list], minlength=n) > 0
         candidate = candidate | (planned & has_main)
         commit = np.where(planned[cat.media_row], on_list, unwatched)
     return State(candidate, continuation, planned, *_commitment(cat, commit, n))
+
+
+def _standing(
+    cat: Catalogue, day: int, rated: np.ndarray, status: np.ndarray, first: int, n: int,
+) -> tuple[np.ndarray, ...]:
+    """What the candidate rule reads off the media, over the stars `first` to `first + n` alone, so
+    a one-star answer reads the same rule as the whole catalogue's: per media of those stars, aired
+    by `day` and, of the aired main story, not completed; per star, touched, with an aired main
+    media, and continuing. Media sort by star, so the stars' media are one slice."""
+    lo, hi = np.searchsorted(cat.media_row, [first, first + n])
+    rows, main = cat.media_row[lo:hi] - first, cat.main[lo:hi]
+    aired = np.where(np.isnan(cat.aired_day[lo:hi]), ~cat.unaired[lo:hi], cat.aired_day[lo:hi] <= day)
+    aired_main = main & aired
+
+    def flag(positions: np.ndarray) -> np.ndarray:
+        mask = np.zeros(hi - lo, dtype=bool)
+        mask[positions[(positions >= lo) & (positions < hi)] - lo] = True
+        return mask
+
+    def per_star(mask: np.ndarray) -> np.ndarray:
+        return np.bincount(rows[mask], minlength=n)
+
+    unwatched = aired_main & ~flag(rated[status == "completed"])
+    touched = per_star(flag(rated)) > 0
+    has_main = per_star(aired_main) > 0
+    dropped_main = per_star(main & flag(rated[status == "dropped"])) > 0
+    return aired, unwatched, touched, has_main, touched & ~dropped_main & (per_star(unwatched) > 0)
 
 
 def _commitment(cat: Catalogue, mask: np.ndarray, n: int) -> tuple[np.ndarray, ...]:
@@ -866,7 +897,7 @@ def _moment(cat: Catalogue, led: Ledger, t: float, exclude: int | None, tag_ix: 
     lp = np.array([x.position for x in active], dtype=np.int64)
     s = state(cat, t, rated, status, lp)
     C = np.flatnonzero(s.candidate)
-    v = _verdicts(cat, C, led, lp, s.planned, dict(zip(rated.tolist(), status.tolist(), strict=True)), t, full=now)
+    v = _verdicts(cat, C, led, lp, s, dict(zip(rated.tolist(), status.tolist(), strict=True)), t, full=now)
     keep = v != "waiting"
     if exclude is not None:
         keep &= exclude != C
@@ -941,10 +972,11 @@ def _import_level(cat: Catalogue, rows: np.ndarray, days: np.ndarray) -> dict[st
     return out
 
 
-def _continuing_after(cat: Catalogue, led: Ledger, T: float) -> np.ndarray:
-    """Per star, whether a next part was watchable right after `T`."""
+def _continues(cat: Catalogue, led: Ledger, T: float, row: int) -> bool:
+    """Whether star `row` had a next part watchable right after `T`."""
     b = led.t <= T
-    return state(cat, T, led.position[b], led.status[b]).continuation
+    *_, continuation = _standing(cat, _day(T), led.position[b], led.status[b], row, 1)
+    return bool(continuation[0])
 
 
 def binge_rate(cat: Catalogue, led: Ledger) -> tuple[int, int, float]:
@@ -953,7 +985,7 @@ def binge_rate(cat: Catalogue, led: Ledger) -> tuple[int, int, float]:
     ev = led.natural
     n = k = 0
     for i, e in enumerate(ev[:-1]):
-        if _continuing_after(cat, led, e.end)[e.row]:
+        if _continues(cat, led, e.end, e.row):
             n += 1
             k += ev[i + 1].row == e.row
     a, b_ = BINGE_PRIOR
@@ -1049,6 +1081,22 @@ def _visit(j: int, run: Run, M: _Moment, cat: Catalogue, led: Ledger, last: dict
     last["continuation"][int(not fresh)] = j
     if not math.isnan(u := float(_finale_u(finale, t))):
         visits["finale_fresh" if fresh else "finale_sequel"].append((u, j))
+
+
+def _last_within(u: np.ndarray, pu: np.ndarray, pj: np.ndarray, bw: float) -> np.ndarray:
+    """Per value in `u`, the latest run among the visits `(pu, pj)` within ±`bw` of it; -1 when none
+    is, as for a NaN. A candidate's value moves with time, so no running answer stays exact: it is a
+    range maximum over the visits in `pu` order. The window's ends round `u ± bw`, as `mass`'s do
+    in `_replay`, where a pairwise test would round `u − pu`: the two part only within an ulp of an
+    edge, which clock values built from whole days never come near."""
+    out = np.full(len(u), -1, dtype=np.int64)
+    order = np.argsort(pu)
+    pu, pj = pu[order], np.r_[pj[order], -1]  # a window can end past the last visit, an index reduceat needs
+    lo, hi = np.searchsorted(pu, u - bw, side="left"), np.searchsorted(pu, u + bw, side="right")
+    hit = hi > lo
+    if hit.any():
+        out[hit] = np.maximum.reduceat(pj, np.c_[lo[hit], hi[hit]].ravel())[::2]
+    return out
 
 
 # --- A kept past ---------------------------------------------------------------------------------
@@ -1231,7 +1279,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
             levels[k] = _import_level(cat, imp_r[:k], np.floor(imp_t[:k] / DAY).astype(np.int64)) if k else {}
         return levels[k], imp_r[:k]
 
-    watchable_after = cache(partial(_continuing_after, cat, led))
+    watchable_after = cache(partial(_continues, cat, led))
 
     last = {
         "genre": np.full(nG, -1), "sector": np.full(nS, -1), "region": np.full(nR, -1),
@@ -1280,7 +1328,7 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
         momentum_runs = np.zeros(n)
         for i in np.flatnonzero(cont).tolist():
             T = float(last_seen[C[i]])
-            if -math.inf < T and watchable_after(T)[C[i]]:
+            if -math.inf < T and watchable_after(T, int(C[i])):
                 eligible[i] = True
                 momentum_runs[i] = n_before - np.searchsorted(run_t0, T, side="right")
         finale = _finale_u(M.s.finale[C], t)
@@ -1375,9 +1423,8 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
             bw = _grid[f].bw
             if visits[f]:  # a visit counts within one width
                 pu, pj = (np.array(col) for col in zip(*visits[f], strict=True))
-                match = np.abs(u[:, None] - pu[None, :]) <= bw
-                k_last = len(pj) - 1 - np.argmax(match[:, ::-1], axis=1)
-                since = np.where(match.any(1), j - pj[k_last], 0)
+                last_j = _last_within(u, pu, pj, bw)
+                since = np.where(last_j >= 0, j - last_j, 0)
             order = np.argsort(u)  # an off-clock NaN sorts last, past every window
             us, cw = u[order], np.r_[0, np.cumsum((W_all * scope[f])[order])]
             mass = cw[np.searchsorted(us, u + bw, side="right")] - cw[np.searchsorted(us, u - bw, side="left")]

@@ -243,7 +243,10 @@ media, listed with nothing to start yet, finished, dropped; anything else waits 
 when it changed, it takes a lock on the user's state row, checks again, computes in a thread,
 replaces the rows and commits. A second request arriving meanwhile waits on the lock and finds
 the ranking fresh. A recompute that fails is rolled back, and the stored ranking serves as a failed
-nightly replay leaves it; the next read tries again.
+nightly replay leaves it; the next read tries again. Recomputes share one catalogue, the nightly
+refresh's included, rebuilt once a write to a table it is built from moves
+`RecommendationDAO.catalogue_key`; they share the recommender's CPU threads too
+(`recommender_service._cpu`), so a burst queues.
 
 **A recompute resumes from the past the last one kept** (`recommendation_resume`): each past
 run's estimates read only what came before it, so the replay starts at the first run an edit
