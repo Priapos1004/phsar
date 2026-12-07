@@ -12,4 +12,4 @@
 	let { parts, keywordClass = '' }: { parts: Term[][]; keywordClass?: string } = $props();
 </script>
 
-{#each parts as part, at (at)}{at ? ' ' : ''}<span class:inline-block={at}>{#each part as term, i (i)}{#if term.keyword}<span class={keywordClass}>{term.text}</span>{:else if term.whole}<span class="inline-block">{term.text}</span>{:else}{term.text}{/if}{/each}</span>{/each}
+{#each parts as part, at (at)}{at ? ' ' : ''}<span class={at ? 'inline-block text-pretty' : undefined}>{#each part as term, i (i)}{#if term.keyword}<span class={keywordClass}>{term.text}</span>{:else if term.whole}<span class="inline-block">{term.text}</span>{:else}{term.text}{/if}{/each}</span>{/each}
