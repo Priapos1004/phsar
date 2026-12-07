@@ -78,12 +78,12 @@ describe('a line’s words', () => {
 	it('breaks a long line between its parts: a galaxy’s region, a count, never inside a span of years', () => {
 		expect(pieces(L.galaxy).text).toEqual(['Fantasy ›', 'Reborn']);
 		const release = { concept: 'release', family: 'timing', multiplier: 1.3, year: 2026, timing: { facet: 'release', multiplier: 1.3, ago: 1, in_import: false, first_year: 2023, last_year: 2026 } } as const;
-		expect(pieces(release).timing?.text).toEqual(['last picked one from 2023\u2060–\u20602026', '1 anime ago']);
+		expect(pieces(release).timing?.text).toEqual(['last 2023\u2060–\u20602026 pick', '1 anime ago']);
 	});
 
 	it('names a watchlist entry, or its absence, with its list’s clock', () => {
 		const timed = { ...L.watchlist, timing: { facet: 'list', multiplier: 1.3, ago: null, in_import: false } } as const;
-		expect(row(timed)).toMatchObject({ text: 'low · Isekai · listed 10 anime ago', timing: 'never picked from Isekai yet' });
+		expect(row(timed)).toMatchObject({ text: 'low · Isekai · listed 10 anime ago', timing: 'no pick from Isekai yet' });
 		expect(row({ ...L.watchlist, priority: 0, list_name: null, listed_ago: null, multiplier: 0.15 })).toMatchObject({ text: 'not on your watchlist', multiplier: '×0.15' });
 	});
 
@@ -107,19 +107,23 @@ describe('a line’s words', () => {
 
 	it('calls a finale’s clock fresh within a year and old past it', () => {
 		const timing = { facet: 'finale_fresh', multiplier: 1.3, ago: null, in_import: false } as const;
-		expect(row({ ...L.finale, timing }).timing).toBe('never started a show this fresh yet');
-		expect(row({ ...L.finale, days: 4000, timing }).timing).toBe('never started a show this old yet');
+		expect(row({ ...L.finale, timing }).timing).toBe('no show this fresh yet');
+		expect(row({ ...L.finale, days: 4000, timing }).timing).toBe('no show this old yet');
 	});
 
 	it('says what each timing counts, and when', () => {
 		const mal: RecommendationLine = { ...L.mal, timing: { facet: 'mal', multiplier: 0.7, ago: 27, in_import: false, band: [10, 20] } };
-		expect(row(mal)).toMatchObject({ text: 'Top 20%', timing: 'last picked a Top 10–20% one 27 anime ago' });
+		expect(row(mal)).toMatchObject({ text: 'Top 20%', timing: 'last Top 10–20% pick 27 anime ago' });
 		// The row and its timing each carry their part, multiplying to the whole ×0.53.
 		expect(pieces(mal)).toMatchObject({ multiplier: '×0.76', tone: 'down', timing: { multiplier: '×0.70', tone: 'down' } });
 		// A row lifted by its timing alone reads ×1.0, in neither colour.
 		expect(pieces({ ...mal, multiplier: 1.3, timing: { ...mal.timing!, multiplier: 1.3 } })).toMatchObject({ multiplier: '×1.0', tone: 'flat', timing: { tone: 'up' } });
 		const release = { concept: 'release', family: 'timing', multiplier: 1.48, year: 2023, timing: { facet: 'release', multiplier: 1.3, ago: null, in_import: true, first_year: 2022, last_year: 2026 } } as const;
-		expect(row(release).timing).toBe('last picked one from 2022–2026 before your history start');
+		expect(row(release).timing).toBe('last 2022–2026 pick before your history start');
+		const genre: RecommendationLine = { ...L.genre, timing: { facet: 'genre', multiplier: 1.3, ago: 3, in_import: false, genre: 'Harem' } };
+		expect(row(genre).timing).toBe('last Harem pick 3 anime ago');
+		const start = { concept: 'continuation', family: 'list', multiplier: 1.3, continues: false, timing: { facet: 'continuation', multiplier: 1.3, ago: null, in_import: false, continuation: false } } as const;
+		expect(row(start).timing).toBe('no new start yet');
 	});
 
 	it('reads the binge rate beside its multiplier', () => {

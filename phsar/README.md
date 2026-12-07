@@ -278,6 +278,7 @@ phsar/
 │   │   │   │   │   ├── RatingsTable.svelte
 │   │   │   │   │   ├── RatingsTagChart.svelte
 │   │   │   │   │   └── types.ts
+│   │   │   │   ├── RecommendationDot.svelte
 │   │   │   │   ├── RecommendationSettings.svelte
 │   │   │   │   ├── RelatedMediaCarousel.svelte
 │   │   │   │   ├── RemoveFromWatchlistToggle.svelte
@@ -499,6 +500,7 @@ phsar/
 │   │       ├── rating-scores-store.test.ts
 │   │       ├── rating-stats.test.ts
 │   │       ├── recommendation.test.ts
+│   │       ├── recommendation-dot.test.ts
 │   │       ├── recommender-audit.test.ts
 │   │       ├── resume-session.test.ts
 │   │       ├── return-to.test.ts

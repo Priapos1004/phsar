@@ -9,6 +9,7 @@ from sqlalchemy import (
     case,
     cast,
     delete,
+    exists,
     func,
     insert,
     select,
@@ -21,11 +22,13 @@ from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.daos.search_filters import (
+    MAIN_STORY,
     SEASON_KEY,
     anime_genre_majority_relation,
     anime_mal_figures,
     display_title,
     top_percent_ranking,
+    utc_today,
 )
 from app.daos.watchlist_dao import franchise_signals
 from app.models.anime import Anime
@@ -48,6 +51,7 @@ from app.models.recommendation import (
 from app.models.tag import Tag
 from app.models.user_settings import NameLanguage, UserSettings
 from app.models.users import Users
+from app.models.watchlist import Watchlist
 from app.models.watchlist_event import WatchlistEvent
 from app.services.recommender_compute import FAMILY, Line, MediaRow, StarRow, Tile
 
@@ -323,6 +327,21 @@ class RecommendationDAO:
             id_: {"verdict": verdict, "hot": hot, "lines": [named(line, lists, groups, anime) for line in lines]}
             for id_, verdict, hot, lines in rows
         }
+
+    async def standing(self, db: AsyncSession, user_id: int, anime_uuid: UUID) -> Row | None:
+        """What decides whether an anime can be a candidate before its ratings do: `anime_id`,
+        `on_map`, `aired_main` (a main-story media aired, by `recommender_compute.state`'s rule: its
+        air date, or its status where it has none) and `listed` (any of its media on the user's
+        watchlist). None when no anime has the uuid."""
+        of_anime = Media.anime_id == Anime.id
+        aired = func.coalesce(Media.aired_from <= utc_today(), Media.is_rateable)
+        stmt = select(
+            Anime.id.label("anime_id"),
+            exists().where(GalaxyStar.anime_id == Anime.id).label("on_map"),
+            exists().where(of_anime, aired, MAIN_STORY).label("aired_main"),
+            exists().where(of_anime, Watchlist.media_id == Media.id, Watchlist.user_id == user_id).label("listed"),
+        ).where(Anime.uuid == anime_uuid)
+        return (await db.execute(stmt)).one_or_none()
 
     async def watchlist_events(self, db: AsyncSession, user_id: int) -> list[Row]:
         """The user's watchlist history in order, each event with its list's id."""

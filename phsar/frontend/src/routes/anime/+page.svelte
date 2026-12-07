@@ -12,7 +12,7 @@
 	import { Star, Tv, Calendar, Film, Layers, X, ListChecks, BookmarkPlus, BookmarkX, Trash2, CheckCircle2 } from 'lucide-svelte';
 	import * as cls from '$lib/styles/classes';
 	import { userSettings } from '$lib/stores/userSettings';
-	import type { AnimeDetail, AnimeMediaItem, RatingOut } from '$lib/types/api';
+	import type { AnimeDetail, AnimeMediaItem, AnimeRecommendation, RatingOut } from '$lib/types/api';
 	import RatingsOverview from '$lib/components/RatingsOverview.svelte';
 	import BulkRateDialog from '$lib/components/BulkRateDialog.svelte';
 	import DeleteWatchHistoryToggle from '$lib/components/DeleteWatchHistoryToggle.svelte';
@@ -31,6 +31,7 @@
 	import WatchlistBookmarkButton from '$lib/components/WatchlistBookmarkButton.svelte';
 	import WatchlistBookmarkIcon from '$lib/components/WatchlistBookmarkIcon.svelte';
 	import AnimeShare from '$lib/components/AnimeShare.svelte';
+	import RecommendationDot from '$lib/components/RecommendationDot.svelte';
 	import { invalidateRatingScores } from '$lib/stores/ratingScores';
 
 	const getUserRole = getContext<() => string | null>('userRole');
@@ -234,6 +235,31 @@
 	let isRestricted = $derived(getUserRole() === 'restricted_user');
 	let origin = $derived(detailOrigin(page.url));
 
+	// The hero's recommendation dot, read again when a rating or a listing of this anime changes
+	// the ranking under it. A guest has no ranking, so no dot.
+	let recommendation = $state<AnimeRecommendation | null>(null);
+	let recommendationRequestId = 0;
+	let listing = $derived(
+		watchlistedInAnime.map((u) => `${u}:${$watchlistTags.get(u)?.tag_uuid}:${$watchlistTags.get(u)?.priority}`).join()
+	);
+
+	$effect(() => {
+		const uuid = anime?.uuid;
+		void userRatingsList;
+		void listing;
+		if (uuid && !isRestricted) loadRecommendation(uuid);
+	});
+
+	async function loadRecommendation(uuid: string) {
+		const thisRequest = ++recommendationRequestId;
+		try {
+			const result = await api.get<AnimeRecommendation>(`/media/anime/${uuid}/recommendation`);
+			if (thisRequest === recommendationRequestId) recommendation = result;
+		} catch {
+			// The dot explains the anime, it isn't the page: a failed read leaves it out.
+		}
+	}
+
 	let cleanedDescription = $derived(anime?.description ? cleanDescription(anime.description) : null);
 
 	// Spoiler frontier: compute which media within this anime are visible
@@ -269,6 +295,7 @@
 		error = '';
 		anime = null;
 		userRatingsList = [];
+		recommendation = null;
 		coverFailed = false;
 		selectMode = false;
 		selectedUuids = new Set();
@@ -437,6 +464,16 @@
 							     you have one, otherwise a plain info card, so an unrated anime (and every
 							     guest, who can never rate) still has something to share. -->
 							<AnimeShare {anime} ratings={userRatingsList} {ratingStep} {nameLanguage} />
+
+							{#if recommendation}
+								<RecommendationDot
+									recommendation={recommendation.recommendation}
+									notRanked={recommendation.not_ranked}
+									side="bottom"
+									class="flex size-10 shrink-0 items-center justify-center"
+									dotClass="size-5"
+								/>
+							{/if}
 
 							<!-- Anime-level watchlist bookmark — filled (theme primary, since an anime can
 							     span multiple tags) when ≥1 of this anime's media is on the list. Click

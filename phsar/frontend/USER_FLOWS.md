@@ -308,6 +308,7 @@ can rate.
 ### 6.1 Loading
 - Page reads `uuid` param from URL
 - Fetches anime detail (`GET /media/anime/{uuid}`)
+- For a signed-in user who isn't a guest, also fetches the anime's place in their ranking (`GET /media/anime/{uuid}/recommendation`), and again after a rating or a watchlist change made on the page
 - While loading: centered "Loading..." pulse animation
 - On error: centered red error message
 
@@ -325,7 +326,8 @@ can rate.
 - Source names — every source its media have, most frequent first — each a button linking to an anime-view search filtered to that source
 - Studio names — most frequent first — each a button linking to an anime-view search filtered to that studio ("other anime from this studio"). The Source and Studio rows' badges line up
 - **Watchlist bookmark** (inert, not hidden, for restricted users, its tooltip saying why): outline when none of the anime's media are listed, filled/gradient (colored by the lists in play) when some are. Clicking it when empty opens a bulk-add dialog (adds all **main** media — Main + AlternativeVersion — with an optional "Include side stories" checkbox that offers side stories only, not summaries/recaps). Clicking it when populated opens the same dialog in **update** mode over exactly the media already listed — prefilled with their list, priority and note, so a whole anime moves between lists or priorities in one step. Removal lives inside that dialog as a click-to-arm button (first click relabels to "Sure?", a second within ~3s clears all of this anime's watchlisted media). When the listed media don't share one list or priority, the dialog says how many of each they span and preselects neither, so saving can't silently demote one of them. If loading the stored values fails, the dialog says so and Save stays disabled until it is reopened
-- **Share** icon, immediately left of the bookmark: opens the share dialog (see 6.7). **Never disabled** — when you've rated any of this anime's media it offers your rating card, and when you haven't (including on a guest account, which can't rate at all) it offers the info card instead, since telling someone about a show you haven't watched is the case that card exists for
+- **Recommendation dot**, between share and bookmark: the dot of the For you tiles (3a, "Tiles"), its tooltip opening below. An anime the ranking leaves out gets a hollow dashed ring instead, never the grey of a ranked one, its tooltip headed "Not ranked" over why: not on the galaxy map yet, nothing of its main story aired yet, nothing to start until more of it airs, its story finished (rewatches aren't ranked), or dropped. A guest sees no dot
+- **Share** icon, left of the recommendation dot: opens the share dialog (see 6.7). **Never disabled** — when you've rated any of this anime's media it offers your rating card, and when you haven't (including on a guest account, which can't rate at all) it offers the info card instead, since telling someone about a show you haven't watched is the case that card exists for
 
 ### 6.3 Synopsis
 - Same collapsible description card as media detail (from anime description)
@@ -796,6 +798,7 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 | `/search/anime/uuids` | GET | The Galaxy's filters (3d): every anime they keep, by uuid. The anime-view filters, with no query, sort or cap |
 | `/search/media` | GET | Media-view search after token verification (same params); a media-view search's see-all (`limit=1000`) |
 | `/media/anime/{uuid}` | GET | Anime detail page load |
+| `/media/anime/{uuid}/recommendation` | GET | The anime hero's recommendation dot (6.2): on load, and again after a rating or a watchlist change on the page. Not for a guest |
 | `/media/{uuid}` | GET | Media detail page load |
 | `/ratings/scores` | GET | The `/ratings` page, the watchlist Statistics subtab, and the rating-consistency panel — one shared session-cached fetch (`ratingScores` store), invalidated by any rating write |
 | `/ratings/coverage` | GET | `/search` (anime view), `/ratings` and `/browse` on mount, when stale — per-anime rated state, the caller's score for it and that score's rank among theirs: the card marking (5.3) reads the tier, and every personal figure the Galaxy shows (3d) reads them |

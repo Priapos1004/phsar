@@ -10,6 +10,7 @@ from app.models.media_genre import MediaGenre
 from app.models.media_studio import MediaStudio
 from app.models.studio import Studio
 from app.schemas.anime_schema import AnimeDetail, AnimeSearchResult
+from app.services import recommender_service
 from tests._helpers import media_kwargs
 
 
@@ -256,3 +257,20 @@ def test_anime_search_card_carries_no_air_date():
     `AnimeDetail` and not on the aggregate both responses share."""
     assert "airing_until" in AnimeDetail.model_fields
     assert "airing_until" not in AnimeSearchResult.model_fields
+
+
+async def test_anime_recommendation_is_the_users_own(
+    client, user_auth_headers, restricted_user_auth_headers, anime_for_detail, monkeypatch,
+):
+    """A guest has no ranking, so 403. The ranking itself is stubbed: `recommender_service`'s tests
+    cover what it says, here an anime off the map."""
+    async def fresh(*args, **kwargs):
+        pass
+    monkeypatch.setattr(recommender_service, "ensure_fresh", fresh)
+    url = f"/media/anime/{anime_for_detail['anime'].uuid}/recommendation"
+    assert (await client.get(url, headers=restricted_user_auth_headers)).status_code == 403
+    resp = await client.get(url, headers=user_auth_headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"recommendation": None, "not_ranked": "off_map"}
+    missing = await client.get(f"/media/anime/{uuid.uuid4()}/recommendation", headers=user_auth_headers)
+    assert missing.status_code == 404

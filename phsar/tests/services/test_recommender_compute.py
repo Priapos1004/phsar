@@ -25,6 +25,7 @@ from app.schemas.recommendation_schema import ReasonLine, Timing
 from app.services import recommender_compute as rc
 from app.services.filter_service import chronological_media_key
 from app.services.rating_service import _rated_state
+from app.services.recommender_service import not_ranked
 
 T0 = datetime(2026, 10, 1, tzinfo=UTC).timestamp()
 DAY = rc.DAY
@@ -154,7 +155,8 @@ def test_candidates_are_the_rated_states_with_story_left():
 def test_the_candidate_rule_agrees_with_the_rated_state(statuses):
     """An unlisted anime is a candidate exactly when its rated state is none, in_progress
     or on_hold — the app's rule, reached through the media rather than the counts. A
-    dropped side story drops nothing."""
+    dropped side story drops nothing. The anime page's reason for a left-out anime agrees: one
+    that is a candidate was left out waiting, one that is not says why."""
     cat = _franchise_catalogue()
     s = rc.state(cat, T0, *_rated(cat, *statuses.items()))
     main = {m: v for m, v in statuses.items() if m != 22}
@@ -166,6 +168,8 @@ def test_the_candidate_rule_agrees_with_the_rated_state(statuses):
     )
     expected = not statuses or _rated_state(counts) in {RatedState.IN_PROGRESS, RatedState.ON_HOLD}
     assert bool(s.candidate[cat.row_of[2]]) is expected
+    reason = not_ranked(True, True, False, _rated_state(counts) if statuses else None)
+    assert (reason == "waiting") is expected
 
 
 def test_a_listed_rewatch_is_a_candidate_and_counts_its_hours():

@@ -19,15 +19,18 @@ from app.daos.job_dao import JobDAO
 from app.daos.rating_dao import RatingDAO
 from app.daos.recommendation_dao import CATALOGUE_INPUTS, RecommendationDAO
 from app.daos.search_filters import utc_today
-from app.exceptions import RatingNotFoundError
+from app.exceptions import AnimeNotFoundByUuidError, RatingNotFoundError
 from app.models.job import JobKind, JobStatus
-from app.schemas.media_filter_schema import CatalogueSearchFilters, SortKey
+from app.models.user_settings import NameLanguage
+from app.schemas.media_filter_schema import CatalogueSearchFilters, RatedState, SortKey
 from app.schemas.rating_schema import HistoryStart, HistoryStartRating
+from app.schemas.recommendation_schema import AnimeRecommendation, NotRanked
 from app.seeders.browse_seeder import CAROUSELS
 from app.services import recommender_audit
 from app.services import recommender_compute as rc
 from app.services.filter_service import chronological_media_key
 from app.services.job_worker import job_worker
+from app.services.rating_service import rated_states_by_anime_id
 from app.services.user_settings_service import settings_row
 
 rating_dao = RatingDAO()
@@ -108,21 +111,21 @@ def _own(key: str) -> str | None:
     return own if halves else None
 
 
-async def ensure_fresh(db: AsyncSession, user_id: int) -> None:
+async def ensure_fresh(db: AsyncSession, user_id: int, *, expose: bool = True) -> None:
     """Recompute the user's stored ranking when anything it reads has changed since, and log its
-    Home row as seen once per ranking: docs/features/recommender.md, "Serving" and "The exposure
-    log". Commits whenever it took the lock."""
+    Home row as seen once per ranking unless not `expose`: docs/features/recommender.md, "Serving"
+    and "The exposure log". Commits whenever it took the lock."""
     inputs = await recommendation_dao.inputs(db, user_id)
     key = _key(inputs)
     stored = await recommendation_dao.stored(db, user_id)
-    if stored and stored.inputs_key == key and stored.exposed:
+    if stored and stored.inputs_key == key and (stored.exposed or not expose):
         return
     # Read again under the lock: a concurrent request may have done either half.
     stored = await recommendation_dao.lock(db, user_id)
     stale = stored.inputs_key != key
     if stale:
         await _recompute(db, user_id, inputs, key, await load_catalogue(db), await recommendation_dao.kept(db, user_id))
-    if stale or not stored.exposed:
+    if expose and (stale or not stored.exposed):
         await recommendation_dao.expose(db, user_id, datetime.now(UTC))
     await db.commit()  # releases the lock
 
@@ -173,6 +176,35 @@ async def enqueue_refresh(db: AsyncSession, *, not_before_at: datetime) -> UUID 
     await db.commit()
     job_worker.notify()
     return job.uuid
+
+
+async def for_anime(
+    db: AsyncSession, user_id: int, anime_uuid: UUID, name_language: NameLanguage,
+) -> AnimeRecommendation:
+    """The anime page's dot: docs/features/recommender.md, "Serving"."""
+    facts = await recommendation_dao.standing(db, user_id, anime_uuid)
+    if facts is None:
+        raise AnimeNotFoundByUuidError(str(anime_uuid))
+    await ensure_fresh(db, user_id, expose=False)
+    ranked = await recommendation_dao.reasons(db, user_id, [facts.anime_id], per_anime=True, name_language=name_language)
+    if facts.anime_id in ranked:
+        return AnimeRecommendation(recommendation=ranked[facts.anime_id])
+    rated = (await rated_states_by_anime_id(db, user_id)).get(facts.anime_id)
+    return AnimeRecommendation(not_ranked=not_ranked(facts.on_map, facts.aired_main, facts.listed, rated))
+
+
+def not_ranked(on_map: bool, aired_main: bool, listed: bool, rated: RatedState | None) -> NotRanked:
+    """Why the ranking left an anime out: docs/features/recommender.md, "Serving". Its rated-state
+    branch is held to `state` by `test_the_candidate_rule_agrees_with_the_rated_state`."""
+    if not on_map:
+        return "off_map"
+    if not aired_main:
+        return "unaired"
+    if listed:
+        return "waiting"
+    if rated in (RatedState.MAIN, RatedState.ALL):
+        return "finished"
+    return "dropped" if rated is RatedState.DROPPED else "waiting"
 
 
 async def ensure_fresh_for(db: AsyncSession, user_id: int, sort: SortKey | None, filters: CatalogueSearchFilters) -> None:

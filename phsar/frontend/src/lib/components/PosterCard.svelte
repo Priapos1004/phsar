@@ -3,8 +3,8 @@
 	// than the search card's full set, so a row shows several at once. The coverage marking
 	// follows `RatedAnimeCard`. At the media grain the cover, bookmark and band are
 	// `MediaInfo`'s: behind the spoiler guard, and rated or not.
+	import RecommendationDot from '$lib/components/RecommendationDot.svelte';
 	import SpoilerGuard from '$lib/components/SpoilerGuard.svelte';
-	import Tooltip from '$lib/components/Tooltip.svelte';
 	import WatchlistBookmarkIcon from '$lib/components/WatchlistBookmarkIcon.svelte';
 	import { Badge } from '$lib/components/ui/badge';
 	import { ratingCoverage } from '$lib/stores/ratingCoverage';
@@ -17,7 +17,6 @@
 	import { formatMediaType, resolveTitle } from '$lib/utils/formatString';
 	import { isAnimeResult, sortLine, unusualAnnouncedType, type SortKey } from '$lib/utils/search';
 	import { COVERAGE_STYLE } from '$lib/utils/ratingCoverage';
-	import { FAMILY_COLOUR, TONE_CLASS, dotBackground, header, reasonRows } from '$lib/utils/recommendation';
 
 	interface Props {
 		row: AnimeSearchResult | MediaSearchResult;
@@ -35,11 +34,6 @@
 	// Shows only under the announced sort, the one that fills `announced_type`; anime only,
 	// since a media has no franchise to differ from.
 	let badge = $derived(isAnimeResult(row) ? unusualAnnouncedType(row) : null);
-	// Under the `for_you` sort alone, where the badge above never shows, so the corner is free.
-	let reason = $derived.by(() => {
-		const rec = row.recommendation;
-		return rec ? { dot: dotBackground(rec), header: header(rec), rows: reasonRows(rec) } : null;
-	});
 
 	let title = $derived(resolveTitle(row.title, row.name_eng, row.name_jap, nameLanguage));
 	let bookmarkColors = $derived.by(() => {
@@ -53,8 +47,6 @@
 	});
 	let imgFailed = $state(false);
 </script>
-
-{#snippet pieces(parts: string[])}{#each parts as part, j (j)}{#if j}{' '}{/if}<span class="inline-block">{part}</span>{/each}{/snippet}
 
 <a {href} class="group block h-full transition duration-200 hover:-translate-y-0.5">
 	<div
@@ -83,33 +75,14 @@
 					{formatMediaType(badge)}
 				</Badge>
 			{/if}
-			{#if reason}
-				<!-- A tap opens the tooltip rather than the anime: the tile's one way to say why. -->
-				<div class="absolute top-1.5 left-1.5">
-					<Tooltip insideLink class="relative block {cls.hitArea}">
-						{#snippet content()}
-							<div class="space-y-1">
-								<p class="font-semibold">{reason.header}</p>
-								<div class="grid grid-cols-[auto_auto_1fr_auto] gap-x-1.5 gap-y-1">
-									{#each reason.rows as row, i (i)}
-										<span class="mt-1 size-2 rounded-full" style:background={FAMILY_COLOUR[row.family]}></span>
-										<span>{row.label}</span>
-										<span>{@render pieces(row.text)}</span>
-										<span class="text-right tabular-nums {TONE_CLASS[row.tone]}">{row.multiplier}</span>
-										{#if row.timing}
-											<!-- A row of its own, pulled up against its reason, so its multiplier lines up. -->
-											<span class="col-start-3 -mt-1 text-muted-foreground">{@render pieces(row.timing.text)}</span>
-											<span class="-mt-1 text-right tabular-nums {TONE_CLASS[row.timing.tone]}">{row.timing.multiplier}</span>
-										{/if}
-									{/each}
-								</div>
-							</div>
-						{/snippet}
-						<span class="block size-3.5 rounded-full ring-2 ring-white/60 shadow" style:background={reason.dot}></span>
-						<span class="sr-only">{reason.header}: {reason.rows.map((r) => r.label).join(', ')}</span>
-					</Tooltip>
-				</div>
-			{/if}
+			<!-- Under the `for_you` sort alone, where the badge above never shows, so the corner is
+			     free. A tap opens the tooltip rather than the anime: the tile's one way to say why. -->
+			<RecommendationDot
+				recommendation={row.recommendation ?? null}
+				insideLink
+				class="absolute top-1.5 left-1.5 block {cls.hitArea}"
+				dotClass="size-3.5 ring-2 ring-white/60 shadow"
+			/>
 			{#if bookmarkColors.length > 0}
 				<div class={cls.coverBookmark}>
 					<WatchlistBookmarkIcon colors={bookmarkColors} iconClass="size-3.5 block" />

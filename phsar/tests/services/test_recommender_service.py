@@ -19,7 +19,7 @@ from app.daos.user_dao import UserDAO
 from app.exceptions import RecommenderRefreshStoppedError
 from app.models.anime import Anime
 from app.models.galaxy import GalaxyFit, GalaxyGroup, GalaxyStar
-from app.models.media import Media, SeasonType
+from app.models.media import AIRING_STATUS_NOT_YET_AIRED, Media, SeasonType
 from app.models.ratings import Ratings, WatchStatus
 from app.models.recommendation import (
     Recommendation,
@@ -27,9 +27,10 @@ from app.models.recommendation import (
     RecommendationExposure,
     RecommendationResume,
     RecommendationState,
+    RecommendationVerdict,
 )
 from app.models.tag import Tag
-from app.models.user_settings import UserSettings
+from app.models.user_settings import NameLanguage, UserSettings
 from app.models.users import Users
 from app.models.watchlist import Watchlist
 from app.models.watchlist_event import WatchlistEvent
@@ -334,6 +335,47 @@ async def test_the_row_is_the_recommended_outside_the_hot_tier(world):
     assert await db.scalar(select(RecommendationExposure.concept).where(RecommendationExposure.user_id == user.id)) == (
         RecommendationConcept.GENRE
     )
+
+
+async def test_the_anime_page_reads_a_fresh_ranking_without_logging_the_row(world):
+    """One anime's dot is not the row: Home logs the row on its own next read, from the ranking
+    the page's read computed."""
+    db, user, _, anime, _, ranking = world
+    ranking.rank(anime[0].id)
+    out = await recommender_service.for_anime(db, user.id, anime[0].uuid, NameLanguage.romaji)
+    assert out.not_ranked is None and out.recommendation is not None
+    assert out.recommendation.verdict is RecommendationVerdict.RECOMMENDED
+    assert ranking.calls == 1 and (await _stretches(db, user))[0] == []
+    await recommender_service.ensure_fresh(db, user.id)
+    assert ranking.calls == 1 and (await _stretches(db, user))[0] == [(anime[0].id, 1)]
+
+
+@pytest.mark.parametrize(("case", "reason"), [
+    ("off the map, finished", "off_map"),
+    ("unaired, listed", "unaired"),
+    ("listed, finished", "waiting"),
+    ("finished", "finished"),
+    ("dropped", "dropped"),
+    ("on hold", "waiting"),
+])
+async def test_an_anime_left_out_of_the_ranking_says_why(world, case, reason):
+    """The order of the reasons: each case also holds what would give a later one, so the first
+    that applies wins. The stubbed ranking leaves every anime out, so this cannot tell whether
+    the compute would; `test_the_candidate_rule_agrees_with_the_rated_state` holds that."""
+    db, user, tag, anime, media, _ = world
+    a, m = anime[0], media[0]
+    if not case.startswith("off the map"):
+        await _on_map(db, a)
+    if case.startswith("unaired"):
+        await db.execute(update(Media).where(Media.id == m.id).values(airing_status=AIRING_STATUS_NOT_YET_AIRED))
+    if "listed" in case:
+        db.add(Watchlist(user_id=user.id, media_id=m.id, tag_id=tag.id, priority=2))
+    status = {"finished": WatchStatus.completed, "dropped": WatchStatus.dropped, "on hold": WatchStatus.on_hold}
+    if watched := next((s for word, s in status.items() if case.endswith(word)), None):
+        db.add(Ratings(user_id=user.id, media_id=m.id, rating=7.0, watch_status=watched))
+    await db.flush()
+    out = await recommender_service.for_anime(db, user.id, a.uuid, NameLanguage.romaji)
+    assert (out.recommendation, out.not_ranked) == (None, reason)
 
 
 async def test_a_deleted_account_leaves_no_recommender_rows(world):

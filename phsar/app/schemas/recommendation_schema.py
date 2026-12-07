@@ -112,3 +112,13 @@ class RecommendationOut(BaseModel):
     verdict: RecommendationVerdict
     hot: bool  # in the hot tier: ranked after the rest, the user having turned hot anime off
     lines: list[ReasonLine]
+
+
+NotRanked = Literal["off_map", "unaired", "waiting", "finished", "dropped"]
+
+
+class AnimeRecommendation(BaseModel):
+    """The anime page's dot: the anime in the caller's ranking or, when it is not ranked, why
+    (`recommender_service.for_anime`). Exactly one is set."""
+    recommendation: RecommendationOut | None = None
+    not_ranked: NotRanked | None = None

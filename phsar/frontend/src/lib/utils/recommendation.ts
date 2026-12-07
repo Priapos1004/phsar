@@ -1,4 +1,4 @@
-import type { Recommendation, RecommendationFamily, RecommendationLine, RecommendationTiming } from '$lib/types/api';
+import type { NotRanked, Recommendation, RecommendationFamily, RecommendationLine, RecommendationTiming } from '$lib/types/api';
 import { formatCompactNumber } from '$lib/utils/formatString';
 import { priorityLabel } from '$lib/utils/watchlist';
 
@@ -67,6 +67,15 @@ export function dotBackground(rec: Recommendation): string {
 }
 
 const pct = (share: number) => `${(share * 100).toFixed(2)}%`;
+
+/** The words for why the ranking leaves an anime out (`NotRanked`): docs/features/recommender.md, "Serving". */
+export const NOT_RANKED: Record<NotRanked, string> = {
+	off_map: 'Not on the galaxy map yet, which the ranking reads',
+	unaired: 'Nothing of its main story has aired yet',
+	waiting: 'Nothing to start until more of it airs',
+	finished: "You've finished its story, and rewatches aren't ranked",
+	dropped: 'You dropped it',
+};
 
 export function header(rec: Recommendation): string {
 	if (rec.hot) return 'Hot: ranked after the rest, as your settings ask';
@@ -183,45 +192,44 @@ function words(line: RecommendationLine): { label: string; text: string[] } {
 	}
 }
 
-/** What a timing says was picked, and when: "last picked Harem", "12 anime ago". */
+/** What a timing says was picked, and when: "last Harem pick", "12 anime ago". A noun rather than
+ *  a verb's clause, so the piece stays short enough for the tooltip's width to hold it whole. */
 function clock(t: RecommendationTiming, line: RecommendationLine): string[] {
-	let verb = 'picked';
 	let what: string;
 	switch (t.facet) {
 		case 'list':
-			what = `from ${(line.concept === 'watchlist' && line.list_name) || 'this list'}`;
+			what = `pick from ${(line.concept === 'watchlist' && line.list_name) || 'this list'}`;
 			break;
 		case 'genre':
-			what = t.genre ?? 'this genre';
+			what = t.genre ? `${t.genre} pick` : 'pick of this genre';
 			break;
 		case 'sector':
 		case 'region':
-			what = `from this ${t.facet}`;
+			what = `pick from this ${t.facet}`;
 			break;
 		case 'length':
-			what = 'one this long';
+			what = 'pick this long';
 			break;
 		case 'mal':
-			what = t.band ? `a Top ${range(t.band[0] || t.band[1], t.band[1])}% one` : 'an unscored one';
+			what = t.band ? `Top ${range(t.band[0] || t.band[1], t.band[1])}% pick` : 'unscored pick';
 			break;
 		case 'release':
-			what = `one from ${range(t.first_year!, t.last_year!)}`;
+			what = `${range(t.first_year!, t.last_year!)} pick`;
 			break;
 		case 'finale_fresh':
 		case 'finale_sequel': {
-			verb = 'started';
 			const noun = t.facet === 'finale_sequel' ? 'sequel' : 'show';
 			// The clock counts how long after its finale a show was started: past a year, that is
 			// no longer fresh.
 			const old = line.concept === 'finale' && line.days > 365;
-			what = `a ${noun} this ${old ? 'old' : 'fresh'}`;
+			what = `${noun} this ${old ? 'old' : 'fresh'}`;
 			break;
 		}
 		case 'continuation':
-			[verb, what] = t.continuation ? ['went on with', 'a franchise'] : ['started', 'something new'];
+			what = t.continuation ? 'continuation' : 'new start';
 			break;
 	}
-	if (t.in_import) return [`last ${verb} ${what}`, 'before your history start'];
-	if (t.ago == null) return [`never ${verb} ${what} yet`];
-	return [`last ${verb} ${what}`, animeAgo(t.ago)];
+	if (t.in_import) return [`last ${what}`, 'before your history start'];
+	if (t.ago == null) return [`no ${what} yet`];
+	return [`last ${what}`, animeAgo(t.ago)];
 }

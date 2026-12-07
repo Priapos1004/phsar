@@ -11,8 +11,8 @@ and compares anime on the [galaxy map](galaxy.md)'s distance.
 stored ranking, the past it keeps, the exposure log and the watchlist's log), `RatingDAO.history`.
 `services/recommender_audit.py` audits the nightly refresh, which
 `services/recommender_dispatcher.py` runs. `models/recommendation.py` and
-`models/watchlist_event.py` hold what is stored. Search serves it, the reasons as
-`schemas/recommendation_schema.py` gives them.
+`models/watchlist_event.py` hold what is stored. Search serves it, and `routers/media.py` one
+anime's of it, the reasons as `schemas/recommendation_schema.py` gives them.
 
 ## The natural history
 
@@ -43,7 +43,8 @@ import rule (`natural_ratings`).
 
 ## Candidates
 
-An anime is a candidate when it has an aired main-story media and is one of:
+An anime is a candidate when it is on the [galaxy map](galaxy.md), has an aired main-story media
+and is one of:
 
 - untouched, or started with an aired main-story media not completed and none dropped — the
   rated states `none`, `in_progress` and `on_hold` ([ratings](ratings.md#rated-state-and-coverage)),
@@ -227,6 +228,11 @@ then the rest.
 **Home's recommendation row is a search over the ranking**, seeded as a carousel
 ([browse](browse.md)): its Recommended anime outside the hot tier, in order, the first `ROW`
 of them on Home.
+
+**The anime page reads it too**, for one anime's dot: it recomputes a stale ranking but logs no
+row as seen, since it shows one anime rather than the row. An anime the ranking leaves out is told
+why, by the first of the [candidate](#candidates) rules it fails: off the map, no aired main-story
+media, listed with nothing to start yet, finished, dropped; anything else waits on more to air.
 
 **It recomputes on read.** A search that reads the ranking — the `for_you` sort or the
 `recommended` filter ([search](search.md#personal-filters-and-sort)) — compares the key first;

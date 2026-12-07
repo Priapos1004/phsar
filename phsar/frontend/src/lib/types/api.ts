@@ -78,6 +78,15 @@ export interface Recommendation {
 	lines: RecommendationLine[];
 }
 
+/** Why an anime is not in the caller's ranking (`recommendation_schema.NotRanked`). */
+export type NotRanked = 'off_map' | 'unaired' | 'waiting' | 'finished' | 'dropped';
+
+/** The anime page's dot (`recommendation_schema.AnimeRecommendation`): exactly one is set. */
+export interface AnimeRecommendation {
+	recommendation: Recommendation | null;
+	not_ranked: NotRanked | null;
+}
+
 export type RecommendationFamily = 'list' | 'timing' | 'taste' | 'quality' | 'length';
 
 /** A line's timing, as `recommendation_schema.Timing` carries it. */
