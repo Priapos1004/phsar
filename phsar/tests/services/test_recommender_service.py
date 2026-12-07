@@ -331,8 +331,8 @@ async def test_the_history_start_lists_every_rating_in_order_with_the_detected_s
     start = await recommender_service.history_start(db, user.id)
     assert [r.uuid for r in start.ratings] == [r.uuid for r in [*ratings[:6], ratings[7], ratings[6]]]
     assert (start.detected, start.chosen) == (ratings[6].uuid, None)
-    chosen = await recommender_service.choose_history_start(db, user.id, ratings[5].uuid)
-    assert chosen.chosen == ratings[5].uuid
+    await recommender_service.choose_history_start(db, user.id, ratings[5].uuid)
+    assert (await recommender_service.history_start(db, user.id)).chosen == ratings[5].uuid
 
 
 async def _stretches(db, user):

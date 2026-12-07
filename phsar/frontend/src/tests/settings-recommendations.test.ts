@@ -37,12 +37,10 @@ afterEach(() => {
 	setUrl('http://localhost:5173');
 });
 
-/** The card over `start`; the PUT answers with `chosen` moved, as the endpoint does. */
+/** The card over `start`; the PUT answers with no body, as the endpoint does. */
 function renderCard(start: HistoryStart, { isRestricted = false, settings = SETTINGS } = {}) {
 	const get = vi.spyOn(api, 'get').mockResolvedValue(start);
-	const put = vi.spyOn(api, 'put').mockImplementation(async (_path, body) => (
-		{ ...start, chosen: (body as { rating: string | null }).rating }
-	));
+	const put = vi.spyOn(api, 'put').mockResolvedValue(undefined);
 	render(RecommendationSettings, { settings, isRestricted, onSave: vi.fn() });
 	return { get, put };
 }

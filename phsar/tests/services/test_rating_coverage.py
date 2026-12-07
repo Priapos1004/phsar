@@ -156,3 +156,21 @@ async def test_coverage_is_scoped_to_the_caller(db_session):
     await db_session.flush()
     assert await _state(db_session, user, anime.uuid) == RatedState.ALL
     assert await _state(db_session, other, anime.uuid) is None
+
+
+async def test_one_anime_s_state_reads_that_anime_alone(db_session):
+    """The anime page's one state, among the user's other rated anime, agrees with the whole
+    library's, and so does its rank among them."""
+    user = await make_user(db_session, "cov_one")
+    dropped, d = await _anime(db_session, -92100, (RelationType.Main, "Finished Airing"))
+    done, c = await _anime(db_session, -92200, (RelationType.Main, "Finished Airing"))
+    untouched, _ = await _anime(db_session, -92300, (RelationType.Main, "Finished Airing"))
+    _rate(db_session, user, d[0], WatchStatus.dropped)
+    _rate(db_session, user, c[0])
+    await db_session.flush()
+    library = await rating_service.rated_states_by_anime_id(db_session, user.id)
+    for anime in (dropped, done, untouched):
+        assert await rating_service.rated_state_of(db_session, user.id, anime.id) == library.get(anime.id)
+    dao = rating_service.rating_dao
+    whole = {r.anime_id: r.top_percent for r in await dao.get_anime_coverage(db_session, user.id)}
+    assert [r.top_percent for r in await dao.get_anime_coverage(db_session, user.id, done.id)] == [whole[done.id]]

@@ -80,7 +80,8 @@
 		const pick = asPick(uuid);
 		if (!start || pick === asPick(start.chosen)) return;
 		try {
-			start = await api.put<HistoryStart>('/ratings/history-start', { rating: pick });
+			await api.put('/ratings/history-start', { rating: pick });
+			start = { ...start, chosen: pick };
 			dropPersonalRows(); // the ranking reads the start
 			pushToast('Settings updated');
 		} catch (err) {

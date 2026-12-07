@@ -812,7 +812,7 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 | `/ratings/{uuid}` | DELETE | Delete a rating |
 | `/ratings/spoiler-visibility` | GET | Layout auth (fetch visible media UUIDs for spoiler protection) |
 | `/ratings/history-start` | GET | Settings page, Recommendations tab (non-guests): every rating in the order finished, with the detected and the chosen history start (10.4) |
-| `/ratings/history-start` | PUT | Settings page, Recommendations tab: start the history at a rating, or `null` for the detected start; answers as the GET does |
+| `/ratings/history-start` | PUT | Settings page, Recommendations tab: start the history at a rating, or `null` for the detected start; answers 204, and the card moves its own pick |
 | `/watchlist/media-tags` | GET | Layout auth + after any watchlist mutation (bookmark icon-state + per-media list color); the Galaxy's Find picks read its priority |
 | `/watchlist/tags` | GET | Login (layout) + the watchlist **Lists** tab on mount + dialogs. Not on every `/watchlist` visit: only that tab reads the per-list entry counts, and it mounts on demand |
 | `/watchlist/tags` | POST | Watchlist Lists tab (create a list) |

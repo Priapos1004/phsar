@@ -85,14 +85,15 @@ async def get_history_start(
     return await recommender_service.history_start(db, current_user.id)
 
 
-@router.put("/history-start", response_model=rating_schema.HistoryStart)
+@router.put("/history-start", status_code=status.HTTP_204_NO_CONTENT)
 async def choose_history_start(
     data: rating_schema.HistoryStartChoice,
     db: AsyncSession = Depends(get_db),
     current_user=Depends(require_user_or_admin),
 ):
-    """Start the caller's own watching order at one of their ratings, or at the detected one."""
-    return await recommender_service.choose_history_start(db, current_user.id, data.rating)
+    """Start the caller's own watching order at one of their ratings, or at the detected one. No
+    body: the list and the detected start stay as the GET gave them."""
+    await recommender_service.choose_history_start(db, current_user.id, data.rating)
 
 
 @router.post("/{rating_uuid}/rewatch", response_model=rating_schema.RatingOut)

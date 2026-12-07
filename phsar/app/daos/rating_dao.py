@@ -19,7 +19,6 @@ from app.daos.search_filters import (
     match_passes,
     per_owner,
     percent_rank,
-    top_percent_of,
 )
 from app.models.anime import Anime
 from app.models.galaxy import GalaxyStar
@@ -194,41 +193,46 @@ class RatingDAO(BaseDAO[Ratings]):
             best.setdefault(anime_id, note)
         return best
 
-    async def history(self, db: AsyncSession, user_id: int) -> list[Row]:
+    async def history(self, db: AsyncSession, user_id: int, *, picker: bool = False) -> list[Row]:
         """Every rating of the user with its first watch event, which says when a completed
-        media was finished (`recommender_compute.event_time` reads both), and what the import
-        rule and the history-start picker read of its media."""
+        media was finished (`recommender_compute.event_time` reads both), and with `picker` what
+        the import rule and the history-start picker read of its media; the ledger reads its
+        media off the catalogue."""
         first_watch = (
             select(WatchEvent.media_id, func.min(WatchEvent.watched_at).label("watched_at"))
             .where(WatchEvent.user_id == user_id)
             .group_by(WatchEvent.media_id)
             .subquery()
         )
-        on_map = select(GalaxyStar.anime_id).where(GalaxyStar.anime_id == Media.anime_id).exists()
         stmt = (
             select(
-                Ratings.id, Ratings.uuid, Ratings.media_id, Ratings.rating, Ratings.watch_status, Ratings.created_at,
+                Ratings.media_id, Ratings.rating, Ratings.watch_status, Ratings.created_at,
                 first_watch.c.watched_at, Ratings.episodes_watched,
-                Media.anime_id, Media.episodes, Media.duration_seconds, on_map.label("on_map"),
-                Media.title, Media.name_eng, Media.name_jap, Media.cover_image,
             )
-            .join(Media, Media.id == Ratings.media_id)
             .outerjoin(first_watch, first_watch.c.media_id == Ratings.media_id)
             .where(Ratings.user_id == user_id)
         )
+        if picker:
+            on_map = select(GalaxyStar.anime_id).where(GalaxyStar.anime_id == Media.anime_id).exists()
+            stmt = stmt.add_columns(
+                Ratings.id, Ratings.uuid, Media.anime_id, Media.episodes, Media.duration_seconds, on_map.label("on_map"),
+                Media.title, Media.name_eng, Media.name_jap, Media.cover_image,
+            ).join(Media, Media.id == Ratings.media_id)
         return list((await db.execute(stmt)).all())
 
-    async def get_anime_coverage(self, db: AsyncSession, user_id: int) -> list[Row]:
+    async def get_anime_coverage(self, db: AsyncSession, user_id: int, anime_id: int | None = None) -> list[Row]:
         """Per-anime counts behind the rated state, and the user's score for it with its rank
-        among theirs, for every anime the user has rated at least one media of. The counts, not the
-        state — `rating_service` turns them into one.
+        among theirs, for every anime the user has rated at least one media of, or for `anime_id`
+        alone. The counts, not the state — `rating_service` turns them into one.
 
         Scoped to the anime the user has actually rated — bounded by their library,
         not the catalogue — for the reason spelled out in
-        `media_projections._name_agg`. That scope is also what keeps untouched anime
-        out of the response, pinned by `test_untouched_anime_is_absent_from_the_response`.
+        `media_projections._name_agg` — by the join onto `own_score_ranking`, which ranks
+        that whole library however few anime the call returns. That scope is also what keeps
+        untouched anime out of the response, pinned by
+        `test_untouched_anime_is_absent_from_the_response`.
         """
-        rated_anime = select(Media.anime_id).join(Ratings, rating_of(user_id))
+        ranking = own_score_ranking(user_id, per_anime=True)
         rateable = Media.is_rateable
         main = rateable & Media.relation_type.in_(MAIN_STORY_RELATIONS)
         # NULL for an unrated media, and a NULL filter predicate excludes the row —
@@ -245,17 +249,17 @@ class RatingDAO(BaseDAO[Ratings]):
                 func.count().filter(main & completed).label("done_main"),
                 func.count().filter(main & (status == WatchStatus.dropped)).label("dropped_main"),
                 func.count().filter(main & (status == WatchStatus.on_hold)).label("on_hold_main"),
-                your_rating_key(per_anime=True).label("score"),
-                # Ranked over these rows, which are the user's rated anime: the population
-                # `own_score_ranking` ranks, by the same rule.
-                top_percent_of(your_rating_key(per_anime=True)).label("top_percent"),
+                ranking.c.metric.label("score"),
+                ranking.c.top_percent,
             )
             .select_from(Media)
             .join(Anime, Anime.id == Media.anime_id)
+            .join(ranking, ranking.c.id == Media.anime_id)
             .outerjoin(Ratings, rating_of(user_id))
-            .where(Media.anime_id.in_(rated_anime))
-            .group_by(Anime.id)
+            .group_by(Anime.id, ranking.c.metric, ranking.c.top_percent)
         )
+        if anime_id is not None:
+            stmt = stmt.where(Media.anime_id == anime_id)
         return list((await db.execute(stmt)).all())
 
     async def get_ids_by_own_score(

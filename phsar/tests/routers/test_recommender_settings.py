@@ -37,10 +37,10 @@ async def test_the_history_start_detects_until_a_rating_is_chosen(client, user_a
     rating = await _rated(client, user_auth_headers, db_session, -94001)
     assert await _chosen(client, user_auth_headers) is None
     resp = await _choose(client, user_auth_headers, rating)
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["chosen"] == rating
+    assert resp.status_code == 204, resp.text
     assert await _chosen(client, user_auth_headers) == rating
-    assert (await _choose(client, user_auth_headers, None)).json()["chosen"] is None
+    assert (await _choose(client, user_auth_headers, None)).status_code == 204
+    assert await _chosen(client, user_auth_headers) is None
 
 
 async def test_the_history_starts_only_at_the_callers_own_rating(client, user_auth_headers, admin_auth_headers, db_session):

@@ -31,7 +31,7 @@ from app.services import recommender_audit
 from app.services import recommender_compute as rc
 from app.services.filter_service import chronological_media_key
 from app.services.job_worker import job_worker
-from app.services.rating_service import rated_states_by_anime_id
+from app.services.rating_service import rated_state_of
 from app.services.user_settings_service import settings_row
 
 logger = logging.getLogger(__name__)
@@ -209,7 +209,7 @@ async def for_anime(
     ranked = await recommendation_dao.reasons(db, user_id, [facts.anime_id], per_anime=True, name_language=name_language)
     if facts.anime_id in ranked:
         return AnimeRecommendation(recommendation=ranked[facts.anime_id])
-    rated = (await rated_states_by_anime_id(db, user_id)).get(facts.anime_id)
+    rated = await rated_state_of(db, user_id, facts.anime_id)
     return AnimeRecommendation(not_ranked=not_ranked(facts.on_map, facts.aired_main, facts.listed, rated))
 
 
@@ -238,7 +238,7 @@ async def history_start(db: AsyncSession, user_id: int) -> HistoryStart:
     the catalogue the ranking reads. Only anime on the map count, as they do for the ranking."""
     chosen = (await settings_row(db, user_id)).history_start_rating_id
     timed = sorted(
-        ((rc.event_time(_rating_row(r)), r) for r in await rating_dao.history(db, user_id)),
+        ((rc.event_time(_rating_row(r)), r) for r in await rating_dao.history(db, user_id, picker=True)),
         key=lambda tr: (tr[0], tr[1].id),
     )
     mapped = [(t, r) for t, r in timed if r.on_map]
@@ -265,7 +265,7 @@ async def history_start(db: AsyncSession, user_id: int) -> HistoryStart:
     )
 
 
-async def choose_history_start(db: AsyncSession, user_id: int, rating_uuid: UUID | None) -> HistoryStart:
+async def choose_history_start(db: AsyncSession, user_id: int, rating_uuid: UUID | None) -> None:
     """Start the user's own order at one of their ratings, or, with None, at the detected one."""
     settings = await settings_row(db, user_id)
     rating_id = None
@@ -276,4 +276,3 @@ async def choose_history_start(db: AsyncSession, user_id: int, rating_uuid: UUID
         rating_id = rating.id
     settings.history_start_rating_id = rating_id
     await db.commit()
-    return await history_start(db, user_id)

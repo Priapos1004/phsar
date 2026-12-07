@@ -277,6 +277,12 @@ async def rated_states_by_anime_id(db: AsyncSession, user_id: int) -> dict[int, 
     return {r.anime_id: _rated_state(r) for r in await rating_dao.get_anime_coverage(db, user_id)}
 
 
+async def rated_state_of(db: AsyncSession, user_id: int, anime_id: int) -> RatedState | None:
+    """`rated_states_by_anime_id` for one anime."""
+    rows = await rating_dao.get_anime_coverage(db, user_id, anime_id)
+    return _rated_state(rows[0]) if rows else None
+
+
 async def get_rating_coverage(db: AsyncSession, user_id: int) -> list[AnimeRatingCoverage]:
     """How far the user has got with each anime they have rated.
 
