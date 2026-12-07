@@ -15,8 +15,10 @@ from app.models.anime import Anime
 from app.models.media import Media
 from app.models.ratings import Ratings, WatchStatus
 from app.models.tag import Tag
+from app.models.user_settings import NameLanguage
 from app.models.watchlist import Watchlist
 from app.models.watchlist_event import WatchlistEvent
+from app.services import export_service, watchlist_service
 from tests._helpers import make_user, media_kwargs
 
 
@@ -172,6 +174,36 @@ async def test_a_watch_and_the_removal_it_caused_stay_apart_from_a_relisting(ent
     await _unlist(db, user, media)
     await _list(db, user, media, tag)
     assert await _log(db, user, media) == [("added", 3, tag.id), ("removed", 3, tag.id), ("added", 3, tag.id)]
+
+
+async def test_an_old_rating_keeps_no_quick_relisting_apart(entry):
+    """A rating from long before the removal belongs to neither the removal nor the relisting,
+    however long ago the entry was listed: the two fold away, and the entry keeps its listing."""
+    db, user, media, tag, _ = entry
+    await _list(db, user, media, tag)
+    await _age(db, 30)
+    await _rated(db, user, media, hours_ago=20 * 24)
+    await _unlist(db, user, media)
+    await _list(db, user, media, tag)
+    assert await _log(db, user, media) == [("added", 3, tag.id)]
+    listed = await db.scalar(select(func.now())) - timedelta(days=30)
+    [item] = await watchlist_service.get_watchlist_items(db, user.id)
+    assert item.added_at == listed
+    [row] = await export_service.fetch_export_data(db, user.id, NameLanguage.romaji)
+    assert row["watchlist_added_at"] == listed.isoformat()
+
+
+async def test_the_added_date_is_the_listing_not_an_edit_folded_into_it(entry):
+    """A change soon after listing folds into the listing and moves its `at`; the added date
+    stays when the entry was first listed."""
+    db, user, media, tag, _ = entry
+    await _list(db, user, media, tag)
+    listed = await db.scalar(select(func.now())) - timedelta(days=2)
+    await db.execute(update(WatchlistEvent).values(at=listed, created_at=listed))
+    await _set(db, user, media, priority=1)
+    assert await _log(db, user, media) == [("added", 1, tag.id)]
+    [item] = await watchlist_service.get_watchlist_items(db, user.id)
+    assert item.added_at == listed
 
 
 async def test_a_rating_just_before_the_span_still_keeps_its_events(entry):

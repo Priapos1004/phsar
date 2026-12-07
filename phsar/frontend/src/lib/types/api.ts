@@ -576,7 +576,7 @@ export interface WatchlistItem {
 	studios: string[];
 	original_source: string | null;
 	total_watch_time: number | null;
-	created_at: string;
+	added_at: string;
 	modified_at: string;
 }
 

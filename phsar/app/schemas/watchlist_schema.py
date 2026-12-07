@@ -106,7 +106,7 @@ class WatchlistItem(BaseModel):
     # The Media.total_watch_time hybrid (episodes × duration_seconds) — reused rather
     # than shipping the two factors for the client to multiply.
     total_watch_time: int | None
-    created_at: datetime
+    added_at: datetime  # `watchlist_dao.added_at`
     modified_at: datetime
 
 

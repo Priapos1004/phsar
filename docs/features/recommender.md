@@ -198,16 +198,16 @@ neither a rename nor the reader's title language needs a recompute; serving read
 
 `watchlist_events` records every entry added, changed (its priority or list) or removed: the
 entry's state after the event, and for a removal the state it removed. A row trigger on
-`watchlist` writes it, defined in the migration that created the table, so no write path can
-skip it; the service turns it into the listing stretches the watchlist factors read
+`watchlist` writes it, its function defined in a migration (`rules/database.md`), so no write
+path can skip it; the service turns it into the listing stretches the watchlist factors read
 (`listings_from_log`).
 
 **It merges churn.** A write within three days of the entry's last event folds into that
 event — dated at the write, as the change from the state before it — or deletes it when the
 entry is back where it was. A toggle or a priority changed and changed back leaves nothing, and
-churn leaves at most one row per entry. A rating or watch of the media anywhere in the span
-the merge would rewrite, or within three hours before it, keeps every event: a watch and the
-removal it caused belong together. A relisting after the window is an event of its own.
+churn leaves at most one row per entry. A rating or watch of the media from three hours before
+the event a write would fold into keeps both: a watch and the removal it caused belong together,
+and one older belongs to neither. A relisting after the window is an event of its own.
 
 **The log is whole only from `listed_from`**, its first rows' `created_at`: it starts from the
 entries listed then, each as found, so one listed and removed earlier is absent.
