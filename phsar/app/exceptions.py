@@ -546,6 +546,14 @@ class RecommenderRefreshStoppedError(PhsarBaseError):
         super().__init__("Two rankings in a row failed to refresh, so the job stopped.")
 
 
+class RecommenderRefreshActiveError(PhsarBaseError):
+    """Raised when a recommender refresh is asked for while one is queued or running."""
+    status_code = 409
+
+    def __init__(self):
+        super().__init__("A recommender refresh is already queued or running.")
+
+
 class MergeCandidateNotFoundError(PhsarBaseError):
     """Raised when a merge candidate UUID doesn't resolve."""
     status_code = 404

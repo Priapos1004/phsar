@@ -19,7 +19,7 @@ from app.models.recommendation import RecommendationVerdict
 from app.services import recommender_compute as rc
 
 RBO_P = 0.9  # rank-biased overlap's persistence: the first ten places carry two thirds of the weight
-ENTRY_AGE_BANDS = (1, 5, 30)  # anime since listed: each band's last
+ENTRY_AGE_BANDS = (3, 8, 30)  # anime since listed: each band's last
 POSITIONS = (5, 10, ROW)  # the Home row's places a pick's best is counted in: each band's last
 PREDICTED = 1.0  # a user's own ratio in a class counts once their prior predicts this many picks there
 

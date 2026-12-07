@@ -569,6 +569,7 @@ phsar/
     │   ├── test_admin_delete.py
     │   ├── test_admin_galaxy.py
     │   ├── test_admin_nightly.py
+    │   ├── test_admin_schedule_recommender.py
     │   ├── test_admin_seasonal.py
     │   ├── test_admin_split.py
     │   ├── test_admin_sweep.py
@@ -1153,8 +1154,9 @@ curl -fsS -X POST -H "Authorization: Bearer $JOBS_CRON_TOKEN" \
 - `POST /admin/jobs/schedule-sweep?delay_minutes=N` — `update_sweep` only
 - `POST /admin/jobs/schedule-seasonal?delay_minutes=N[&season=Winter&year=2025]` — `seasonal_sweep` only
 - `POST /admin/jobs/schedule-upcoming?delay_minutes=N` — `upcoming_sweep` only
+- `POST /admin/jobs/schedule-recommender?delay_minutes=N` — `recommender_refresh` only
 
-`delay_minutes` is bound to `[0, 1440]` on every sweep endpoint and drives the frontend's maintenance-banner countdown.
+`delay_minutes` is bound to `[0, 1440]` on every `schedule-*` endpoint, and on a sweep endpoint drives the frontend's maintenance-banner countdown.
 
 ## Trouble-shooting
 

@@ -255,7 +255,9 @@ shown and not picked beside what was.
 
 **Every night each ranking is replayed in full** (`recommender_refresh`,
 [scheduled](jobs.md#scheduling) with the night's other jobs), so a kept past lags the catalogue
-by a day at most and the day's first read finds its ranking fresh. A user whose replay fails is
+by a day at most and the day's first read finds its ranking fresh. One is queued at most: the
+nightly schedule skips it while one waits or runs, and `POST /admin/jobs/schedule-recommender`,
+which queues one on its own, answers 409. A user whose replay fails is
 rolled back and keeps the ranking they had; one whose audit fails keeps the new one, already
 committed. Either is recorded on the job by uuid, and two failing in a row stop the job, since
 that points at something broken for everyone rather than at one user's data.

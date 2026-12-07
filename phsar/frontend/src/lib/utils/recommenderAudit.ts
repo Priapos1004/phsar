@@ -52,8 +52,12 @@ export const DRIFT_GROUPS: { key: 'quiet' | 'active'; label: string; tip: string
 export const UNKNOWN_TIP =
 	'Users whose replaced ranking was stored before the refresh could tell the two apart: in neither group.';
 
-const formatDrift = (metric: DriftMetric, value: number) =>
-	metric === 'rbo' ? value.toFixed(2) : `${Number(value.toFixed(1))}`;
+function formatDrift(metric: DriftMetric, value: number): string {
+	if (metric !== 'rbo') return `${Number(value.toFixed(1))}`;
+	const shown = value.toFixed(2);
+	// An overlap only rounding to a bound gets a tilde: a bare 1.00 claims the two orders are the same.
+	return Number(shown) !== value && (shown === '1.00' || shown === '0.00') ? `~${shown}` : shown;
+}
 
 /** A group's median and worst, "2 / 5", or a dash for a group without users. */
 export function driftCell(group: RecommenderDriftGroup, metric: DriftMetric): string {

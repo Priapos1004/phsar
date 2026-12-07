@@ -278,7 +278,7 @@ Behaviour (retention pools, the restorability verdict, restart-triggered dumps) 
 
 ### Scheduled jobs
 
-Every cron-authed endpoint shares `JOBS_CRON_TOKEN` (Coolify backend env — empty disables all of them, fail closed). The sweep schedulers are allowlisted through the maintenance gate, so a cron retry mid-sweep authenticates instead of 503'ing; `/admin/backups/auto` is not, because a sweep-window 503 there is a benign no-op. `delay_minutes` is bound to `ge=0, le=1440`, defaulting to 20.
+Every cron-authed endpoint shares `JOBS_CRON_TOKEN` (Coolify backend env — empty disables all of them, fail closed). The `schedule-*` endpoints are allowlisted through the maintenance gate, so a cron retry mid-sweep authenticates instead of 503'ing; `/admin/backups/auto` is not, because a sweep-window 503 there is a benign no-op. `delay_minutes` is bound to `ge=0, le=1440`, defaulting to 20 — 0 on `schedule-recommender`, which has no banner to count down.
 
 **Recommended Coolify setup — one daily task (~02:30 UTC):**
 
@@ -290,7 +290,7 @@ curl -fsS -X POST -H "Authorization: Bearer $JOBS_CRON_TOKEN" \
 What it enqueues on which night, and in what order: [jobs](docs/features/jobs.md#scheduling).
 
 Individual endpoints stay available for ad-hoc triggers: `POST /admin/backups/auto`,
-and `POST /admin/jobs/schedule-{sweep,seasonal,upcoming}?delay_minutes=N`.
+and `POST /admin/jobs/schedule-{sweep,seasonal,upcoming,recommender}?delay_minutes=N`.
 
 ## CI
 

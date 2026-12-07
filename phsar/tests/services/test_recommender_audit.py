@@ -91,8 +91,8 @@ def test_the_summary_reads_as_the_admin_overview_types_it():
 def test_a_sloped_band_writes_its_prior_at_both_ends():
     """Entry age falls log-linearly from ×10 at one anime to ×2 at thirty; the finale's steps hold
     across each band."""
-    assert ra._WRITTEN["entry_age", "≤ 1"] == [10]
-    assert ra._WRITTEN["entry_age", "2–5"] == pytest.approx([7.881, 5.246])
+    assert ra._WRITTEN["entry_age", "≤ 3"] == pytest.approx([10, 6.656])
+    assert ra._WRITTEN["entry_age", "4–8"] == pytest.approx([5.839, 4.135])
     assert ra._WRITTEN["entry_age", "> 30"] == [2]
     assert ra._WRITTEN["finale_sequel", "> 365"] == [0.7]
 

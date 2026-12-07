@@ -11,8 +11,8 @@ of the maintenance-banner branch.
 
 The allowlist (`_ALLOWED_PATHS` below) covers Coolify's liveness probe,
 the public maintenance-status endpoint, and the cron-scheduler routes —
-those last must stay reachable during a window or a cron retry could
-fail to schedule the next maintenance.
+those last must stay reachable during a window or a cron retry landing
+mid-sweep could fail to queue the next night's jobs.
 """
 
 from fastapi.responses import JSONResponse
@@ -36,6 +36,7 @@ class MaintenanceGateMiddleware:
             "/admin/jobs/schedule-seasonal",
             "/admin/jobs/schedule-upcoming",
             "/admin/jobs/schedule-nightly",
+            "/admin/jobs/schedule-recommender",
         }
     )
 

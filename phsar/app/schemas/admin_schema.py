@@ -200,9 +200,9 @@ class SplitBackfillResult(BaseModel):
 
 
 class ScheduledSweepResponse(BaseModel):
-    """Returned by POST /admin/jobs/schedule-sweep so the cron can confirm
-    the job is queued and (in dev) the admin can poll /maintenance/status
-    against the same timestamp."""
+    """Returned by a single-job `schedule-*` endpoint so the cron can confirm
+    the job is queued. For a sweep, `scheduled_at` is the timestamp
+    /maintenance/status reports."""
     job_uuid: UUID
     scheduled_at: datetime
 

@@ -67,4 +67,9 @@ describe('driftCell', () => {
 		expect(driftCell(group(3, null, { median: 0.876, worst: 0.5 }), 'rbo')).toBe('0.88 / 0.50');
 		expect(driftCell(group(0, null), 'turnover')).toBe('—');
 	});
+
+	it('marks an overlap that only rounds to a bound with a tilde', () => {
+		expect(driftCell(group(3, null, { median: 0.998, worst: 0.004 }), 'rbo')).toBe('~1.00 / ~0.00');
+		expect(driftCell(group(3, null, { median: 1, worst: 0 }), 'rbo')).toBe('1.00 / 0.00');
+	});
 });

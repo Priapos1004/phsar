@@ -1,4 +1,4 @@
-"""Cron-authed scheduler endpoints (sweeps + auto-backup).
+"""Cron-authed scheduler endpoints (sweeps, the recommender refresh, auto-backup).
 
 Every endpoint here shares `JOBS_CRON_TOKEN` via `require_jobs_cron_token` and is
 mounted under `/admin` by the parent admin router. They sit on a
@@ -7,8 +7,8 @@ auth they require — the JWT admin chain doesn't apply to machine-only
 endpoints.
 
 `_enqueue_scheduled_sweep` is local to this module; the backup enqueue path
-lives in `backup_service` (three callers now — the manual endpoint in
-`admin.py`, the cron endpoints here, and the startup self-heal), which is the
+lives in `backup_service` (shared by the manual endpoint in `admin.py`, the
+cron endpoints here, and the startup self-heal), which is the
 right layer for it since routers depend on services and not the reverse.
 """
 
@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import get_db, require_jobs_cron_token
 from app.core.job_versions import make_job
 from app.core.maintenance import set_scheduled_at
-from app.exceptions import IncompleteSeasonTargetError
+from app.exceptions import IncompleteSeasonTargetError, RecommenderRefreshActiveError
 from app.models.job import JobKind, JobStatus
 from app.models.media import SeasonType
 from app.schemas import admin_schema, backup_schema
@@ -115,6 +115,24 @@ async def schedule_upcoming(
     db: AsyncSession = Depends(get_db),
 ):
     return await _enqueue_scheduled_sweep(db, JobKind.upcoming_sweep, delay_minutes)
+
+
+# The recommender's nightly refresh on its own, for ad-hoc triggers. No maintenance window:
+# the refresh runs beside the app rather than in one, so no banner needs a delay to count down.
+@router.post(
+    "/jobs/schedule-recommender",
+    response_model=admin_schema.ScheduledSweepResponse,
+    dependencies=[Depends(require_jobs_cron_token)],
+)
+async def schedule_recommender(
+    delay_minutes: int = Query(0, ge=0, le=1440),
+    db: AsyncSession = Depends(get_db),
+):
+    not_before = datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)
+    job_uuid = await recommender_service.enqueue_refresh(db, not_before_at=not_before)
+    if job_uuid is None:
+        raise RecommenderRefreshActiveError()
+    return admin_schema.ScheduledSweepResponse(job_uuid=job_uuid, scheduled_at=not_before)
 
 
 # Combined daily cron entry — one Coolify scheduled task hits this and the
