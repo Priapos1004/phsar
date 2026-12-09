@@ -73,7 +73,7 @@ export const NOT_RANKED: Record<NotRanked, string> = {
 	off_map: 'Not on the galaxy map yet, which the ranking reads',
 	unaired: 'Nothing of its main story has aired yet',
 	waiting: 'Nothing to start until more of it airs',
-	finished: "You've finished its story, and rewatches aren't ranked",
+	finished: "You've finished its story; a rewatch is ranked once it's on your watchlist",
 	dropped: 'You dropped it',
 };
 

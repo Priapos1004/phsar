@@ -31,21 +31,30 @@ async def recommender_refresh_dispatcher(session: AsyncSession, job: Job) -> dic
     failed: list[dict[str, str]] = []
     audits: list[recommender_audit.UserAudit] = []
     for done, user in enumerate(users):
-        # The users and catalogue read above are the replaced database's (`maintenance.restores`).
-        if restores() != restores_before:
-            raise DatabaseRestoredError(_summary(len(users), failed, audits))
         await progress.update(stage="Refreshing rankings", items_done=done, items_total=len(users))
         try:
-            audits.append(await recommender_service.refresh(session, user.id, cat))
+            # The users and catalogue read above are the replaced database's after a restore. Checked
+            # once the transaction holds its connection (`maintenance.restores`), which `refresh` keeps
+            # to its one commit.
+            await session.connection()
+            if restores() != restores_before:
+                raise DatabaseRestoredError()
+            audit = await recommender_service.refresh(session, user.id, cat)
         except Exception as e:
             await session.rollback()
+            if restores() != restores_before:  # the restore's doing, not the user's
+                raise DatabaseRestoredError(_summary(len(users), failed, audits)) from e
             logger.exception("Recommender refresh failed for user %s", user.id)
             failed.append(_failure(user.uuid, e))
             streak += 1
             if streak == 2:
                 raise RecommenderRefreshStoppedError(_summary(len(users), failed, audits)) from e
         else:
+            audits.append(audit)
             streak = 0
+    # The last user's commit can land in the database a restore then replaced.
+    if restores() != restores_before:
+        raise DatabaseRestoredError(_summary(len(users), failed, audits))
     await progress.update(stage="Done", items_done=len(users), items_total=len(users), force=True)
     return _summary(len(users), failed, audits)
 

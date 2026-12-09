@@ -42,7 +42,7 @@ from app.services.filter_service import (
     sort_values,
 )
 from app.services.rating_service import rated_states_by_anime_id
-from app.services.recommender_service import ensure_fresh_for
+from app.services.recommender_service import ensure_fresh_for, is_row
 
 logger = logging.getLogger(__name__)
 
@@ -274,7 +274,7 @@ async def search_anime_by_query(
     limit: int,
     user_id: int,
 ) -> list[AnimeSearchResult]:
-    await ensure_fresh_for(db, user_id, sort, filters)
+    await ensure_fresh_for(db, user_id, sort, filters, expose=is_row(query, sort, filters))
     include, exclude = await _personal_anime_scope(db, filters, user_id)
     if include is not None and not include:
         return []

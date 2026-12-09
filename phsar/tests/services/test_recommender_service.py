@@ -7,6 +7,7 @@ import time
 import typing
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import numpy as np
 import pytest
@@ -156,17 +157,17 @@ async def test_a_refresh_replays_from_nothing_and_leaves_its_row_to_the_next_rea
     db, user, _, anime, _, ranking = world
     a, b, _ = (x.id for x in anime)
     ranking.rank(a)
-    await recommender_service.ensure_fresh(db, user.id)
+    await recommender_service.ensure_fresh(db, user.id, expose=True)
     ranking.rank(b)
     await recommender_service.refresh(db, user.id, await recommender_service.load_catalogue(db))
     assert ranking.handed == [None, None]
     kept = rc.Resume.from_bytes(await recommender_service.recommendation_dao.kept(db, user.id))
     assert kept is not None and kept.shape == "call 2"
     assert (await _stretches(db, user))[0] == [(a, 1)]
-    await recommender_service.ensure_fresh(db, user.id)
+    await recommender_service.ensure_fresh(db, user.id, expose=True)
     logged, at = await _stretches(db, user)
     assert logged == [(a, 1), (b, 1)]
-    await recommender_service.ensure_fresh(db, user.id)
+    await recommender_service.ensure_fresh(db, user.id, expose=True)
     assert ranking.calls == 2 and (await _stretches(db, user))[1] == at
 
 
@@ -195,7 +196,7 @@ async def test_a_refresh_finds_a_pick_on_the_row_it_was_picked_from(world):
     db, user, _, anime, media, ranking = world
     await _on_map(db, anime[0])
     ranking.rank(anime[0].id)
-    await recommender_service.ensure_fresh(db, user.id)
+    await recommender_service.ensure_fresh(db, user.id, expose=True)
     db.add(Ratings(user_id=user.id, media_id=media[0].id, rating=7.0, watch_status=WatchStatus.completed,
                    created_at=datetime.now(UTC) + timedelta(minutes=1)))
     await db.flush()
@@ -263,25 +264,34 @@ async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(db_eng
             await db.commit()
 
 
-async def test_a_restore_during_the_refresh_stops_it(world, monkeypatch):
-    """The users and catalogue the refresh read belong to the replaced database, so no user after
-    a restore is refreshed from them."""
+@pytest.mark.parametrize(("last", "killed"), [(False, False), (True, False), (True, True)],
+                         ids=["next-user", "last-committed-first", "last-connection-killed"])
+async def test_a_restore_during_the_refresh_stops_it(world, monkeypatch, last, killed):
+    """The users and catalogue the refresh read belong to the replaced database, so no user after a
+    restore is refreshed from them, and the job stops as restored, the last user's included: whether
+    the restore terminated that user's connection or its commit landed first, in the replaced
+    database, it is not the user's failure. That the check follows the connection, which is what
+    keeps a stale write out, no test here can tell."""
     db, user, *_ = world
-    other = await make_user(db, "rec-restored")
+    other = await make_user(db, "rec-restored")  # the newest user, so refreshed last
     db.add_all(RecommendationState(user_id=u.id, inputs_key="") for u in (user, other))
     await db.flush()
+    during = other if last else user  # a restore starts while this user refreshes
     seen = []
 
     async def refresh(db, user_id, cat):
-        seen.append(user_id)  # a restore starts while this user refreshes
+        seen.append(user_id)
+        if killed and user_id == during.id:
+            raise ConnectionError("terminated by the restore")
         return QUIET
 
+    monkeypatch.setattr(db, "rollback", AsyncMock())  # the test's own transaction holds the rows
     monkeypatch.setattr(recommender_service, "refresh", refresh)
-    monkeypatch.setattr(recommender_dispatcher, "restores", lambda: len(seen))
+    monkeypatch.setattr(recommender_dispatcher, "restores", lambda: int(during.id in seen))
     monkeypatch.setattr(recommender_dispatcher, "ProgressReporter", NoopProgressReporter)
     with pytest.raises(DatabaseRestoredError) as stopped:
         await recommender_dispatcher.recommender_refresh_dispatcher(db, fake_job())
-    assert len(seen) == 1 == stopped.value.partial_summary["refreshed"]
+    assert seen[-1] == during.id and stopped.value.partial_summary["failed_users"] == []
 
 
 async def test_a_failed_recompute_serves_the_ranking_stored_before(world, monkeypatch):
@@ -352,7 +362,7 @@ async def test_the_row_logs_one_stretch_per_spell_in_it_not_per_recompute(world,
     async def recompute():
         today = next(day)
         monkeypatch.setattr(recommender_service, "utc_today", lambda: today)
-        await recommender_service.ensure_fresh(db, user.id)
+        await recommender_service.ensure_fresh(db, user.id, expose=True)
 
     ranking.rank(a, b)
     await recompute()
@@ -381,7 +391,7 @@ async def test_the_row_is_the_recommended_outside_the_hot_tier(world):
         rc.Tile(a, 1, "ranked", False, None, ()), rc.Tile(b, 2, "recommended", True, "finale", ()),
         rc.Tile(c, 3, "recommended", False, "genre", ()),
     ]
-    await recommender_service.ensure_fresh(db, user.id)
+    await recommender_service.ensure_fresh(db, user.id, expose=True)
     assert (await _stretches(db, user))[0] == [(c, 1)]
     # The audit's Home row is the logged one (`recommender_audit.home_row`).
     assert recommender_audit.home_row(await recommender_service.recommendation_dao.ranking(db, user.id)) == [c]
@@ -399,7 +409,7 @@ async def test_the_anime_page_reads_a_fresh_ranking_without_logging_the_row(worl
     assert out.not_ranked is None and out.recommendation is not None
     assert out.recommendation.verdict is RecommendationVerdict.RECOMMENDED
     assert ranking.calls == 1 and (await _stretches(db, user))[0] == []
-    await recommender_service.ensure_fresh(db, user.id)
+    await recommender_service.ensure_fresh(db, user.id, expose=True)
     assert ranking.calls == 1 and (await _stretches(db, user))[0] == [(anime[0].id, 1)]
 
 

@@ -258,12 +258,14 @@ replay that kept them saw, until a full replay.
 
 ## The exposure log
 
-**The row's exposure is logged as stretches** (`recommendation_exposure`), by the first search
-to read each new ranking, from any page, against the row last logged: an anime entering the row
-opens one under its heading's concept, staying there extends it — its `last_seen_at` and best
-position in the row — and leaving it closes it. A ranking nobody reads logs nothing, the nightly
-refresh's included, so the log grows with turnover, not with reads or nights, and keeps what was
-shown and not picked beside what was.
+**The row's exposure is logged as stretches** (`recommendation_exposure`), by the first read of
+each new ranking by the row's own search (`recommender_service.is_row`), on Home or wherever the
+same search runs, against the row last logged: an anime entering the row opens one under its
+heading's concept, staying there extends it — its `last_seen_at` and best position in the row —
+and leaving it closes it. A ranking nobody reads logs nothing, the nightly refresh's included, and
+neither does any other search reading it, since it shows something other than the row. So the log
+grows with turnover, not with reads or nights, and keeps what was shown and not picked beside what
+was.
 
 ## The nightly refresh
 

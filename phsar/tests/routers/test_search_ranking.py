@@ -67,6 +67,7 @@ from app.models.studio import Studio
 from app.models.tag import Tag
 from app.routers.search import MAX_SEARCH_LIMIT
 from app.schemas.media_filter_schema import MAX_GENRE_GROUPS
+from app.seeders.browse_seeder import CAROUSELS
 from app.services import anime_search_service, media_search_service, recommender_service
 from app.services.media_search_service import media_title_texts
 from app.services.vector_embedding_service import (
@@ -1741,7 +1742,7 @@ async def ranked(db_session, user_auth_headers, monkeypatch):
     admin's ranking runs the other way and holds Unranked, so a search reading anyone's but the
     caller's shows. Second's lines name Third, a galaxy sector and region by id, Third's the
     caller's list."""
-    async def keep(db, user_id):
+    async def keep(*args, **kwargs):
         return None
     monkeypatch.setattr(recommender_service, "ensure_fresh", keep)
     await _make_franchises(db_session, {
@@ -1836,16 +1837,42 @@ async def test_recommended_keeps_the_recommended_outside_the_hot_tier(client, us
     await _fixture_rows(client, user_auth_headers, url=url, expect=rest, recommended=False)
 
 
+@pytest.fixture
+def fresh_calls(monkeypatch):
+    """`ensure_fresh` stubbed: what each call asked to expose."""
+    calls = []
+
+    async def spy(db, user_id, *, expose):
+        calls.append(expose)
+    monkeypatch.setattr(recommender_service, "ensure_fresh", spy)
+    return calls
+
+
 @_BOTH_VIEWS
 @pytest.mark.parametrize(("params", "refreshes"), [
     ({}, False), ({"sort": "your_rating"}, False), ({"sort": "for_you"}, True), ({"recommended": True}, True),
 ], ids=["plain", "your_rating", "for_you", "recommended"])
-async def test_only_a_search_reading_the_ranking_refreshes_it(client, user_auth_headers, monkeypatch, url, params, refreshes):
-    calls = []
-
-    async def spy(db, user_id):
-        calls.append(user_id)
-    monkeypatch.setattr(recommender_service, "ensure_fresh", spy)
+async def test_only_a_search_reading_the_ranking_refreshes_it(client, user_auth_headers, fresh_calls, url, params, refreshes):
     resp = await client.get(url, params={"anime_season": _RANK_SEASON.filter, **params}, headers=user_auth_headers)
     assert resp.status_code == 200, resp.text
-    assert bool(calls) is refreshes
+    assert bool(fresh_calls) is refreshes
+
+
+@pytest.mark.parametrize(("url", "params", "exposes"), [
+    (ANIME_SEARCH_URL, {}, True),
+    (ANIME_SEARCH_URL, {"query": "Fy"}, False),
+    (ANIME_SEARCH_URL, {"recommended": False}, False),
+    (ANIME_SEARCH_URL, {"top_percent": 5}, False),
+    (ANIME_SEARCH_URL, {"sort": "top_rated"}, False),
+    (MEDIA_SEARCH_URL, {}, False),
+    ("/search/anime/uuids", {}, False),
+], ids=["row", "query", "not-recommended", "narrowed", "re-sorted", "media", "uuids"])
+async def test_only_the_rows_own_search_logs_it_as_seen(client, user_auth_headers, fresh_calls, url, params, exposes):
+    """Each search here reads the ranking, so each refreshes it; only the Home row's own, the
+    carousel's params and nothing else, shows the row, so only it logs the row as seen. The params
+    are read off the carousel itself, not `recommender_service._ROW`, so a `_ROW` naming the wrong
+    carousel fails here."""
+    row = next(c for c in CAROUSELS if c.key == "recommended").params
+    resp = await client.get(url, params={**row, **params}, headers=user_auth_headers)
+    assert resp.status_code == 200, resp.text
+    assert fresh_calls == [exposes]

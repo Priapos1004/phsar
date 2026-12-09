@@ -4,6 +4,7 @@ docs/features/recommender.md."""
 import hashlib
 import logging
 import math
+import os
 import time
 from datetime import UTC, datetime
 from functools import partial
@@ -40,9 +41,12 @@ recommendation_dao = RecommendationDAO()
 # The hidden-gem bonus reads the Hidden gems carousel's own thresholds, and a test pins the filters
 # it checks to the carousel's, so the two can't drift.
 HIDDEN_GEM = next(c for c in CAROUSELS if c.key == "hidden-gems").params
-# The recommender's CPU work runs in threads, two at a time: the nightly replay's and a request's
-# beside it, so a burst of stale rankings queues rather than crowding a two-core VM.
-_cpu = anyio.CapacityLimiter(2)
+# The recommender's CPU work runs in threads, one per core and never fewer than two, the nightly
+# replay's and a request's beside it, so a burst of stale rankings queues rather than crowding the
+# cores.
+_cpu = anyio.CapacityLimiter(max(2, os.cpu_count() or 2))
+# The Home row's own search, the one read whose results are the row the exposure log records.
+_ROW = next(c for c in CAROUSELS if c.key == "recommended").params
 # The last catalogue built, under the key `load_catalogue` gives it: every ranking reads one, and
 # building it costs about what a ranking does.
 _catalogue: tuple[tuple, rc.Catalogue] | None = None
@@ -126,10 +130,10 @@ def _own(key: str) -> str | None:
     return own if halves else None
 
 
-async def ensure_fresh(db: AsyncSession, user_id: int, *, expose: bool = True) -> None:
-    """Recompute the user's stored ranking when anything it reads has changed since, and log its
-    Home row as seen once per ranking unless not `expose`: docs/features/recommender.md, "Serving"
-    and "The exposure log". Commits whenever it took the lock."""
+async def ensure_fresh(db: AsyncSession, user_id: int, *, expose: bool = False) -> None:
+    """Recompute the user's stored ranking when anything it reads has changed since, and with
+    `expose` log its Home row as seen once per ranking: docs/features/recommender.md, "Serving" and
+    "The exposure log". Commits whenever it took the lock."""
     inputs = await recommendation_dao.inputs(db, user_id)
     key = _key(inputs)
     stored = await recommendation_dao.stored(db, user_id)
@@ -164,7 +168,8 @@ async def _recompute(
 
 async def refresh(db: AsyncSession, user_id: int, cat: rc.Catalogue) -> recommender_audit.UserAudit:
     """Replay the user's ranking from nothing, logging no exposure: no one has read it yet. Audits it
-    against the ranking it replaces (`recommender_audit.audit`)."""
+    against the ranking it replaces (`recommender_audit.audit`). One transaction, committed once at
+    the end, which the dispatcher's restore check relies on."""
     inputs = await recommendation_dao.inputs(db, user_id)
     stored = await recommendation_dao.lock(db, user_id)
     before = await recommendation_dao.ranking(db, user_id)
@@ -205,7 +210,7 @@ async def for_anime(
     facts = await recommendation_dao.standing(db, user_id, anime_uuid)
     if facts is None:
         raise AnimeNotFoundByUuidError(str(anime_uuid))
-    await ensure_fresh(db, user_id, expose=False)
+    await ensure_fresh(db, user_id)
     ranked = await recommendation_dao.reasons(db, user_id, [facts.anime_id], per_anime=True, name_language=name_language)
     if facts.anime_id in ranked:
         return AnimeRecommendation(recommendation=ranked[facts.anime_id])
@@ -227,10 +232,18 @@ def not_ranked(on_map: bool, aired_main: bool, listed: bool, rated: RatedState |
     return "dropped" if rated is RatedState.DROPPED else "waiting"
 
 
-async def ensure_fresh_for(db: AsyncSession, user_id: int, sort: SortKey | None, filters: CatalogueSearchFilters) -> None:
-    """`ensure_fresh` for a search that reads the ranking."""
+def is_row(query: str, sort: SortKey, filters: CatalogueSearchFilters) -> bool:
+    """Whether an anime search is the Home row's own (`_ROW`), the only one that logs the row as
+    seen: docs/features/recommender.md, "The exposure log"."""
+    return not query and {**filters.model_dump(exclude_defaults=True), "sort": sort} == _ROW
+
+
+async def ensure_fresh_for(
+    db: AsyncSession, user_id: int, sort: SortKey | None, filters: CatalogueSearchFilters, *, expose: bool = False,
+) -> None:
+    """`ensure_fresh` for a search that reads the ranking: `expose` for the row's own (`is_row`)."""
     if sort == SortKey.FOR_YOU or filters.recommended is not None:
-        await ensure_fresh(db, user_id)
+        await ensure_fresh(db, user_id, expose=expose)
 
 
 async def history_start(db: AsyncSession, user_id: int) -> HistoryStart:
