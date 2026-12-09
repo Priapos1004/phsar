@@ -542,8 +542,35 @@ async def test_notify_wakes_idle_worker(tracked_jobs):
         tracked_jobs.append(job_id)
 
         worker.notify()
-        # Generous timeout: this only needs to outlast scheduler jitter on a
-        # loaded CI runner, not measure latency. 2.0s flaked under contention.
+        # Generous: it only needs to outlast scheduler jitter on a loaded runner, not measure latency.
         await asyncio.wait_for(captured.wait(), timeout=5.0)
+    finally:
+        await worker.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_notify_during_the_claim_is_not_lost():
+    """A notify() landing mid-claim makes the worker claim again at once, not after a poll."""
+    claimed_again = asyncio.Event()
+    claims = 0
+
+    async def dispatch_one():
+        nonlocal claims
+        claims += 1
+        if claims == 1:
+            worker.notify()  # a job committed mid-claim
+        else:
+            claimed_again.set()
+        return False
+
+    async def unused(session, job):
+        pass
+
+    worker = JobWorker()
+    worker.register_dispatcher(JobKind.user_scrape, unused)  # start() wants one
+    worker.dispatch_one = dispatch_one
+    await worker.start()
+    try:
+        await asyncio.wait_for(claimed_again.wait(), timeout=5.0)
     finally:
         await worker.stop()
