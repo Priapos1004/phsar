@@ -25,7 +25,6 @@ from app.models.galaxy import GalaxyStar
 from app.models.media import MAIN_STORY_RELATIONS, Media
 from app.models.rating_search import RatingSearch
 from app.models.ratings import Ratings, WatchStatus
-from app.models.watch_event import WatchEvent
 from app.schemas.rating_schema import RatingAttributes
 from app.services.vector_embedding_service import generate_query_embedding
 
@@ -181,22 +180,11 @@ class RatingDAO(BaseDAO[Ratings]):
         return best
 
     async def history(self, db: AsyncSession, user_id: int, *, picker: bool = False) -> list[Row]:
-        """Every rating of the user with its first completion, which says when a completed
-        media was finished (`recommender_compute.event_time` reads both), and with `picker` what
-        the import rule and the history-start picker read of its media; the ledger reads its
-        media off the catalogue."""
-        first_completion = (
-            select(WatchEvent.media_id, func.min(WatchEvent.watched_at).label("watched_at"))
-            .where(WatchEvent.user_id == user_id, WatchEvent.status == WatchStatus.completed)
-            .group_by(WatchEvent.media_id)
-            .subquery()
-        )
+        """Every rating of the user, which `WatchEventDAO.log` dates, and with `picker` what the
+        import rule and the history-start picker read of its media; the ledger reads its media off
+        the catalogue."""
         stmt = (
-            select(
-                Ratings.media_id, Ratings.rating, Ratings.watch_status, Ratings.created_at,
-                first_completion.c.watched_at, Ratings.episodes_watched,
-            )
-            .outerjoin(first_completion, first_completion.c.media_id == Ratings.media_id)
+            select(Ratings.media_id, Ratings.rating, Ratings.episodes_watched)
             .where(Ratings.user_id == user_id)
         )
         if picker:

@@ -8,7 +8,8 @@ and compares anime on the [galaxy map](galaxy.md)'s distance.
 `services/recommender_service.py` (its inputs, and the stored ranking's refresh) ←
 `daos/recommendation_dao.py`
 (the catalogue as the map sees it, the franchise signals readiness reads, the key's inputs, the
-stored ranking, the past it keeps, the exposure log and the watchlist's log), `RatingDAO.history`.
+stored ranking, the past it keeps, the exposure log and the watchlist's log), `RatingDAO.history`
+and `WatchEventDAO.log`.
 `services/recommender_audit.py` audits the nightly refresh, which
 `services/recommender_dispatcher.py` runs. `models/recommendation.py` and
 `models/watchlist_event.py` hold what is stored. Search serves it, and `routers/media.py` one
@@ -19,12 +20,13 @@ anime's of it, the reasons as `schemas/recommendation_schema.py` gives them.
 The order a user watched in is evidence only where it is real. Most users start by rating
 their whole past in a few sittings, so those days carry no order.
 
-**An event is a media finished**: its first completion when completed (an on_hold →
-completed edit counts when it was finished), else when it was rated. One anime's media on
-one day are one event.
+**An event is a media started or finished** (`media_events`): its start, the first status its
+[watch-status log](ratings.md#watch-events-and-rewatch) holds, and its first completion when that
+came later. The start carries the episodes logged before the finish, the finish the rest of its
+watch time; rewatches stay out. One anime's media on one day are one event.
 
-**A day is implausible** when at least `IMPORT_MIN_ANIME` anime were finished on it and
-their watch time exceeds `WATCH_HOURS_PER_DAY` per day since the previous rating day. Time
+**A day is implausible** when at least `IMPORT_MIN_ANIME` anime had an event on it and
+their watch time exceeds `WATCH_HOURS_PER_DAY` per day since the previous day with one. Time
 away earns watch time, so a catch-up after a holiday stays natural, while an import —
 hundreds of hours in a day — does not.
 
@@ -37,9 +39,9 @@ import or not.
 A slow import, a few anime a day, is indistinguishable from watching, so the user can pick the
 rating their history starts at (`history_start_rating_id`); deleting that rating returns them to
 the detected start. A rating rather than a day, because the first natural rating can share its
-day with the import's last: under a pick, ratings before it count for taste only, and its own
-day is judged from it on. `/ratings/history-start` reads and sets it, over the ledger's own
-import rule (`natural_ratings`).
+day with the import's last: under a pick, events before its start count for taste only, and its
+own day is judged from its start on. `/ratings/history-start` reads and sets it, over the
+ledger's own import rule (`natural_events`).
 
 ## Candidates
 
@@ -52,6 +54,9 @@ and is one of:
   pins it to `_rated_state`;
 - listed with an aired media, whatever its state: the list is explicit intent, a planned
   rewatch included.
+
+**A past moment reads each media as it stood then**: its latest status in the log before that
+moment, so a show paused then and finished since was a continuation then.
 
 Finished, unlisted anime are not ranked: complete rewatches are too hard to predict yet.
 
@@ -95,9 +100,10 @@ An ordered value — finale, release, length, entry age, momentum — is kernel-
 a curve κ counts kernel density, a fraction of a pick, so its prior gives way sooner than a
 class's.
 
-**A pick is a run**: consecutive finishes of one anime, whatever the days between, are one
-pick with their watch time summed (`Ledger.runs`). Every count of picks, and every "anime ago"
-a reason names, is in runs.
+**A pick is a run**: consecutive events of one anime, whatever the days between, are one
+pick, dated at its first, with their watch time summed (`Ledger.runs`). A show paused and then
+finished with nothing between is one pick from its start; another anime between makes three.
+Every count of picks, and every "anime ago" a reason names, is in runs.
 
 **One pool, weighted by recency.** The runs within `RECENT_RUNS` of the moment, the older ones,
 and for the taste facets (`TASTE`) the import — each anime rated outside the natural history,
@@ -157,7 +163,7 @@ and its prior is flat: no rhythm until the user shows one.
 **The score** sums every log λ, dueness and bonus, so a candidate's chance of being the next
 pick is its exp over the sum of all of them.
 
-**The run in progress** takes the user's binge rate — at every natural finish that left a next part
+**The run in progress** takes the user's binge rate — at every natural event that left a next part
 watchable, whether they went straight on, under `BINGE_PRIOR` — as its next part's chance of
 being next, and its score is set to match.
 
@@ -221,9 +227,10 @@ entries listed then, each as found, so one listed and removed earlier is absent.
 
 Each user's ranking is stored whole (`recommendations`) — every candidate's rank, verdict,
 tier, heading and lines — beside the key of everything it was computed from
-(`recommendation_state`): the user's ratings' and log events' count, latest change and the sum
-of their media's anime ids (a merge or split moves media between anime without touching those
-rows), the map's stars — a refit replaces every one — the recommender settings,
+(`recommendation_state`): the user's ratings' and watchlist log events' count, latest change
+and the sum of their media's anime ids (a merge or split moves media between anime without
+touching those rows; the watch-status log moves only with a rating, but for a rewatch, which the
+ranking leaves out), the map's stars — a refit replaces every one — the recommender settings,
 `recommender_compute.version()` and the UTC date. A watchlist note edit touches none of them; a
 rating's note edit moves its latest change, so the ranking recomputes, resuming at now. The key
 hashes them in two halves: the user's own (the counts, the latest changes and the settings),
@@ -299,7 +306,8 @@ with no earlier own half to compare against counts as unknown.
 The [binge rate](#the-ranking) is checked against `BINGE_PRIOR`'s mean the same way, unweighted.
 
 **Watch-through** reads the exposure log. A natural pick's window runs from the user's previous
-finish to the pick's own first finish, the time it was chosen in; the pick counts as the row's
+natural event to the pick's own first, the time it was chosen in; a run made only of shows
+finished there and started before it resumes them and is no pick. The pick counts as the row's
 when one of its anime's stretches reaches into that window, at the best place among them and under
 that stretch's heading. Picks count from the user's first stretch on. The summary counts the picks
 and the ones offered, by place on the row (`POSITIONS`) and by heading family.

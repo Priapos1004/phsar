@@ -58,7 +58,7 @@ def test_the_priors_count_the_users_their_prior_predicts_a_pick_for():
     beside the prior as the constants write it. Its picks count from the users whose prior predicts
     one there, pooled and as the range of their own: the first user's half an expected pick at ×4.8 predicts
     2.4, the second's tenth 0.48, which leaves them out. A band without evidence reads none; the
-    binge rate counts from the finishes its 60% predicts one straight on in."""
+    binge rate counts from the events its 60% predicts one straight on in."""
     users = [
         ra.audit("quiet", [], _ranking(evidence=_finale([3, 0, 0, 1], [0.5, 1, 0, 1]), binge=(10, 8)), []),
         ra.audit("quiet", [], _ranking(evidence=_finale([0, 1, 0, 0], [0.1, 0, 0, 1]), binge=(1, 0)), []),
@@ -110,20 +110,19 @@ def test_drift_splits_quiet_from_active_users_and_counts_the_unknown():
     assert ra.summarize([])["drift"]["quiet"] == {"users": 0, "turnover": None, "verdict_changes": None, "rbo": None}
 
 
-def _picks(*runs, rated=()):
-    """A ledger of natural picks, (anime, finished at), every pick's time also a rating's, and a
+def _picks(*runs):
+    """A ledger of natural picks, one event each, (anime, at) or (anime, at, resumed), and a
     catalogue whose rows are the anime ids."""
-    led = SimpleNamespace(
-        runs=[rc.Run(anime, t, 1.0, 0, 0) for anime, t in runs], t=np.array([t for _, t in runs] + list(rated), dtype=float),
-    )
+    natural = [rc.Event(at, anime, 1.0, (), at, *resumed) for anime, at, *resumed in runs]
+    led = SimpleNamespace(natural=natural, runs=[rc.Run(e.row, e.t, 1.0, i, i, e.resumed) for i, e in enumerate(natural)])
     return led, SimpleNamespace(anime_id=np.arange(10))
 
 
-def test_a_pick_is_the_rows_when_it_sat_on_a_row_since_the_rating_before_it():
-    """The log begins with its first stretch, at 50: anime 2, finished at 40, is no pick of its, and
-    anime 1, finished at 60, sat on the row. Anime 3's two stretches both reach into its window
-    (60, 100]: the better place counts, with its concept. Anime 4 was last seen before the rating
-    before it, anime 5 first shown after its finish: neither was on a row it was picked from."""
+def test_a_pick_is_the_rows_when_it_sat_on_a_row_since_the_event_before_it():
+    """The log begins with its first stretch, at 50: anime 2, picked at 40, is no pick of its, and
+    anime 1, picked at 60, sat on the row. Anime 3's two stretches both reach into its window
+    (60, 100]: the better place counts, with its concept. Anime 4 was last seen before the event
+    before it, anime 5 first shown after it was picked: neither was on a row it was picked from."""
     led, cat = _picks((2, 40), (1, 60), (3, 100), (4, 120), (5, 140))
     stretches = [ra.Stretch(*s) for s in [
         (1, 9, "genre", 50, 55), (3, 12, "mal", 50, 70), (3, 4, "watchlist", 80, 90),
@@ -131,6 +130,15 @@ def test_a_pick_is_the_rows_when_it_sat_on_a_row_since_the_rating_before_it():
     ]]
     assert ra.watch_through(led, cat, stretches) == [(9, "genre"), (4, "watchlist"), None, None]
     assert ra.watch_through(led, cat, []) == []
+
+
+def test_a_paused_show_is_picked_when_it_was_started_and_its_resumption_is_no_pick():
+    """Anime 1 rated on hold at 100 and on the row from 104: started before the row showed it.
+    Anime 2 at 150, then anime 1 finished at 200, a resumption: no pick, though the row showed it
+    then."""
+    led, cat = _picks((1, 100), (2, 150), (1, 200, True))
+    stretches = [ra.Stretch(*s) for s in [(3, 5, "genre", 50, 60), (1, 1, "genre", 104, 300)]]
+    assert ra.watch_through(led, cat, stretches) == [None, None]
 
 
 def test_watch_through_counts_the_picks_offered_by_place_and_family():

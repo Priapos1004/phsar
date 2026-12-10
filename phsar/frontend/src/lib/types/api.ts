@@ -500,7 +500,7 @@ export interface HistoryStartRating {
 	name_eng: string | null;
 	name_jap: string | null;
 	cover_image: string | null;
-	/** When it was finished: a timestamp. */
+	/** When it was rated: a timestamp. */
 	at: string;
 }
 

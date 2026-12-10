@@ -181,8 +181,8 @@ class AnimeRatingCoverage(BaseModel):
 
 
 class HistoryStartRating(BaseModel):
-    """One rating the history can start at: its media's titles and cover, and when it was
-    finished (`recommender_compute.event_time`)."""
+    """One rating the history can start at: its media's titles and cover, and when it was rated,
+    its first status logged."""
     uuid: UUID
     title: str
     name_eng: str | None
@@ -192,8 +192,8 @@ class HistoryStartRating(BaseModel):
 
 
 class HistoryStart(BaseModel):
-    """`/ratings/history-start`: every rating in the order finished, the first one the import
-    rule counts in the user's own order, and the one the user chose (null for none)."""
+    """`/ratings/history-start`: every rating in the order rated, the first one the import rule
+    counts in the user's own order, and the one the user chose (null for none)."""
     detected: UUID | None
     chosen: UUID | None
     ratings: list[HistoryStartRating]

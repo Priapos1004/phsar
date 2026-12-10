@@ -1,4 +1,4 @@
-from sqlalchemy import func, select
+from sqlalchemy import Row, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.daos.base_dao import BaseDAO
@@ -18,6 +18,14 @@ class WatchEventDAO(BaseDAO[WatchEvent]):
         return await self.create(db, WatchEvent(
             user_id=user_id, media_id=media_id, status=WatchStatus.completed, episodes_watched=episodes_watched,
         ))
+
+    async def log(self, db: AsyncSession, user_id: int) -> list[Row]:
+        """The user's whole log, `(media_id, watched_at, status, episodes_watched)` in time order."""
+        stmt = (
+            select(WatchEvent.media_id, WatchEvent.watched_at, WatchEvent.status, WatchEvent.episodes_watched)
+            .where(WatchEvent.user_id == user_id).order_by(WatchEvent.watched_at, WatchEvent.id)
+        )
+        return list((await db.execute(stmt)).all())
 
     async def counts_for_user_media_ids(
         self, db: AsyncSession, user_id: int, media_ids: list[int]

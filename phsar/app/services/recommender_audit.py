@@ -81,7 +81,7 @@ class UserAudit(NamedTuple):
     verdict_changes: int  # among anime in both rankings
     rbo: float | None  # over the whole order; None when both are empty
     priors: dict[tuple[str, str], tuple[float, float, float]]  # (factor, class) → O, E, Σ E·prior
-    binge: tuple[int, int]  # the finishes that left a next part watchable, and those gone straight on from
+    binge: tuple[int, int]  # the natural events that left a next part watchable, and those gone straight on from
     picks: list[Pick]  # `watch_through`
 
 
@@ -135,9 +135,9 @@ def watch_through(led: rc.Ledger, cat: rc.Catalogue, stretches: Sequence[Stretch
     start = min((s.opened for s in stretches), default=math.inf)
     picks: list[Pick] = []
     for run in led.runs:
-        if run.t < start:
+        if run.t < start or run.resumed:
             continue
-        since = float(led.t[led.t < run.t].max(initial=-math.inf))
+        since = max((e.end for e in led.natural[:run.first]), default=-math.inf)
         on = [s for s in by_anime.get(int(cat.anime_id[run.row]), ()) if s.opened <= run.t and s.seen >= since]
         best = min(on, key=lambda s: s.place, default=None)
         picks.append(None if best is None else (best.place, best.concept))

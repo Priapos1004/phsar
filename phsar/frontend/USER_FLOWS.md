@@ -603,7 +603,7 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 
 ### 10.4 Recommendations (Recommendations tab)
 - "Recommendations" card, "What your recommendations learn from"
-- **Rating history starts** ⓘ: the rating your own watching order starts at, so the ratings you added in bulk when you joined don't read as an order; ratings before it still count for your taste. A row shows the start in use: cover, title, the day it was finished, and "detected" or "your pick"
+- **Rating history starts** ⓘ: the rating your own watching order starts at, so the ratings you added in bulk when you joined don't read as an order; ratings before it still count for your taste. A row shows the start in use: cover, title, the day it was rated, and "detected" or "your pick"
   - **Change** opens a search over every rating, newest first, under day headings, each with its cover and **Start here**. It opens at the start in use, and what is older than it is dimmed. **Close**, or a pick, folds it away; the button keeps its width either way
   - Picking the detected rating, or **Use detected** (shown beside a pick of another), returns to the detected start. After a pick, the detected rating carries a "detected" tag in the list
   - On a phone the row's buttons take a line of their own under the cover and title
@@ -811,7 +811,7 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 | `/ratings/bulk-delete` | POST | Bulk delete ratings from anime detail |
 | `/ratings/{uuid}` | DELETE | Delete a rating |
 | `/ratings/spoiler-visibility` | GET | Layout auth (fetch visible media UUIDs for spoiler protection) |
-| `/ratings/history-start` | GET | Settings page, Recommendations tab (non-guests): every rating in the order finished, with the detected and the chosen history start (10.4) |
+| `/ratings/history-start` | GET | Settings page, Recommendations tab (non-guests): every rating in the order rated, with the detected and the chosen history start (10.4) |
 | `/ratings/history-start` | PUT | Settings page, Recommendations tab: start the history at a rating, or `null` for the detected start; answers 204, and the card moves its own pick |
 | `/watchlist/media-tags` | GET | Layout auth + after any watchlist mutation (bookmark icon-state + per-media list color); the Galaxy's Find picks read its priority |
 | `/watchlist/tags` | GET | Login (layout) + the watchlist **Lists** tab on mount + dialogs. Not on every `/watchlist` visit: only that tab reads the per-list entry counts, and it mounts on demand |

@@ -57,8 +57,13 @@ def _catalogue(stars, media):
     return rc.catalogue(stars, media, chronological_media_key)
 
 
+def _logged(media_id, *log, rating=7.0):
+    """A rating with its log, (time, status, episodes) in order."""
+    return rc.RatingRow(media_id, rating, None, log)
+
+
 def _rating(media_id, at, status="completed", rating=7.0):
-    return rc.RatingRow(media_id, rating, status, at, at if status == "completed" else None, None)
+    return _logged(media_id, (at, status, None), rating=rating)
 
 
 def _ledger(cat, ratings, listings=(), franchise=None):
@@ -113,11 +118,33 @@ def test_a_start_chosen_on_an_import_day_counts_that_day_from_the_chosen_rating_
     assert [int(cat.anime_id[e.row]) for e in led.natural] == [6]
 
 
-def test_a_completed_media_counts_when_it_was_finished():
-    """An on_hold → completed edit is stamped by its first completion, not the rating."""
-    paused_then_done = rc.RatingRow(1, 7.0, "completed", T0, T0 + 3 * DAY, None)
-    assert rc.event_time(paused_then_done) == T0 + 3 * DAY
-    assert rc.event_time(rc.RatingRow(1, 7.0, "on_hold", T0, None, None)) == T0
+def test_a_pause_and_its_completion_are_one_pick_dated_at_the_pause():
+    """Paused at 5 of 12 episodes, finished three days later with nothing between: two events, the
+    start carrying the 5 episodes and the finish the other 7, and one run dated at the start. A
+    rewatch adds nothing."""
+    cat = _franchise_catalogue()
+    led = _ledger(cat, [_logged(40, (T0, "on_hold", 5), (T0 + 3 * DAY, "completed", 12), (T0 + 9 * DAY, "completed", 12))])
+    assert [(e.t, e.hours, e.resumed) for e in led.natural] == [
+        (T0, pytest.approx(2.0), False), (T0 + 3 * DAY, pytest.approx(2.8), True),
+    ]
+    assert [(int(cat.anime_id[r.row]), r.t, r.resumed) for r in led.runs] == [(4, T0, False)]
+
+
+def test_another_anime_between_a_pause_and_its_completion_makes_three_picks():
+    cat = _franchise_catalogue()
+    led = _ledger(cat, [_logged(40, (T0, "on_hold", 5), (T0 + 3 * DAY, "completed", 12)), _rating(10, T0 + DAY)])
+    assert [(int(cat.anime_id[r.row]), r.resumed) for r in led.runs] == [(4, False), (1, False), (4, True)]
+
+
+def test_a_past_moment_reads_each_media_as_it_stood_then():
+    """S1 of anime 2 paused, then dropped a week later: a candidate in between, none after."""
+    cat = _franchise_catalogue()
+    led = _ledger(cat, [_logged(20, (T0, "on_hold", 3), (T0 + 7 * DAY, "dropped", 3))])
+
+    def candidate(t):
+        return cat.row_of[2] in rc._moment(cat, led, t, None, {None: 0}, now=False).C
+
+    assert candidate(T0 + DAY) and not candidate(T0 + 8 * DAY)
 
 
 # --- Candidates and commitment ------------------------------------------------------------------------
@@ -584,8 +611,8 @@ def test_one_stars_continuation_is_the_catalogues(make):
     led = _ledger(cat, ratings)
     seen = set()
     for T in sorted({*led.t.tolist(), *(led.t - 1).tolist(), T0}):
-        b = led.t <= T
-        whole = rc.state(cat, T, led.position[b], led.status[b]).continuation
+        _, rated, status, _ = rc._as_of(led, T, inclusive=True)
+        whole = rc.state(cat, T, rated, status).continuation
         for row in range(len(cat.anime_id)):
             assert rc._continues(cat, led, T, row) == whole[row], (T, row)
             seen.add(bool(whole[row]))

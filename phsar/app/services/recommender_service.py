@@ -6,6 +6,7 @@ import logging
 import math
 import os
 import time
+from collections import defaultdict
 from datetime import UTC, datetime
 from functools import partial
 from typing import NamedTuple
@@ -21,6 +22,7 @@ from app.daos.job_dao import JobDAO
 from app.daos.rating_dao import RatingDAO
 from app.daos.recommendation_dao import CATALOGUE_INPUTS, RecommendationDAO
 from app.daos.search_filters import utc_today
+from app.daos.watch_event_dao import WatchEventDAO
 from app.exceptions import AnimeNotFoundByUuidError, RatingNotFoundError
 from app.models.job import JobKind, JobStatus
 from app.models.user_settings import NameLanguage
@@ -38,6 +40,7 @@ from app.services.user_settings_service import settings_row
 logger = logging.getLogger(__name__)
 rating_dao = RatingDAO()
 recommendation_dao = RecommendationDAO()
+watch_event_dao = WatchEventDAO()
 # The hidden-gem bonus reads the Hidden gems carousel's own thresholds, and a test pins the filters
 # it checks to the carousel's, so the two can't drift.
 HIDDEN_GEM = next(c for c in CAROUSELS if c.key == "hidden-gems").params
@@ -78,15 +81,19 @@ async def load_log_start(db: AsyncSession) -> float:
     return start.timestamp() if start else math.inf
 
 
-def _rating_row(r: Row) -> rc.RatingRow:
-    return rc.RatingRow(
-        r.media_id, r.rating, r.watch_status.value, r.created_at.timestamp(),
-        r.watched_at.timestamp() if r.watched_at else None, r.episodes_watched,
-    )
+async def _rated(db: AsyncSession, user_id: int, *, picker: bool = False) -> list[tuple[rc.RatingRow, Row]]:
+    """Each rating as `recommender_compute` takes it, its log attached, beside its row."""
+    logs: dict[int, list[tuple[float, str, int | None]]] = defaultdict(list)
+    for e in await watch_event_dao.log(db, user_id):
+        logs[e.media_id].append((e.watched_at.timestamp(), e.status.value, e.episodes_watched))
+    return [
+        (rc.RatingRow(r.media_id, r.rating, r.episodes_watched, tuple(logs[r.media_id])), r)
+        for r in await rating_dao.history(db, user_id, picker=picker)
+    ]
 
 
 async def load_history(db: AsyncSession, user_id: int) -> History:
-    ratings = [_rating_row(r) for r in await rating_dao.history(db, user_id)]
+    ratings = [row for row, _ in await _rated(db, user_id)]
     listings = rc.listings_from_log([
         (e.media_id, e.kind.value, e.priority, e.tag, e.at.timestamp())
         for e in await recommendation_dao.watchlist_events(db, user_id)
@@ -108,7 +115,7 @@ async def load_ledger(db: AsyncSession, cat: rc.Catalogue, user_id: int, history
     """One user's history as `recommender_compute` takes it; `history_start` as
     `RecommendationDAO.inputs` carries it."""
     h = await load_history(db, user_id)
-    override = next((rc.event_time(r) for r in h.ratings if r.media_id == history_start), None)
+    override = next((r.start for r in h.ratings if r.media_id == history_start), None)
     led = partial(rc.ledger, cat, h.ratings, h.listings, override, franchise=h.franchise,
                   listed_from=await load_log_start(db))
     return await anyio.to_thread.run_sync(led, limiter=_cpu)
@@ -250,30 +257,25 @@ async def history_start(db: AsyncSession, user_id: int) -> HistoryStart:
     """`/ratings/history-start`'s answer: the import rule over the user's ratings alone, without
     the catalogue the ranking reads. Only anime on the map count, as they do for the ranking."""
     chosen = (await settings_row(db, user_id)).history_start_rating_id
-    timed = sorted(
-        ((rc.event_time(_rating_row(r)), r) for r in await rating_dao.history(db, user_id, picker=True)),
-        key=lambda tr: (tr[0], tr[1].id),
-    )
-    mapped = [(t, r) for t, r in timed if r.on_map]
+    timed = sorted(await _rated(db, user_id, picker=True), key=lambda rr: (rr[0].start, rr[1].id))
+    mapped = [(row, r) for row, r in timed if r.on_map]
 
     def column(value) -> np.ndarray:
         return np.array([value(r) for _, r in mapped], dtype=float)
 
-    hours = rc.watch_hours(
-        column(lambda r: math.nan if r.episodes_watched is None else r.episodes_watched),
-        column(lambda r: r.episodes or math.nan),
-        column(lambda r: r.duration_seconds or math.nan),
+    of, t, hours, _ = rc.media_events(
+        [row for row, _ in mapped], column(lambda r: r.episodes or math.nan), column(lambda r: r.duration_seconds or math.nan),
     )
-    keep, _ = rc.natural_ratings(np.array([t for t, _ in mapped], dtype=float), hours, [r.anime_id for _, r in mapped], None)
+    keep, _ = rc.natural_events(t, hours, [mapped[i][1].anime_id for i in of.tolist()], None)
     return HistoryStart(
-        detected=next((r.uuid for (_, r), natural in zip(mapped, keep.tolist(), strict=True) if natural), None),
+        detected=next((mapped[i][1].uuid for i in of[keep].tolist()), None),
         chosen=next((r.uuid for _, r in timed if r.id == chosen), None),
         ratings=[
             HistoryStartRating(
                 uuid=r.uuid, title=r.title, name_eng=r.name_eng, name_jap=r.name_jap, cover_image=r.cover_image,
-                at=datetime.fromtimestamp(t, UTC),
+                at=datetime.fromtimestamp(row.start, UTC),
             )
-            for t, r in timed
+            for row, r in timed
         ],
     )
 

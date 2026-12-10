@@ -114,7 +114,7 @@ export function driftOption(trend: RecommenderNight[], metric: DriftMetric, colo
 }
 
 export const WATCH_TIP =
-	"How often users picked an anime their Home row was showing. A pick counts when the anime was on the row at any point between the user's previous finish and their first finish of it, the time they chose it in. Each user counts from the first time their row was shown.";
+	"How often users picked an anime their Home row was showing. A pick counts when the anime was on the row at any point between the user's previous start or finish and their start of it, the time they chose it in; finishing a show started earlier is no pick. Each user counts from the first time their row was shown.";
 export const PLACE_TIP = 'The best place a pick held on a row while it was chosen.';
 export const FAMILY_TIP =
 	"The family of the heading it held that place under. A tile without a heading counts in none, so these can sum to fewer than the offered picks.";
@@ -133,7 +133,7 @@ export const FACTOR: Record<string, { label: string; tip: string }> = {
 	entry_age: { label: 'Entry age', tip: 'Anime picked since the watchlist entry was listed or its priority last raised.' },
 	finale_fresh: { label: 'Finale, fresh start', tip: 'Days since the finale, for an anime that starts a franchise for the user.' },
 	finale_sequel: { label: 'Finale, continuation', tip: "Days since the finale, for a franchise's next part." },
-	binge: { label: 'Next part', tip: 'Going straight on at a finish that left a next part watchable.' },
+	binge: { label: 'Next part', tip: 'Going straight on whenever the user stopped with more of an anime left to watch.' },
 };
 
 /** Where the users' pooled picks sit against the prior: coloured once they are a clear step off it,
