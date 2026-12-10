@@ -38,7 +38,6 @@ from app.daos.anime_dao import AnimeDAO
 from app.daos.media_dao import MediaDAO
 from app.daos.rating_dao import RatingDAO, _note_distance, note_cutoff
 from app.daos.search_filters import (
-    ASCENDING_SORTS,
     _escape_like,
     description_cutoff,
     weighted_mean_score_expr,
@@ -66,7 +65,11 @@ from app.models.recommendation import Recommendation, RecommendationVerdict
 from app.models.studio import Studio
 from app.models.tag import Tag
 from app.routers.search import MAX_SEARCH_LIMIT
-from app.schemas.media_filter_schema import MAX_GENRE_GROUPS
+from app.schemas.media_filter_schema import (
+    ASCENDING_SORTS,
+    MAX_GENRE_GROUPS,
+    UNDIRECTED_SORTS,
+)
 from app.seeders.browse_seeder import CAROUSELS
 from app.services import anime_search_service, media_search_service, recommender_service
 from app.services.media_search_service import media_title_texts
@@ -782,7 +785,8 @@ def _daily_order(day: date) -> list[str]:
 async def test_random_sort_is_one_order_per_day(
     client, user_auth_headers, admin_auth_headers, db_session, monkeypatch, url,
 ):
-    """Every viewer gets the same order on a day, and another day gets another."""
+    """Every viewer gets the same order on a day, whatever direction a link asks for, and
+    another day gets another."""
     for offset, uuid in enumerate(_DAY_UUIDS):
         await _make_single(db_session, mal_id=87641 + offset, title=f"Shuffled {uuid}", uuid=uuid)
     first, second = date(2026, 1, 1), date(2026, 1, 2)
@@ -790,9 +794,9 @@ async def test_random_sort_is_one_order_per_day(
 
     for day in (first, second):
         monkeypatch.setattr(search_filters, "utc_today", lambda day=day: day)
-        for headers in (user_auth_headers, admin_auth_headers):
+        for headers, direction in ((user_auth_headers, {}), (admin_auth_headers, {"sort_dir": "asc"})):
             ordered = await _ordered_fixture_titles(
-                client, headers, url=url, expect=set(_daily_order(day)), sort="random",
+                client, headers, url=url, expect=set(_daily_order(day)), sort="random", **direction,
             )
             assert ordered == _daily_order(day)
 
@@ -946,16 +950,26 @@ async def test_aired_sort_is_the_latest_finished_main_season(client, user_auth_h
 
 
 CLIENT_SEARCH = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "utils" / "search.ts"
-# Anchored and `export`-pinned, as test_ratings.py reads `ratingLimits.ts`.
-_CLIENT_ASCENDING = re.compile(r"^export const ASCENDING_SORTS: SortKey\[\] = \[(.*)\];$", re.M)
+
+
+def _client_sort_keys(name: str) -> set[str]:
+    """The keys of `search.ts`' one-line `SortKey[]` constant `name`: anchored and
+    `export`-pinned, as test_ratings.py reads `ratingLimits.ts`."""
+    match = re.search(rf"^export const {name}: SortKey\[\] = \[(.*)\];$", CLIENT_SEARCH.read_text(), re.M)
+    assert match, f"no {name} line in {CLIENT_SEARCH}"
+    return {key.strip(" '") for key in match.group(1).split(",")}
 
 
 def test_the_search_menu_knows_which_sorts_ascend():
     """The menu names a sort's direction before the backend has ordered anything, so its
     default directions must be the backend's."""
-    match = _CLIENT_ASCENDING.search(CLIENT_SEARCH.read_text())
-    assert match, f"no ASCENDING_SORTS line in {CLIENT_SEARCH}"
-    assert {key.strip(" '") for key in match.group(1).split(",")} == {key.value for key in ASCENDING_SORTS}
+    assert _client_sort_keys("ASCENDING_SORTS") == {key.value for key in ASCENDING_SORTS}
+
+
+def test_the_search_menu_knows_which_sorts_take_no_direction():
+    """A key the menu offers a direction for must take one here, and one it offers none for
+    must ignore a direction a link carries, or the link lists what the menu can't name."""
+    assert _client_sort_keys("UNDIRECTED_SORTS") == {key.value for key in UNDIRECTED_SORTS}
 
 
 _CLIENT_SEE_ALL = re.compile(r"^export const SEE_ALL_LIMIT = (\d+);$", re.M)
@@ -1785,18 +1799,20 @@ async def ranked(db_session, user_auth_headers, monkeypatch):
     return ids
 
 
-@pytest.mark.parametrize(("url", "sort_dir", "ranked_order"), [
-    (ANIME_SEARCH_URL, None, ["Fy First", "Fy Second", "Fy Third"]),
-    (ANIME_SEARCH_URL, "desc", ["Fy Third", "Fy Second", "Fy First"]),
-    (MEDIA_SEARCH_URL, None, ["Fy First", "Fy First S2", "Fy Second", "Fy Third"]),
-    (MEDIA_SEARCH_URL, "desc", ["Fy Third", "Fy Second", "Fy First", "Fy First S2"]),
-], ids=["anime", "anime_desc", "media", "media_desc"])
-async def test_for_you_follows_the_stored_ranking(client, user_auth_headers, ranked, url, sort_dir, ranked_order):
-    """Rank order by default, unranked last either way; at the media grain one anime's media
-    keep their watching order within its place, whichever way the ranks run."""
-    params = {"sort": "for_you"} | ({"sort_dir": sort_dir} if sort_dir else {})
+@pytest.mark.parametrize(("url", "ranked_order"), [
+    (ANIME_SEARCH_URL, ["Fy First", "Fy Second", "Fy Third"]),
+    (MEDIA_SEARCH_URL, ["Fy First", "Fy First S2", "Fy Second", "Fy Third"]),
+], ids=["anime", "media"])
+async def test_for_you_follows_the_stored_ranking(client, user_auth_headers, ranked, url, ranked_order):
+    """Rank order whatever direction a link asks for (docs/features/search.md#sorting),
+    unranked last; at the media grain one anime's media keep their watching order within its
+    place."""
     expected = [*ranked_order, *(["Fy Unranked S2", "Fy Unranked"] if url == MEDIA_SEARCH_URL else ["Fy Unranked"])]
-    assert await _ordered_fixture_titles(client, user_auth_headers, url=url, expect=set(expected), **params) == expected
+    for direction in ({}, {"sort_dir": "desc"}):
+        ordered = await _ordered_fixture_titles(
+            client, user_auth_headers, url=url, expect=set(expected), sort="for_you", **direction,
+        )
+        assert ordered == expected, direction
 
 
 @_BOTH_VIEWS

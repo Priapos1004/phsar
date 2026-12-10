@@ -14,7 +14,9 @@ from app.models.users import Users
 from app.schemas.anime_schema import AnimeSearchResult
 from app.schemas.media_filter_schema import (
     ANIME_RATED_STATES,
+    ASCENDING_SORTS,
     MEDIA_RATED_STATES,
+    UNDIRECTED_SORTS,
     CatalogueSearchFilters,
     GenreFilter,
     MatchMode,
@@ -41,9 +43,17 @@ router = APIRouter(prefix="/search", tags=["search"])
 # The most one search returns.
 MAX_SEARCH_LIMIT = 1000
 SearchLimit = Annotated[int, Query(ge=1, le=MAX_SEARCH_LIMIT, description="How many results to return.")]
+
+
+def _named(keys: frozenset[SortKey]) -> str:
+    """`keys` for the description, read off the sets the ordering uses so it can't drift from them."""
+    names = [f"`{key.value}`" for key in SortKey if key in keys]
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+
+
 SortDirParam = Annotated[SortDir | None, Query(
-    description="Direction; by default `title` and `release` ascend and the rest descend. "
-    "Ignored with `relevance`.",
+    description=f"Direction; by default {_named(ASCENDING_SORTS)} ascend and the rest "
+    f"descend. Ignored with {_named(UNDIRECTED_SORTS)}, which each order one way only.",
 )]
 
 

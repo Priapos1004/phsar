@@ -248,8 +248,12 @@ export const SORT_OPTIONS: SortOption[] = [
 export const PERSONAL_SORTS = SORT_OPTIONS.filter((o) => o.guest).map((o) => o.value);
 
 // The keys the backend ascends unless told otherwise; the rest descend. One line, because
-// a backend test reads it against `search_filters.ASCENDING_SORTS`.
+// a backend test reads it against `media_filter_schema.ASCENDING_SORTS`.
 export const ASCENDING_SORTS: SortKey[] = ['title', 'release', 'for_you'];
+
+// The keys offered without a `dir`, which the backend orders its one way whatever `sort_dir`
+// says. One line, because a backend test reads it against `media_filter_schema.UNDIRECTED_SORTS`.
+export const UNDIRECTED_SORTS: SortKey[] = ['relevance', 'random', 'for_you'];
 
 /** The sorts the menu offers: Best match only with a query to match. */
 export function offeredSorts(params: MediaSearchFilters): SortOption[] {
@@ -263,7 +267,8 @@ export function effectiveSort(params: MediaSearchFilters): { sort: SortKey; opti
 	const sort = requested === 'relevance' && !params.query?.trim() ? 'top_rated' : requested;
 	const option = SORT_OPTIONS.find((o) => o.value === sort)!;
 	if (!option.dir) return { sort, option, dir: null };
-	const dir = requested === 'relevance' ? undefined : params.sort_dir;
+	// The requested key, as the backend checks it: relevance read as top rated takes no direction.
+	const dir = UNDIRECTED_SORTS.includes(requested) ? undefined : params.sort_dir;
 	return { sort, option, dir: dir ?? (ASCENDING_SORTS.includes(sort) ? 'asc' : 'desc') };
 }
 

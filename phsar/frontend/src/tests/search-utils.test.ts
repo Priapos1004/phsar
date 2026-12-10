@@ -12,6 +12,8 @@ import {
 	omitKeys,
 	readsOwnData,
 	sortLine,
+	SORT_OPTIONS,
+	UNDIRECTED_SORTS,
 	unusualAnnouncedType,
 	stripForGuest,
 	withQuery,
@@ -252,6 +254,10 @@ describe('effectiveSort', () => {
 
 	it('gives a shuffle no direction', () => {
 		expect(effectiveSort({ ...BASE, sort: 'random', sort_dir: 'asc' })).toMatchObject({ sort: 'random', dir: null });
+	});
+
+	it('offers a direction on every sort the backend takes one for', () => {
+		expect(new Set(SORT_OPTIONS.filter((o) => !o.dir).map((o) => o.value))).toEqual(new Set(UNDIRECTED_SORTS));
 	});
 
 	it("takes each key's default direction unless one is set", () => {

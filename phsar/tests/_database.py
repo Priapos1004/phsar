@@ -18,6 +18,10 @@ from app.core.db import async_session_maker, engine
 from app.seeders.genre_seeder import seed_genres
 from app.seeders.user_seeder import seed_admin_user
 
+# Postgres' NAMEDATALEN less one: fixed when the server is compiled, so a build that changes it
+# is not one this suite runs against.
+MAX_IDENTIFIER_BYTES = 63
+
 
 def alembic_config() -> Config:
     """The deploy's own `alembic.ini`, so the suite replays the chain the way a deploy does."""
@@ -39,6 +43,11 @@ def build() -> None:
     name = engine.url.database
     if name != settings.DB_NAME or not name.endswith("_test"):
         raise RuntimeError(f"Refusing to rebuild {name!r}: the suite only drops its own database, named *_test.")
+    # Postgres cuts a longer identifier to its first 63 bytes without an error, so a longer
+    # name would drop whatever those bytes name: the dev database itself when the configured
+    # DB_NAME is 63 bytes, one database every worker shares when it is a few less.
+    if len(name.encode()) > MAX_IDENTIFIER_BYTES:
+        raise RuntimeError(f"Refusing to rebuild {name!r}: Postgres would truncate it to {MAX_IDENTIFIER_BYTES} bytes.")
     asyncio.run(_recreate(name))
     # Between the two loops: `alembic/env.py` runs its own.
     upgrade(alembic_config(), "head")

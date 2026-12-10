@@ -46,6 +46,16 @@ class SortDir(str, Enum):
     DESC = "desc"
 
 
+# The keys that ascend unless a direction is given; the rest descend. The search menu's
+# `ASCENDING_SORTS` (frontend lib/utils/search.ts) mirrors it, pinned by
+# `test_the_search_menu_knows_which_sorts_ascend`.
+ASCENDING_SORTS = frozenset({SortKey.TITLE, SortKey.RELEASE, SortKey.FOR_YOU})
+# The keys that order one way whatever `sort_dir` says: docs/features/search.md#sorting. The
+# menu's `UNDIRECTED_SORTS` mirrors it, pinned by
+# `test_the_search_menu_knows_which_sorts_take_no_direction`.
+UNDIRECTED_SORTS = frozenset({SortKey.RELEVANCE, SortKey.RANDOM, SortKey.FOR_YOU})
+
+
 class SortValueFields(BaseModel):
     """What a search result's sort orders it by, on both grains' results — each set only
     under that sort (`filter_service.sort_values`)."""

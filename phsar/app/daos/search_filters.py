@@ -44,6 +44,8 @@ from app.models.media_studio import MediaStudio
 from app.models.studio import Studio
 from app.models.user_settings import NameLanguage
 from app.schemas.media_filter_schema import (
+    ASCENDING_SORTS,
+    UNDIRECTED_SORTS,
     CatalogueSearchFilters,
     GenreFilter,
     GenreGroup,
@@ -755,11 +757,6 @@ def utc_today() -> date:
     return datetime.now(UTC).date()
 
 
-# The keys that ascend unless a direction is given; the rest descend. The search menu's
-# `ASCENDING_SORTS` (frontend lib/utils/search.ts) mirrors it, pinned by
-# `test_the_search_menu_knows_which_sorts_ascend`.
-ASCENDING_SORTS = frozenset({SortKey.TITLE, SortKey.RELEASE, SortKey.FOR_YOU})
-
 
 def ranked_by(sort: SortKey, query: str) -> SortKey:
     """What a search is ordered by, for the ORDER BY and the value a card shows alike:
@@ -790,7 +787,7 @@ def sort_order(
     ranked = ranked_by(sort, query)
     if ranked == SortKey.RELEVANCE:
         return None
-    if ranked != sort:
+    if sort in UNDIRECTED_SORTS:
         sort_dir = None
     sort = ranked
     model: type[Anime] | type[Media] = Anime if having else Media
