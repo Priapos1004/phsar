@@ -15,7 +15,6 @@
 	import type { AnimeDetail, AnimeMediaItem, AnimeRecommendation, RatingOut } from '$lib/types/api';
 	import RatingsOverview from '$lib/components/RatingsOverview.svelte';
 	import BulkRateDialog from '$lib/components/BulkRateDialog.svelte';
-	import DeleteWatchHistoryToggle from '$lib/components/DeleteWatchHistoryToggle.svelte';
 	import BackLink from '$lib/components/BackLink.svelte';
 	import SearchLinks from '$lib/components/SearchLinks.svelte';
 	import GenreBadges from '$lib/components/GenreBadges.svelte';
@@ -117,7 +116,6 @@
 
 	let bulkDeleting = $state(false);
 	let bulkDeleteError = $state('');
-	let bulkDeleteHistory = $state(false);
 
 	// A not-yet-aired media stays selectable (the selection also drives the bulk
 	// watchlist), but it can't be rated — so bulk rating excludes it and warns.
@@ -143,18 +141,17 @@
 		[...selectedUuids].filter(uuid => $watchlistTags.has(uuid)).length
 	);
 
-	// Watch-history footprint of the current selection, surfaced in the bulk-delete dialog
-	// so the user makes an informed keep-vs-erase choice instead of silently keeping.
-	let selectedHistoryCount = $derived(
-		userRatingsList.filter(r => selectedUuids.has(r.media_uuid) && r.watched_count > 0).length
-	);
+	// A rating's watch history goes with it, so the bulk-delete dialog names the rewatches
+	// among what it destroys.
 	let selectedRewatchedCount = $derived(
 		userRatingsList.filter(r => selectedUuids.has(r.media_uuid) && r.watched_count > 1).length
 	);
 	// Built as an expression (not an inline {#if}) so the leading space survives Svelte's
 	// static-text whitespace trimming.
 	let rewatchedNote = $derived(
-		selectedRewatchedCount > 0 ? ` (${selectedRewatchedCount} watched more than once)` : ''
+		selectedRewatchedCount > 0
+			? ` ${selectedRewatchedCount} of them ${selectedRewatchedCount === 1 ? 'was' : 'were'} watched more than once.`
+			: ''
 	);
 
 	let showNoteDialog = $state(false);
@@ -217,8 +214,7 @@
 		bulkDeleteError = '';
 
 		try {
-			const qs = bulkDeleteHistory ? '?delete_watch_history=true' : '';
-			await api.post(`/ratings/bulk-delete${qs}`, { media_uuids: [...selectedUuids] });
+			await api.post('/ratings/bulk-delete', { media_uuids: [...selectedUuids] });
 			invalidateRatingScores();
 			showDeleteDialog = false;
 			selectMode = false;
@@ -660,7 +656,7 @@
 									<Button
 										size="sm"
 										variant="destructive"
-										onclick={() => { bulkDeleteError = ''; bulkDeleteHistory = false; showDeleteDialog = true; }}
+										onclick={() => { bulkDeleteError = ''; showDeleteDialog = true; }}
 									>
 										<Trash2 class="size-3.5 mr-1.5" />
 										Delete Ratings
@@ -858,15 +854,9 @@
 				<Dialog.Header>
 					<Dialog.Title>Delete Ratings</Dialog.Title>
 					<Dialog.Description>
-						This will permanently delete {alreadyRatedCount} rating{alreadyRatedCount !== 1 ? 's' : ''} from the selected media. This cannot be undone.
+						This will permanently delete {alreadyRatedCount} rating{alreadyRatedCount !== 1 ? 's' : ''} from the selected media, with their watch history.{rewatchedNote} This cannot be undone.
 					</Dialog.Description>
 				</Dialog.Header>
-				{#if selectedHistoryCount > 0}
-					<DeleteWatchHistoryToggle
-						bind:checked={bulkDeleteHistory}
-						detail="{selectedHistoryCount} of the selected media {selectedHistoryCount === 1 ? 'has' : 'have'} recorded watches{rewatchedNote}."
-					/>
-				{/if}
 				{#if bulkDeleteError}
 					<p class="text-destructive text-sm">{bulkDeleteError}</p>
 				{/if}

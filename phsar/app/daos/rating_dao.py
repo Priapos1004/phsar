@@ -136,19 +136,6 @@ class RatingDAO(BaseDAO[Ratings]):
         result = await db.execute(stmt)
         return list(result.scalars().all())
 
-    async def get_rated_media_ids(
-        self, db: AsyncSession, user_id: int, media_ids: list[int]
-    ) -> list[int]:
-        """Which of the given media the user actually has a rating for. Scalar projection
-        (no ORM rows / embeddings) — scopes an opt-in watch-history wipe to the media
-        whose rating is being deleted."""
-        if not media_ids:
-            return []
-        stmt = select(self.model.media_id).where(
-            self.model.user_id == user_id, self.model.media_id.in_(media_ids)
-        )
-        return list((await db.execute(stmt)).scalars().all())
-
     async def notes_by_rated_media_id(
         self, db: AsyncSession, user_id: int, media_ids: list[int]
     ) -> dict[int, str | None]:
@@ -194,22 +181,22 @@ class RatingDAO(BaseDAO[Ratings]):
         return best
 
     async def history(self, db: AsyncSession, user_id: int, *, picker: bool = False) -> list[Row]:
-        """Every rating of the user with its first watch event, which says when a completed
+        """Every rating of the user with its first completion, which says when a completed
         media was finished (`recommender_compute.event_time` reads both), and with `picker` what
         the import rule and the history-start picker read of its media; the ledger reads its
         media off the catalogue."""
-        first_watch = (
+        first_completion = (
             select(WatchEvent.media_id, func.min(WatchEvent.watched_at).label("watched_at"))
-            .where(WatchEvent.user_id == user_id)
+            .where(WatchEvent.user_id == user_id, WatchEvent.status == WatchStatus.completed)
             .group_by(WatchEvent.media_id)
             .subquery()
         )
         stmt = (
             select(
                 Ratings.media_id, Ratings.rating, Ratings.watch_status, Ratings.created_at,
-                first_watch.c.watched_at, Ratings.episodes_watched,
+                first_completion.c.watched_at, Ratings.episodes_watched,
             )
-            .outerjoin(first_watch, first_watch.c.media_id == Ratings.media_id)
+            .outerjoin(first_completion, first_completion.c.media_id == Ratings.media_id)
             .where(Ratings.user_id == user_id)
         )
         if picker:

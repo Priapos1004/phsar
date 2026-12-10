@@ -110,7 +110,7 @@ class RatingScoreItem(RatingAttributes):
     (genres/studios as aggregated arrays) with no ORM hydration. Keep it that
     way: a field needing a relationship traversal would reintroduce the
     per-collection round trips. watched_count stays out by design (it needs the
-    per-media watch-event count batch this query deliberately skips);
+    per-media completion count batch this query deliberately skips);
     episodes_watched is on
     the rating row itself, so it ships freely and powers the actual-watched-time
     stats alongside the per-episode duration_seconds."""

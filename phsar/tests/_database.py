@@ -8,6 +8,7 @@ from pathlib import Path
 
 from alembic.command import upgrade
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -23,6 +24,11 @@ def alembic_config() -> Config:
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     config.attributes["configure_logger"] = False
     return config
+
+
+def migration_module(revision: str):
+    """A migration's module, for the SQL it runs."""
+    return ScriptDirectory.from_config(alembic_config()).get_revision(revision).module
 
 
 def build() -> None:

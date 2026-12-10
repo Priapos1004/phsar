@@ -259,8 +259,8 @@ class MediaNotFoundError(PhsarBaseError):
 
 
 class RewatchNotAllowedError(PhsarBaseError):
-    """Raised when logging a rewatch on a rating that isn't `completed` — a watch event
-    means a completion, so on_hold/dropped ratings can't accrue rewatches."""
+    """Raised when logging a rewatch on a rating that isn't `completed` — a rewatch is
+    another completion, so on_hold/dropped ratings can't accrue one."""
     status_code = 409
 
     def __init__(self):

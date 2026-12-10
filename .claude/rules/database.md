@@ -145,8 +145,8 @@ A trigger's function is written inside the migration that creates it, which make
 migration its source: changing it is a new migration that replaces the function, never an edit
 to a landed one. `alembic check` compares neither functions nor triggers, so a trigger dropped
 or altered by hand ships green — the tests that write through it, against the database the
-migration chain built, are what notices (`watchlist_events_log`:
-`tests/services/test_watchlist_events.py`).
+migration chain built, are what notices: the test module whose docstring opens with the
+trigger's name.
 
 **A trigger that writes child rows checks their parents still exist.** Deleting a user or a
 media cascades through `watchlist`, and each cascaded row fires the trigger after its parent

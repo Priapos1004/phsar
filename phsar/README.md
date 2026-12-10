@@ -229,7 +229,6 @@ phsar/
 │   │   │   │   ├── BulkWatchlistDialog.svelte
 │   │   │   │   ├── DangerZone.svelte
 │   │   │   │   ├── DeleteCandidatesCard.svelte
-│   │   │   │   ├── DeleteWatchHistoryToggle.svelte
 │   │   │   │   ├── DiscoverTab.svelte
 │   │   │   │   ├── DiscoverWheel.svelte
 │   │   │   │   ├── DoubleRangeSlider.svelte
@@ -643,6 +642,7 @@ phsar/
         ├── test_tag_service.py
         ├── test_update_sweep.py
         ├── test_vector_embedding_service.py
+        ├── test_watch_events_log.py
         ├── test_watchlist_events.py
         └── test_watchlist_service.py
 ```
@@ -684,13 +684,14 @@ erDiagram
     media |o--o{ media_studio : "media_id CASCADE"
     media ||--o{ ratings : "media_id CASCADE"
     media ||--o{ user_visible_media : "media_id CASCADE"
-    media ||--o{ watch_events : "media_id CASCADE"
     media ||--o{ watchlist : "media_id CASCADE"
     media ||--o{ watchlist_events : "media_id CASCADE"
     media ||--o| media_freshness : "media_id CASCADE"
     media ||--o| media_relation_edges : "media_id CASCADE"
     media ||--o| media_search : "media_id CASCADE"
     ratings |o--o{ user_settings : "history_start_rating_id SET NULL"
+    ratings ||--o{ watch_events : "media_id CASCADE"
+    ratings ||--o{ watch_events : "user_id CASCADE"
     ratings ||--o| rating_search : "rating_id CASCADE"
     studio |o--o{ media_studio : "studio_id CASCADE"
     tag |o--o{ watchlist_events : "tag_id SET NULL"
@@ -704,7 +705,6 @@ erDiagram
     users ||--o{ recommendations : "user_id CASCADE"
     users ||--o{ tag : "user_id CASCADE"
     users ||--o{ user_visible_media : "user_id CASCADE"
-    users ||--o{ watch_events : "user_id CASCADE"
     users ||--o{ watchlist : "user_id CASCADE"
     users ||--o{ watchlist_events : "user_id CASCADE"
     users ||--o| discover_progress : "user_id CASCADE"
@@ -1005,6 +1005,8 @@ erDiagram
         integer user_id FK
         integer media_id FK
         timestamp_with_time_zone watched_at
+        watchstatus status
+        integer episodes_watched
     }
     watchlist {
         integer id PK

@@ -1,50 +1,38 @@
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.daos.base_dao import BaseDAO
+from app.models.ratings import WatchStatus
 from app.models.watch_event import WatchEvent
 
 
 class WatchEventDAO(BaseDAO[WatchEvent]):
+    """Reads the watch-status log and appends a rewatch, the one row the trigger can't write
+    (docs/features/ratings.md, "Watch events and rewatch")."""
+
     def __init__(self):
         super().__init__(WatchEvent)
 
-    async def exists_for_user_media(self, db: AsyncSession, user_id: int, media_id: int) -> bool:
-        """Whether the user has any logged watch event for this media — gates the
-        'log the first completion only if no history yet' rule so a delete-then-re-rate
-        doesn't mint a duplicate first event."""
-        stmt = select(WatchEvent.id).where(
-            WatchEvent.user_id == user_id, WatchEvent.media_id == media_id
-        ).limit(1)
-        result = await db.execute(stmt)
-        return result.first() is not None
-
-    async def create_event(self, db: AsyncSession, user_id: int, media_id: int) -> WatchEvent:
-        """Append one watch event (server_default stamps watched_at = now())."""
-        return await self.create(db, WatchEvent(user_id=user_id, media_id=media_id))
-
-    async def delete_for_user_media(self, db: AsyncSession, user_id: int, media_ids: list[int]) -> int:
-        """Delete all watch history for the given media (opt-in cascade on rating delete)."""
-        if not media_ids:
-            return 0
-        stmt = delete(WatchEvent).where(
-            WatchEvent.user_id == user_id, WatchEvent.media_id.in_(media_ids)
-        )
-        result = await db.execute(stmt)
-        await db.flush()
-        return result.rowcount
+    async def append_rewatch(self, db: AsyncSession, user_id: int, media_id: int, episodes_watched: int | None) -> WatchEvent:
+        """Another completion of a completed media, dated now (`server_default`)."""
+        return await self.create(db, WatchEvent(
+            user_id=user_id, media_id=media_id, status=WatchStatus.completed, episodes_watched=episodes_watched,
+        ))
 
     async def counts_for_user_media_ids(
         self, db: AsyncSession, user_id: int, media_ids: list[int]
     ) -> dict[int, int]:
-        """Batch watched_count (= number of events) per media for one user. Media with no
-        events are absent from the map; callers default those to 0. Single grouped query —
+        """Batch watched_count (= number of completions) per media for one user. Media never
+        completed are absent from the map; callers default those to 0. Single grouped query —
         avoids N+1 when shaping a list of ratings."""
         if not media_ids:
             return {}
         stmt = (
             select(WatchEvent.media_id, func.count())
-            .where(WatchEvent.user_id == user_id, WatchEvent.media_id.in_(media_ids))
+            .where(
+                WatchEvent.user_id == user_id, WatchEvent.media_id.in_(media_ids),
+                WatchEvent.status == WatchStatus.completed,
+            )
             .group_by(WatchEvent.media_id)
         )
         result = await db.execute(stmt)

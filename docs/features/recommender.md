@@ -19,7 +19,7 @@ anime's of it, the reasons as `schemas/recommendation_schema.py` gives them.
 The order a user watched in is evidence only where it is real. Most users start by rating
 their whole past in a few sittings, so those days carry no order.
 
-**An event is a media finished**: its first watch event when completed (an on_hold →
+**An event is a media finished**: its first completion when completed (an on_hold →
 completed edit counts when it was finished), else when it was rated. One anime's media on
 one day are one event.
 

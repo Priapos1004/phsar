@@ -87,13 +87,11 @@ async def _upsert_note_embedding(db: AsyncSession, rating: Ratings, note: str | 
 
 async def _upsert_single_rating(
     db: AsyncSession, user_id: int, media: Media, fields: dict, note: str | None,
-    existing: Ratings | None, *, known_has_events: bool | None = None,
+    existing: Ratings | None,
 ) -> UUID:
     """Core upsert logic: create or update one rating and manage its note embedding.
-    Returns the rating UUID. Does not commit — caller manages the transaction.
-
-    `known_has_events` lets a batch caller pass the media's prior-event existence
-    (fetched once for the whole batch) so the first-watch check skips its per-media query."""
+    Returns the rating UUID. Does not commit — caller manages the transaction. The watch-status
+    log follows the write by itself (docs/features/ratings.md, "Watch events and rewatch")."""
 
     # A not-yet-aired media can't have been watched — block a *fresh* rating here, in the
     # shared core, so the single AND bulk paths are guarded identically (the frontend
@@ -119,76 +117,28 @@ async def _upsert_single_rating(
         # Only regenerate the embedding if note text actually changed (avoids redundant ML inference)
         if existing.note != old_note:
             await _upsert_note_embedding(db, existing, existing.note)
+        return existing.uuid
 
-        result_uuid = existing.uuid
-    else:
-        rating = Ratings(user_id=user_id, media_id=media.id, note=note, **fields)
-        await rating_dao.create(db, rating)
-
-        if note:
-            await create_rating_embedding(db, rating_id=rating.id, note=note)
-
-        result_uuid = rating.uuid
-
-    await _maybe_log_first_watch(
-        db, user_id, media.id, fields.get("watch_status"), known_has_events=known_has_events
-    )
-    return result_uuid
+    rating = Ratings(user_id=user_id, media_id=media.id, note=note, **fields)
+    await rating_dao.create(db, rating)
+    if note:
+        await create_rating_embedding(db, rating_id=rating.id, note=note)
+    return rating.uuid
 
 
-async def _maybe_log_first_watch(
-    db: AsyncSession, user_id: int, media_id: int, watch_status: WatchStatus | None,
-    *, known_has_events: bool | None = None,
-) -> None:
-    """Log the first watch event when a rating write lands as `completed` and the user has
-    no prior history for this media. Covers the first completion and an on_hold/dropped →
-    completed transition, but a re-rate of media that already has events never duplicates —
-    so an accidental delete-then-re-add can't pollute the watch time series. Rewatches go
-    through `log_rewatch` instead.
-
-    `known_has_events` short-circuits the per-media existence query when a batch caller
-    already fetched it for the whole set (avoids an N+1 in the bulk-upsert loop)."""
-    if watch_status != WatchStatus.completed:
-        return
-    has_events = (
-        known_has_events
-        if known_has_events is not None
-        else await watch_event_dao.exists_for_user_media(db, user_id, media_id)
-    )
-    if not has_events:
-        await watch_event_dao.create_event(db, user_id, media_id)
-
-
-async def upsert_rating(
-    db: AsyncSession, user_id: int, media_uuid: UUID, data: RatingCreate,
-    delete_watch_history: bool = False,
-) -> RatingOut:
+async def upsert_rating(db: AsyncSession, user_id: int, media_uuid: UUID, data: RatingCreate) -> RatingOut:
     """Create or update a rating for a media. If the user already rated this media,
-    the existing rating is updated instead of raising an error.
-
-    `delete_watch_history` lets the caller wipe the media's watch events alongside the
-    write — used when downgrading a rating from completed back to on_hold/dropped and the
-    user confirms the prior completions no longer apply."""
+    the existing rating is updated instead of raising an error."""
     logger.debug(f"DB session: {id(db)}")
 
     media = (await media_service.resolve_media_uuids(db, [media_uuid]))[0]
     existing = await rating_dao.get_by_user_and_media(db, user_id, media.id)
     # The not-yet-aired guard lives in the shared `_upsert_single_rating` so the single and
     # bulk paths reject a fresh rating on an unaired media identically.
-    # Honor history deletion only on a genuine completed -> on_hold/dropped downgrade,
-    # derived server-side from the actual transition rather than trusting the raw flag —
-    # so the flag can't wipe history on an upgrade or no-op edit.
-    is_downgrade = (
-        existing is not None
-        and existing.watch_status == WatchStatus.completed
-        and data.watch_status != WatchStatus.completed
-    )
     fields = data.model_dump()
     note = fields.pop("note")
 
     uuid = await _upsert_single_rating(db, user_id, media, fields, note, existing)
-    if delete_watch_history and is_downgrade:
-        await watch_event_dao.delete_for_user_media(db, user_id, [media.id])
     await recompute_visibility_for_anime(db, user_id, media.anime_id)
     await db.commit()
 
@@ -297,39 +247,23 @@ async def get_rating_coverage(db: AsyncSession, user_id: int) -> list[AnimeRatin
     ]
 
 
-async def delete_rating(
-    db: AsyncSession, user_id: int, rating_uuid: UUID, delete_watch_history: bool = False
-) -> None:
+async def delete_rating(db: AsyncSession, user_id: int, rating_uuid: UUID) -> None:
+    """Delete a rating, and with it the media's watch history (docs/features/ratings.md, "Watch
+    events and rewatch")."""
     rating = await rating_dao.get_by_uuid_and_user(db, rating_uuid, user_id)
     if not rating:
         raise RatingNotFoundError(str(rating_uuid))
     anime_id = rating.media.anime_id
-    media_id = rating.media_id
     await rating_dao.delete(db, rating)
-    # Watch history is kept by default so a delete-and-re-add doesn't pollute the time
-    # series; only an explicit opt-in removes it (the user can't easily undo a wrong delete).
-    if delete_watch_history:
-        await watch_event_dao.delete_for_user_media(db, user_id, [media_id])
     await recompute_visibility_for_anime(db, user_id, anime_id)
     await db.commit()
 
 
-async def bulk_delete_ratings(
-    db: AsyncSession, user_id: int, media_uuids: list[UUID], delete_watch_history: bool = False
-) -> int:
-    """Delete ratings for multiple media at once. Returns the number of ratings deleted.
-    Silently skips media that have no rating (not an error). Watch history is kept unless
-    `delete_watch_history` is set (same opt-in cascade as the single delete)."""
+async def bulk_delete_ratings(db: AsyncSession, user_id: int, media_uuids: list[UUID]) -> int:
+    """Delete ratings for multiple media at once, each with its watch history. Returns the
+    number of ratings deleted. Silently skips media that have no rating (not an error)."""
     media_list = await media_service.resolve_media_uuids(db, media_uuids)
-    media_ids = [m.id for m in media_list]
-    if delete_watch_history:
-        # Scope the opt-in history wipe to media that actually have a rating here, so a
-        # selected-but-unrated media (silently skipped below) can't lose its preserved
-        # events. Captured before the delete — both run in this one uncommitted tx.
-        rated_media_ids = await rating_dao.get_rated_media_ids(db, user_id, media_ids)
-    count = await rating_dao.bulk_delete_by_user_and_media_ids(db, user_id, media_ids)
-    if delete_watch_history:
-        await watch_event_dao.delete_for_user_media(db, user_id, rated_media_ids)
+    count = await rating_dao.bulk_delete_by_user_and_media_ids(db, user_id, [m.id for m in media_list])
     # Recompute visibility for each affected anime
     affected_anime_ids = {m.anime_id for m in media_list}
     for anime_id in affected_anime_ids:
@@ -344,11 +278,11 @@ async def log_rewatch(db: AsyncSession, user_id: int, rating_uuid: UUID) -> Rati
     rating = await rating_dao.get_by_uuid_and_user(db, rating_uuid, user_id)
     if not rating:
         raise RatingNotFoundError(str(rating_uuid))
-    # A watch event means a completion, so only a completed rating can accrue rewatches —
-    # enforce the invariant server-side (the UI already hides the button for non-completed).
+    # A rewatch is another completion, so only a completed rating can accrue one — enforced
+    # server-side (the UI already hides the button for non-completed).
     if rating.watch_status != WatchStatus.completed:
         raise RewatchNotAllowedError()
-    await watch_event_dao.create_event(db, user_id, rating.media_id)
+    await watch_event_dao.append_rewatch(db, user_id, rating.media_id, rating.episodes_watched)
     await db.commit()
     return (await _ratings_to_out(db, user_id, [rating]))[0]
 
@@ -379,11 +313,6 @@ async def bulk_upsert_ratings(db: AsyncSession, user_id: int, data: RatingBulkCr
     media_ids = [m.id for m in media_list]
     existing_ratings = await rating_dao.get_by_user_and_media_ids(db, user_id, media_ids)
     existing_by_media_id = {r.media_id: r for r in existing_ratings}
-    # Pre-fetch which media already have watch events (one grouped query) so the per-media
-    # first-watch check in the loop doesn't issue an existence query per media.
-    media_with_events = set(
-        await watch_event_dao.counts_for_user_media_ids(db, user_id, media_ids)
-    )
 
     # Note goes on the chronologically-LAST "main" media (bulk watchlist uses the first) —
     # the most recent season, the row the user sees last in the media table; falls back to
@@ -403,10 +332,7 @@ async def bulk_upsert_ratings(db: AsyncSession, user_id: int, data: RatingBulkCr
             "episodes_watched": media.episodes,
         }
         existing = existing_by_media_id.get(media.id)
-        uuid = await _upsert_single_rating(
-            db, user_id, media, per_media_fields, note, existing,
-            known_has_events=media.id in media_with_events,
-        )
+        uuid = await _upsert_single_rating(db, user_id, media, per_media_fields, note, existing)
         rating_uuids.append(uuid)
 
     # Recompute visibility for each affected anime

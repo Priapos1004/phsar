@@ -14,7 +14,7 @@ Once all features are discussed, this becomes the basis for GitHub issues and mi
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `rating` | Float 0-10 | yes | Two decimal precision in DB, UI step controlled by user settings |
-| `watch_status` | Enum | yes | completed / on_hold / dropped — replaced the `dropped` boolean in v0.14.10; first-completion + rewatches log to `watch_event`, `watched_count` derived |
+| `watch_status` | Enum | yes | completed / on_hold / dropped; every status reached and every rewatch log to `watch_events`, `watched_count` counts the completions |
 | `episodes_watched` | Integer | no | Auto-filled on "completed" if total known; nullable for unknown ep counts; backfilled by data update pipeline |
 | `note` | String | no | Anime-wide notes go on one media (first/last selected) |
 | `pace` | Enum | no | slow / normal / fast |

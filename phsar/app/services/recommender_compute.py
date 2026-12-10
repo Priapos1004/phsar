@@ -80,7 +80,7 @@ class RatingRow(NamedTuple):
     rating: float
     status: str  # a `WatchStatus` value
     created_at: float  # epoch seconds
-    watched_at: float | None  # the first watch event, epoch seconds
+    watched_at: float | None  # the first completion, epoch seconds
     episodes_watched: int | None
 
 
@@ -307,7 +307,7 @@ class Ledger(NamedTuple):
 
 
 def event_time(r: RatingRow) -> float:
-    """When the user finished a media: its first watch event when completed (an
+    """When the user finished a media: its first completion when completed (an
     on_hold → completed edit counts when it was finished), else when it was rated."""
     return r.watched_at if r.status == "completed" and r.watched_at is not None else r.created_at
 

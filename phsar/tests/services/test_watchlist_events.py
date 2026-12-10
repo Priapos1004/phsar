@@ -6,7 +6,6 @@ made older by moving its `at`, which is all the merge window reads."""
 from datetime import timedelta
 
 import pytest
-from alembic.script import ScriptDirectory
 from sqlalchemy import delete, func, select, text, update
 
 from app.daos.user_dao import UserDAO
@@ -15,10 +14,11 @@ from app.models.media import Media
 from app.models.ratings import Ratings, WatchStatus
 from app.models.tag import Tag
 from app.models.user_settings import NameLanguage
+from app.models.watch_event import WatchEvent
 from app.models.watchlist import Watchlist
 from app.models.watchlist_event import WatchlistEvent
 from app.services import export_service, watchlist_service
-from tests._database import alembic_config
+from tests._database import migration_module
 from tests._helpers import make_user, media_kwargs
 
 
@@ -57,11 +57,6 @@ async def _set(db, user, media, **values):
 
 async def _unlist(db, user, media):
     await db.execute(delete(Watchlist).where(Watchlist.user_id == user.id, Watchlist.media_id == media.id))
-
-
-def _migration(revision: str):
-    """A migration's module, for the SQL it runs."""
-    return ScriptDirectory.from_config(alembic_config()).get_revision(revision).module
 
 
 async def _age(db, days):
@@ -161,12 +156,12 @@ async def test_a_rating_in_between_keeps_both_events(entry):
 
 
 async def _rated(db, user, media, hours_ago):
+    """A completion `hours_ago`: the rating and the watch event its insert logged, both moved back."""
     db.add(Ratings(user_id=user.id, media_id=media.id, rating=8.0, watch_status=WatchStatus.completed))
     await db.flush()
-    await db.execute(
-        update(Ratings).where(Ratings.media_id == media.id)
-        .values(modified_at=func.now() - timedelta(hours=hours_ago))
-    )
+    then = func.now() - timedelta(hours=hours_ago)
+    await db.execute(update(Ratings).where(Ratings.media_id == media.id).values(modified_at=then))
+    await db.execute(update(WatchEvent).where(WatchEvent.media_id == media.id).values(watched_at=then))
 
 
 async def test_a_watch_and_the_removal_it_caused_stay_apart_from_a_relisting(entry):
@@ -219,7 +214,7 @@ async def test_the_repair_dates_a_folded_add_by_its_first_logging(entry):
     db, user, media, tag, _ = entry
     await _list(db, user, media, tag)
     logged = await db.scalar(select(WatchlistEvent.created_at).where(WatchlistEvent.media_id == media.id))
-    migration = _migration("358d14dbe276")
+    migration = migration_module("358d14dbe276")
     for at, repaired in ((logged + timedelta(days=1), logged), (logged - timedelta(days=9), logged - timedelta(days=9))):
         await db.execute(update(WatchlistEvent).where(WatchlistEvent.media_id == media.id).values(at=at))
         await db.execute(text(migration.REPAIR))
@@ -266,7 +261,7 @@ async def test_the_migration_seeds_every_entry_as_found(entry):
     await db.execute(delete(WatchlistEvent))
     created = await db.scalar(select(Watchlist.created_at).where(Watchlist.media_id == media.id))
     await _set(db, user, media, tag_id=other.id, modified_at=created + timedelta(days=5))
-    await db.execute(text(_migration("4b7e1c9d2a60").SEED))
+    await db.execute(text(migration_module("4b7e1c9d2a60").SEED))
     await db.execute(text("ALTER TABLE watchlist ENABLE TRIGGER watchlist_events_log"))
     rows = (await db.execute(
         select(WatchlistEvent.kind, WatchlistEvent.tag_id, WatchlistEvent.at)

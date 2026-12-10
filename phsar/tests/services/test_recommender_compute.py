@@ -114,7 +114,7 @@ def test_a_start_chosen_on_an_import_day_counts_that_day_from_the_chosen_rating_
 
 
 def test_a_completed_media_counts_when_it_was_finished():
-    """An on_hold → completed edit is stamped by its first watch event, not the rating."""
+    """An on_hold → completed edit is stamped by its first completion, not the rating."""
     paused_then_done = rc.RatingRow(1, 7.0, "completed", T0, T0 + 3 * DAY, None)
     assert rc.event_time(paused_then_done) == T0 + 3 * DAY
     assert rc.event_time(rc.RatingRow(1, 7.0, "on_hold", T0, None, None)) == T0
