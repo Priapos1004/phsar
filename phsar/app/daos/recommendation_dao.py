@@ -46,12 +46,14 @@ from app.models.ratings import Ratings
 from app.models.recommendation import (
     Recommendation,
     RecommendationExposure,
+    RecommendationHot,
     RecommendationResume,
     RecommendationState,
     RecommendationVerdict,
 )
 from app.models.tag import Tag
 from app.models.user_settings import NameLanguage, UserSettings
+from app.models.user_settings_event import UserSettingsEvent
 from app.models.users import Users
 from app.models.watch_event import WatchEvent
 from app.models.watchlist import Watchlist
@@ -275,6 +277,25 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
             await db.execute(insert(stretch), entered)
         await db.execute(update(RecommendationState).where(RecommendationState.user_id == user_id).values(exposed=True))
 
+    async def log_hot(self, db: AsyncSession, user_id: int, anime: frozenset[int], now: datetime) -> None:
+        """Log the anime a stored ranking read hot, against the stretches open:
+        docs/features/recommender.md, "The hot log"."""
+        stretch = RecommendationHot
+        open_ = dict((await db.execute(
+            select(stretch.anime_id, stretch.id).where(stretch.user_id == user_id, stretch.closed_at.is_(None))
+        )).tuples().all())
+        if gone := [id_ for a, id_ in open_.items() if a not in anime]:
+            await db.execute(update(stretch).where(stretch.id.in_(gone)).values(closed_at=now))
+        if new := [{"user_id": user_id, "anime_id": a, "created_at": now} for a in anime if a not in open_]:
+            await db.execute(insert(stretch), new)
+
+    async def hot_log(self, db: AsyncSession, user_id: int) -> Sequence[Row]:
+        """The user's hot log: `anime_id`, `created_at`, `closed_at`."""
+        stretch = RecommendationHot
+        return (await db.execute(
+            select(stretch.anime_id, stretch.created_at, stretch.closed_at).where(stretch.user_id == user_id)
+        )).all()
+
     async def ranking(self, db: AsyncSession, user_id: int) -> list[tuple[int, str, bool]]:
         """The stored ranking in order: anime id, verdict, hot."""
         rows = await db.execute(
@@ -282,6 +303,14 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
             .where(Recommendation.user_id == user_id).order_by(Recommendation.rank)
         )
         return list(rows.tuples())
+
+    async def hot_setting(self, db: AsyncSession, user_id: int) -> Sequence[Row]:
+        """The user's `recommend_hot` over time, `(at, value)` in order: the settings' history."""
+        event = UserSettingsEvent
+        return (await db.execute(
+            select(event.at, event.value).where(event.user_id == user_id, event.setting == "recommend_hot")
+            .order_by(event.at, event.id)
+        )).all()
 
     async def stretches(self, db: AsyncSession, user_id: int) -> Sequence[Row]:
         """The user's exposure log: `anime_id`, `best_rank`, `concept`, `created_at`, `last_seen_at`."""

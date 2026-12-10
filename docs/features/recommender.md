@@ -287,6 +287,13 @@ neither does any other search reading it, since it shows something other than th
 grows with turnover, not with reads or nights, and keeps what was shown and not picked beside what
 was.
 
+## The hot log
+
+**What each stored ranking read hot is logged as stretches** (`recommendation_hot`), whatever
+the user's hot setting: every ranking stored, on a read or by the nightly refresh, opens one for an
+anime that turns hot and closes those it no longer reads hot, so it keeps what the app believed at
+each moment, which air dates cannot give back.
+
 ## The nightly refresh
 
 **Every night each ranking is replayed in full** (`recommender_refresh`,
@@ -318,14 +325,16 @@ with no earlier own half to compare against counts as unknown.
 
 The [binge rate](#the-ranking) is checked against `BINGE_PRIOR`'s mean the same way, unweighted.
 
-**Watch-through** reads the exposure log. A natural pick's window runs from the user's previous
-natural event to the pick's own first, the time it was chosen in. The pick counts as the row's
-when one of its anime's stretches reaches into that window, at the best place among them and under
-that stretch's heading. A run made only of shows finished there and started before it resumes
-them and is no pick. One made only of rewatches is a pick only when the row could have offered
-it: its anime listed then, or with story left (`offerable`). Picks count from the user's first
-stretch on. The summary counts the picks and the ones offered, by place on the row (`POSITIONS`)
-and by heading family.
+**Watch-through** reads the exposure log, the hot log and the settings' history. A natural pick's
+window runs from the user's previous natural event to the pick's own first, the time it was chosen
+in. The pick counts as the row's when one of its anime's stretches reaches into that window, at the
+best place among them and under that stretch's heading. A run made only of shows finished there and
+started before it resumes them and is no pick. One made only of rewatches is a pick only when the
+row could have offered it: its anime listed then, or with story left (`offerable`). A pick the row
+didn't show is no pick either when its anime read hot then and the user had hot off: the row left
+it out. Picks count from when the exposure log and the settings' history both run, the later start,
+so every pick is judged by the same rule. The summary counts the picks and the ones offered, by
+place on the row (`POSITIONS`) and by heading family.
 
 ---
 

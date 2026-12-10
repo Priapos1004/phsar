@@ -274,6 +274,7 @@ def test_the_hot_setting_leaves_out_hot_anime_and_waiting_ones_never_show():
     led = _ledger(cat, [_rating(40, T0 - 30 * DAY)], rewatch)
     assert {t.anime_id for t in rc.rank(cat, led, T0, hot=False).tiles if not t.hot} == {3}
     assert {t.anime_id for t in rc.rank(cat, led, T0).tiles} == {1, 2, 3}
+    assert rc.rank(cat, led, T0).hot_anime == rc.rank(cat, led, T0, hot=False).hot_anime == {1, 2}
 
 
 def test_a_listed_unaired_sequel_leaves_the_aired_season_a_candidate():

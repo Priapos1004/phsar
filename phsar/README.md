@@ -667,6 +667,7 @@ erDiagram
     anime ||--o{ merge_candidates : "anime_a_id CASCADE"
     anime ||--o{ merge_candidates : "anime_b_id CASCADE"
     anime ||--o{ recommendation_exposure : "anime_id CASCADE"
+    anime ||--o{ recommendation_hot : "anime_id CASCADE"
     anime ||--o{ recommendations : "anime_id CASCADE"
     anime ||--o{ split_candidates : "anime_id CASCADE"
     anime ||--o| anime_completion : "anime_id CASCADE"
@@ -704,6 +705,7 @@ erDiagram
     users |o--o{ registration_token : "was_used_for_user_id SET NULL"
     users ||--o{ ratings : "user_id CASCADE"
     users ||--o{ recommendation_exposure : "user_id CASCADE"
+    users ||--o{ recommendation_hot : "user_id CASCADE"
     users ||--o{ recommendations : "user_id CASCADE"
     users ||--o{ tag : "user_id CASCADE"
     users ||--o{ user_settings_events : "user_id CASCADE"
@@ -931,6 +933,12 @@ erDiagram
         timestamp_with_time_zone last_seen_at
         boolean open
         recommendation_concept concept
+    }
+    recommendation_hot {
+        integer id PK
+        integer user_id FK
+        integer anime_id FK
+        timestamp_with_time_zone closed_at
     }
     recommendation_resume {
         integer id PK

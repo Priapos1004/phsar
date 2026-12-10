@@ -5,7 +5,7 @@ Its constants live here, not in `recommender_compute`, whose `version()` hashes 
 there: one added to it would recompute every stored ranking."""
 
 import math
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from itertools import pairwise
@@ -71,6 +71,13 @@ class Stretch(NamedTuple):
     seen: float  # last
 
 
+class HotStretch(NamedTuple):
+    """One stretch of the hot log, its times in epoch seconds."""
+    anime: int
+    opened: float
+    closed: float  # inf while open
+
+
 Pick = tuple[int, str | None] | None  # the best place a pick held on the row and its concept, None when off it
 
 
@@ -127,19 +134,31 @@ def _priors(evidence: dict[str, rc.Evidence]) -> dict[tuple[str, str], tuple[flo
     return out
 
 
-def watch_through(led: rc.Ledger, cat: rc.Catalogue, stretches: Sequence[Stretch]) -> list[Pick]:
-    """The user's natural picks, each a `Pick`: docs/features/recommender.md, "The audit"."""
+def watch_through(
+    led: rc.Ledger, cat: rc.Catalogue, stretches: Sequence[Stretch], hot_setting: Sequence[tuple[float, bool]],
+    hot_log: Sequence[HotStretch],
+) -> list[Pick]:
+    """The user's natural picks, each a `Pick`: docs/features/recommender.md, "The audit".
+    `hot_setting` is the user's hot setting over time, `(since, value)` in order."""
     by_anime: defaultdict[int, list[Stretch]] = defaultdict(list)
     for s in stretches:
         by_anime[s.anime].append(s)
-    start = min((s.opened for s in stretches), default=math.inf)
+    read_hot: defaultdict[int, list[HotStretch]] = defaultdict(list)
+    for h in hot_log:
+        read_hot[h.anime].append(h)
+    since_hot = [t for t, _ in hot_setting]
+    start = max(min((s.opened for s in stretches), default=math.inf), since_hot[0] if hot_setting else math.inf)
     picks: list[Pick] = []
     for run in led.runs:
         if run.t < start or run.kind == "finish" or (run.kind == "rewatch" and not rc.offerable(cat, led, run)):
             continue
         since = max((e.end for e in led.natural[:run.first]), default=-math.inf)
-        on = [s for s in by_anime.get(int(cat.anime_id[run.row]), ()) if s.opened <= run.t and s.seen >= since]
+        anime = int(cat.anime_id[run.row])
+        on = [s for s in by_anime.get(anime, ()) if s.opened <= run.t and s.seen >= since]
         best = min(on, key=lambda s: s.place, default=None)
+        hot_off = not hot_setting[bisect_right(since_hot, run.t) - 1][1]
+        if best is None and hot_off and any(h.opened <= run.t < h.closed for h in read_hot.get(anime, ())):
+            continue  # hot while the user had hot off: no row could have offered it
         picks.append(None if best is None else (best.place, best.concept))
     return picks
 

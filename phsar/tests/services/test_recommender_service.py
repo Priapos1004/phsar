@@ -2,6 +2,7 @@
 ranking itself is stubbed: what it computes is `recommender_compute`'s, tested there."""
 
 import asyncio
+import math
 import re
 import time
 import typing
@@ -11,7 +12,7 @@ from unittest.mock import AsyncMock
 
 import numpy as np
 import pytest
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.daos.recommendation_dao import ROW
@@ -29,6 +30,7 @@ from app.models.recommendation import (
     Recommendation,
     RecommendationConcept,
     RecommendationExposure,
+    RecommendationHot,
     RecommendationResume,
     RecommendationState,
     RecommendationVerdict,
@@ -42,6 +44,7 @@ from app.schemas.recommendation_schema import ReasonLine, Timing
 from app.services import recommender_audit, recommender_dispatcher, recommender_service
 from app.services import recommender_compute as rc
 from app.services.filter_service import chronological_media_key
+from tests._database import migration_module
 from tests._helpers import NoopProgressReporter, fake_job, make_user, media_kwargs
 
 # A refresh's audit where nothing it measures moved, for the stubs standing in for `refresh`.
@@ -57,6 +60,7 @@ class Ranking:
         self.calls = 0
         self.delay = delay
         self.tiles: list[rc.Tile] = []
+        self.hot: frozenset[int] = frozenset()  # the anime it reads hot
         self.handed: list[str | None] = []
         self.unchanged = False
         monkeypatch.setattr(rc, "rank", self)
@@ -66,9 +70,9 @@ class Ranking:
         self.handed.append(kept and kept.shape)
         time.sleep(self.delay)
         if self.unchanged and kept is not None:
-            return rc.Ranking(self.tiles, kept, {}, (0, 0, 0.6))
+            return rc.Ranking(self.tiles, kept, {}, (0, 0, 0.6), self.hot)
         past = rc.Resume(f"call {self.calls}", 0, np.array([], dtype="U16"), {}, {}, {}, np.zeros(1, dtype=np.int64), {})
-        return rc.Ranking(self.tiles, past, {}, (0, 0, 0.6))
+        return rc.Ranking(self.tiles, past, {}, (0, 0, 0.6), self.hot)
 
     def rank(self, *anime_ids):
         """Every anime Recommended outside the hot tier, in this order."""
@@ -126,6 +130,38 @@ async def test_the_ranking_recomputes_once_per_change_of_its_inputs(world, monke
     monkeypatch.setattr(recommender_service, "utc_today", lambda: date(2099, 1, 1))
     assert await fresh() == 9 and not moved()
     assert await fresh() == 9
+
+
+async def test_the_audit_reads_the_hot_setting_over_time(world):
+    """The settings' history as `watch_through` takes it: on from the settings row's creation, off
+    from the switch."""
+    db, user, *_ = world
+    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=False))
+    assert [on for _, on in await recommender_service.load_hot_setting(db, user.id)] == [True, False]
+
+
+async def test_each_stored_ranking_logs_what_read_hot(world):
+    """Anime 0 and 1 read hot, then anime 1 alone: 0's stretch closes at the second ranking, 1's
+    stays open, and the audit reads them so."""
+    db, user, _, anime, _, ranking = world
+    ranking.hot = frozenset({anime[0].id, anime[1].id})
+    await recommender_service.ensure_fresh(db, user.id)
+    ranking.hot = frozenset({anime[1].id})
+    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=False))
+    await recommender_service.ensure_fresh(db, user.id)
+    read = {h.anime: h for h in await recommender_service.load_hot_log(db, user.id)}
+    assert set(read) == {anime[0].id, anime[1].id}
+    assert read[anime[0].id].closed < math.inf and read[anime[1].id].closed == math.inf
+
+
+async def test_the_migration_seeds_the_hot_tier_stored(world):
+    """The stored ranking's hot tier, hot under hot off, opens a stretch each; the rest none."""
+    db, user, _, anime, _, ranking = world
+    ranking.tiles = [rc.Tile(anime[0].id, 1, "ranked", True, None, ()), rc.Tile(anime[1].id, 2, "ranked", False, None, ())]
+    await recommender_service.ensure_fresh(db, user.id)
+    await db.execute(delete(RecommendationHot))
+    await db.execute(text(migration_module("e2b9c7d4a1f8").SEED))
+    assert [h.anime for h in await recommender_service.load_hot_log(db, user.id)] == [anime[0].id]
 
 
 async def test_the_next_ranking_resumes_from_the_past_the_last_one_kept(world):

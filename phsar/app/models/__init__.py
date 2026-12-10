@@ -20,6 +20,7 @@ from app.models.rating_search import RatingSearch
 from app.models.recommendation import (
     Recommendation,
     RecommendationExposure,
+    RecommendationHot,
     RecommendationResume,
     RecommendationState,
 )

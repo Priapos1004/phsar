@@ -1698,6 +1698,7 @@ class Ranking(NamedTuple):
     kept: Resume  # the past to resume the next ranking from
     evidence: dict[str, Evidence]  # per factor with a population prior, empty with no candidate
     binge: tuple[int, int, float]  # `binge_rate`
+    hot_anime: frozenset[int] = frozenset()  # the candidates whose readiness reads hot, whatever the setting
 
 
 def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True, kept: Resume | None = None) -> Ranking:
@@ -1754,4 +1755,4 @@ def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True, kept: Res
             anime_id=int(cat.anime_id[m.M.C[i]]), rank=position, verdict=str(verdict[i]), hot=bool(is_hot[i]) and not hot,
             heading=_heading(lines), lines=lines,
         ))
-    return Ranking(tiles, past, m.evidence, straight_on)
+    return Ranking(tiles, past, m.evidence, straight_on, frozenset(cat.anime_id[m.M.C[is_hot]].tolist()))

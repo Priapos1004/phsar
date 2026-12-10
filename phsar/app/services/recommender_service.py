@@ -111,6 +111,19 @@ async def load_stretches(db: AsyncSession, user_id: int) -> list[recommender_aud
     ]
 
 
+async def load_hot_setting(db: AsyncSession, user_id: int) -> list[tuple[float, bool]]:
+    """The user's hot setting over time, as `recommender_audit.watch_through` takes it."""
+    return [(at.timestamp(), bool(value)) for at, value in await recommendation_dao.hot_setting(db, user_id)]
+
+
+async def load_hot_log(db: AsyncSession, user_id: int) -> list[recommender_audit.HotStretch]:
+    """The user's hot log, as `recommender_audit.watch_through` takes it."""
+    return [
+        recommender_audit.HotStretch(s.anime_id, s.created_at.timestamp(), s.closed_at.timestamp() if s.closed_at else math.inf)
+        for s in await recommendation_dao.hot_log(db, user_id)
+    ]
+
+
 async def load_ledger(db: AsyncSession, cat: rc.Catalogue, user_id: int, history_start: int | None) -> rc.Ledger:
     """One user's history as `recommender_compute` takes it; `history_start` as
     `RecommendationDAO.inputs` carries it."""
@@ -168,6 +181,7 @@ async def _recompute(
     led = await load_ledger(db, cat, user_id, inputs.history_start)
     ranking, keep = await anyio.to_thread.run_sync(partial(_rank, cat, led, time.time(), inputs.recommend_hot, kept), limiter=_cpu)
     await recommendation_dao.replace(db, user_id, ranking.tiles, key)
+    await recommendation_dao.log_hot(db, user_id, ranking.hot_anime, datetime.now(UTC))
     if keep is not None:
         await recommendation_dao.keep(db, user_id, keep)
     return ranking, led
@@ -181,12 +195,13 @@ async def refresh(db: AsyncSession, user_id: int, cat: rc.Catalogue) -> recommen
     stored = await recommendation_dao.lock(db, user_id)
     before = await recommendation_dao.ranking(db, user_id)
     stretches = await load_stretches(db, user_id)
+    hot_setting, hot_log = await load_hot_setting(db, user_id), await load_hot_log(db, user_id)
     key = _key(inputs)
     ranking, led = await _recompute(db, user_id, inputs, key, cat, None)
     await db.commit()
     was = _own(stored.inputs_key)
     group = "unknown" if was is None else "quiet" if was == _own(key) else "active"
-    return recommender_audit.audit(group, before, ranking, recommender_audit.watch_through(led, cat, stretches))
+    return recommender_audit.audit(group, before, ranking, recommender_audit.watch_through(led, cat, stretches, hot_setting, hot_log))
 
 
 def _rank(

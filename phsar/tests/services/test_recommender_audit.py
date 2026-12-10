@@ -1,6 +1,7 @@
 """`recommender_audit` on hand-built rankings and evidence: what the nightly refresh reports across
 users."""
 
+import math
 from types import SimpleNamespace
 
 import numpy as np
@@ -110,6 +111,9 @@ def test_drift_splits_quiet_from_active_users_and_counts_the_unknown():
     assert ra.summarize([])["drift"]["quiet"] == {"users": 0, "turnover": None, "verdict_changes": None, "rbo": None}
 
 
+HOT_ON = [(0.0, True)]  # the settings' history: hot on since before any pick
+
+
 def _picks(*runs):
     """A ledger of natural picks, one event each, (anime, at) or (anime, at, kind), and a catalogue
     whose rows are the anime ids."""
@@ -128,8 +132,8 @@ def test_a_pick_is_the_rows_when_it_sat_on_a_row_since_the_event_before_it():
         (1, 9, "genre", 50, 55), (3, 12, "mal", 50, 70), (3, 4, "watchlist", 80, 90),
         (4, 2, "finale", 50, 95), (5, 1, "genre", 150, 160),
     ]]
-    assert ra.watch_through(led, cat, stretches) == [(9, "genre"), (4, "watchlist"), None, None]
-    assert ra.watch_through(led, cat, []) == []
+    assert ra.watch_through(led, cat, stretches, HOT_ON, []) == [(9, "genre"), (4, "watchlist"), None, None]
+    assert ra.watch_through(led, cat, [], HOT_ON, []) == []
 
 
 def test_a_paused_show_is_picked_when_it_was_started_and_its_resumption_is_no_pick():
@@ -138,7 +142,7 @@ def test_a_paused_show_is_picked_when_it_was_started_and_its_resumption_is_no_pi
     then."""
     led, cat = _picks((1, 100), (2, 150), (1, 200, "finish"))
     stretches = [ra.Stretch(*s) for s in [(3, 5, "genre", 50, 60), (1, 1, "genre", 104, 300)]]
-    assert ra.watch_through(led, cat, stretches) == [None, None]
+    assert ra.watch_through(led, cat, stretches, HOT_ON, []) == [None, None]
 
 
 def test_a_rewatch_is_a_pick_only_when_the_row_could_have_offered_it(monkeypatch):
@@ -147,7 +151,27 @@ def test_a_rewatch_is_a_pick_only_when_the_row_could_have_offered_it(monkeypatch
     monkeypatch.setattr(rc, "offerable", lambda cat, led, run: int(cat.anime_id[run.row]) == 1)
     led, cat = _picks((1, 100, "rewatch"), (2, 150, "rewatch"))
     stretches = [ra.Stretch(*s) for s in [(1, 3, "watchlist", 50, 120), (2, 4, "genre", 50, 160)]]
-    assert ra.watch_through(led, cat, stretches) == [(3, "watchlist")]
+    assert ra.watch_through(led, cat, stretches, HOT_ON, []) == [(3, "watchlist")]
+
+
+def test_a_hot_pick_the_row_could_not_show_is_no_pick():
+    """Anime 1, 2 and 3 read hot from 0, anime 4 until 95; hot switched off at 90. Anime 1, picked at
+    60 with hot on and not on the row, is the row's miss; anime 2, picked at 100 with hot off, could
+    not be offered; anime 3, hot off too but on the row in its window, counts where it was; anime 4
+    no longer read hot when picked at 130."""
+    led, cat = _picks((1, 60), (2, 100), (3, 120), (4, 130))
+    stretches = [ra.Stretch(3, 2, "genre", 50, 110)]
+    hot = [(0.0, True), (90.0, False)]
+    tier = [ra.HotStretch(a, 0.0, math.inf) for a in (1, 2, 3)] + [ra.HotStretch(4, 0.0, 95.0)]
+    assert ra.watch_through(led, cat, stretches, hot, tier) == [None, (2, "genre"), None]
+    assert ra.watch_through(led, cat, stretches, hot, []) == [None, None, (2, "genre"), None]
+
+
+def test_picks_count_from_when_both_logs_exist():
+    """The row's log from 50, the settings' history from 80: the pick at 60 has no setting to read."""
+    led, cat = _picks((1, 60), (2, 100))
+    stretches = [ra.Stretch(2, 1, "genre", 50, 100)]
+    assert ra.watch_through(led, cat, stretches, [(80.0, True)], []) == [(1, "genre")]
 
 
 def test_watch_through_counts_the_picks_offered_by_place_and_family():

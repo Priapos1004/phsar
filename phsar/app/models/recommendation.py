@@ -121,3 +121,22 @@ Index(
     "uq_recommendation_exposure_open", RecommendationExposure.user_id, RecommendationExposure.anime_id,
     unique=True, postgresql_where=text("open"),
 )
+
+
+class RecommendationHot(BaseModel):
+    """One stretch an anime read hot in a user's stored rankings, whatever their hot setting: opened
+    at `created_at`, closed at `closed_at` by the first ranking it read otherwise, NULL while open."""
+
+    __tablename__ = "recommendation_hot"
+
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    anime_id: Mapped[int] = mapped_column(Integer, ForeignKey("anime.id", ondelete="CASCADE"), nullable=False)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+Index("ix_recommendation_hot_user_anime", RecommendationHot.user_id, RecommendationHot.anime_id)
+# One open stretch per anime, as the exposure log keeps.
+Index(
+    "uq_recommendation_hot_open", RecommendationHot.user_id, RecommendationHot.anime_id,
+    unique=True, postgresql_where=text("closed_at IS NULL"),
+)
