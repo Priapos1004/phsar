@@ -70,3 +70,8 @@ belongs in the util that owns it, not in the component.
 Across the language boundary the backend test reads the frontend file itself — and
 that file then needs a line in `backend-test.yml`'s push `paths`, or a push
 touching only it never runs the check.
+
+**A DTO builder two frontend suites need is a shared fact too.** It lives in
+`phsar/frontend/src/tests/fixtures/` and returns its type without an `as` cast, so a
+field the DTO gains fails the type check in that one place instead of going missing
+from a copy in each suite.
