@@ -14,7 +14,9 @@ from app.models.users import Users
 from app.schemas.anime_schema import AnimeSearchResult
 from app.schemas.media_filter_schema import (
     ANIME_RATED_STATES,
+    ASCENDING_SORTS,
     MEDIA_RATED_STATES,
+    UNDIRECTED_SORTS,
     CatalogueSearchFilters,
     GenreFilter,
     MatchMode,
@@ -41,9 +43,17 @@ router = APIRouter(prefix="/search", tags=["search"])
 # The most one search returns.
 MAX_SEARCH_LIMIT = 1000
 SearchLimit = Annotated[int, Query(ge=1, le=MAX_SEARCH_LIMIT, description="How many results to return.")]
+
+
+def _named(keys: frozenset[SortKey]) -> str:
+    """`keys` for the description, read off the sets the ordering uses so it can't drift from them."""
+    names = [f"`{key.value}`" for key in SortKey if key in keys]
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+
+
 SortDirParam = Annotated[SortDir | None, Query(
-    description="Direction; by default `title` and `release` ascend and the rest descend. "
-    "Ignored with `relevance`.",
+    description=f"Direction; by default {_named(ASCENDING_SORTS)} ascend and the rest "
+    f"descend. Ignored with {_named(UNDIRECTED_SORTS)}, which each order one way only.",
 )]
 
 
@@ -57,15 +67,17 @@ async def get_sort(
         default=SortKey.RELEVANCE,
         description="Result order. `relevance` is the query's own match order, and `top_rated` "
         "without a query. Any other sort orders the same matching rows. `your_rating` is your "
-        "rating of a media, or the mean over an anime's rated media; unrated last. `release` is the "
+        "rating of a media, or the mean over an anime's rated media; unrated last. `for_you` is your "
+        "recommendations' order, a media at its anime's place and in watching order within it; "
+        "unranked last. `release` is the "
         "next announced season, else the latest aired; `aired` the latest finished main season, "
         "else the airing one, else the next announced. `announced` is when the newest announced "
         "main-story entry was added; nothing announced last.",
     ),
     current_user: Users = Depends(get_current_user),
 ) -> SortKey:
-    # Your ratings gate like the endpoints that read them (rules/backend.md, Roles).
-    if sort == SortKey.YOUR_RATING:
+    # A sort by your own data gates like the endpoints that read it (rules/backend.md, Roles).
+    if sort in (SortKey.YOUR_RATING, SortKey.FOR_YOU):
         await require_user_or_admin(current_user)
     return sort
 
@@ -105,7 +117,8 @@ def get_media_filters(
         default=None, ge=1, le=100,
         description="Keep the rows whose \"Top N%\" badge reads this percentage or better.",
     ),
-    genres: Annotated[Json[GenreFilter] | None, Query(
+    # `Json()` as outer `Annotated` metadata: FastAPI rejects `Json[X] | None` at import.
+    genres: Annotated[GenreFilter | None, Json(), Query(
         description="Genre groups as JSON, `{mode, groups: [{mode, include, exclude_mode, exclude}]}`: "
         "a group needs any or all of `include`, and not any or not all of `exclude`; `mode` joins the "
         "groups. An anime carries a genre when most of its media do.",
@@ -154,6 +167,10 @@ async def get_catalogue_filters(
         default=None, description="Keep the rows on your watchlist, or the rows off it; an anime is on it "
         "when any of its media is.",
     ),
+    recommended: bool | None = Query(
+        default=None, description="Keep the rows your recommendations hold, or the rows they don't; a "
+        "media is held when its anime is.",
+    ),
     your_score_min: float | None = Query(
         default=None, description="Keep the rows you scored this or higher: a media's own rating, an "
         "anime's mean over its rated media. Unrated rows never pass.",
@@ -167,9 +184,10 @@ async def get_catalogue_filters(
 ) -> CatalogueSearchFilters:
     filters = CatalogueSearchFilters(
         **media_filters.model_dump(), upcoming_main=upcoming_main, rated=rated, watchlisted=watchlisted,
+        recommended=recommended,
         your_score_min=your_score_min, your_score_max=your_score_max, your_top_percent=your_top_percent,
     )
-    if filters.rated or filters.watchlisted is not None or filters.own_score_set:
+    if filters.rated or filters.watchlisted is not None or filters.recommended is not None or filters.own_score_set:
         await require_user_or_admin(current_user)
     return filters
 

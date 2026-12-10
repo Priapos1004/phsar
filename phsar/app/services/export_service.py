@@ -1,11 +1,13 @@
 import csv
 import io
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.daos.watch_event_dao import WatchEventDAO
+from app.daos.watchlist_dao import added_at
 from app.models.media import Media
 from app.models.ratings import RATING_ATTRIBUTE_FIELDS, Ratings
 from app.models.user_settings import NameLanguage
@@ -93,12 +95,12 @@ _RATING_NULL = {
 }
 
 
-def _watchlist_columns(w: Watchlist) -> dict:
+def _watchlist_columns(w: Watchlist, listed_at: datetime) -> dict:
     return {
         "watchlist_priority": w.priority,
         "watchlist_note": w.note,
         "watchlist_tag": w.tag.name,
-        "watchlist_added_at": w.created_at.isoformat() if w.created_at else None,
+        "watchlist_added_at": listed_at.isoformat(),
     }
 
 
@@ -137,19 +139,18 @@ async def fetch_export_data(
     )
 
     watchlist_stmt = (
-        select(Watchlist)
+        select(Watchlist, added_at())
         .filter_by(user_id=user_id)
         .options(
             selectinload(Watchlist.media).selectinload(Media.anime),
             selectinload(Watchlist.tag),
         )
     )
-    watchlist_result = await db.execute(watchlist_stmt)
-    watchlist_entries = watchlist_result.scalars().all()
+    listed = (await db.execute(watchlist_stmt)).tuples().all()
 
     # Index by media_id for merging
     ratings_by_media: dict[int, Ratings] = {r.media_id: r for r in ratings}
-    watchlist_by_media: dict[int, Watchlist] = {w.media_id: w for w in watchlist_entries}
+    watchlist_by_media: dict[int, tuple[Watchlist, datetime]] = {w.media_id: (w, at) for w, at in listed}
 
     # Collect all media objects keyed by media_id
     all_media: dict[int, Media] = {}
@@ -157,7 +158,7 @@ async def fetch_export_data(
     w: Watchlist | None
     for r in ratings:
         all_media[r.media_id] = r.media
-    for w in watchlist_entries:
+    for w, _ in listed:
         all_media[w.media_id] = w.media
 
     # Build flat rows
@@ -168,8 +169,8 @@ async def fetch_export_data(
         r = ratings_by_media.get(media_id)
         row.update(_rating_columns(r, watched_counts.get(media_id, 0)) if r else _RATING_NULL)
 
-        w = watchlist_by_media.get(media_id)
-        row.update(_watchlist_columns(w) if w else _WATCHLIST_NULL)
+        entry = watchlist_by_media.get(media_id)
+        row.update(_watchlist_columns(*entry) if entry else _WATCHLIST_NULL)
 
         rows.append(row)
 

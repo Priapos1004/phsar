@@ -11,9 +11,9 @@ from app.daos.base_dao import BaseDAO
 from app.daos.search_filters import (
     MAIN_STORY,
     anime_genre_majority_relation,
+    anime_mal_figures,
     top_percent_ranking,
     weighted_mean_score_expr,
-    weighted_mean_votes_expr,
 )
 from app.models.anime import Anime
 from app.models.anime_search import AnimeSearch
@@ -94,12 +94,10 @@ class GalaxyDAO(BaseDAO[GalaxyGroup]):
         the app's own definitions resolved here — the compute side imports nothing from
         the app. Flat queries rather than eager-loaded ORM graphs: the fit reads a dozen
         scalars per media and nothing else."""
-        in_catalogue = Media.anime_id.in_(select(AnimeSearch.anime_id) if anime_ids is None else anime_ids)
+        scope = select(AnimeSearch.anime_id) if anime_ids is None else anime_ids
+        in_catalogue = Media.anime_id.in_(scope)
         scores = {
-            aid: (score, votes) for aid, score, votes in (await db.execute(
-                select(Media.anime_id, weighted_mean_score_expr(), weighted_mean_votes_expr())
-                .where(in_catalogue).group_by(Media.anime_id)
-            )).all()
+            aid: (score, votes) for aid, score, votes in (await db.execute(anime_mal_figures(scope))).all()
         }
         anime_stmt = (
             select(AnimeSearch.anime_id, AnimeSearch.description_embedding, func.length(func.coalesce(Anime.description, "")))

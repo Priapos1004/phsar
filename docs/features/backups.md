@@ -13,6 +13,10 @@ Writes go to a `.partial` file and are renamed atomically, with a sidecar
 `.meta.json` beside each dump and content-hash dedupe so an unchanged database
 doesn't accumulate identical archives.
 
+Tables whose rows a restore can do without are dumped schema-only: the `--exclude-table-data`
+flags in `create_backup`, each commented with its reason. `jobs`' finished rows still come back,
+through a staging table the restore merges back.
+
 Backup creation does **not** enter maintenance mode — `pg_dump` runs on an MVCC
 snapshot, so concurrent user writes are safe. Restore does, and is deliberately
 synchronous.

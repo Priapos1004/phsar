@@ -40,6 +40,7 @@ phsar/
 │   │   ├── media_unwanted_dao.py
 │   │   ├── merge_candidate_dao.py
 │   │   ├── rating_dao.py
+│   │   ├── recommendation_dao.py
 │   │   ├── registration_token_dao.py
 │   │   ├── search_filters.py
 │   │   ├── split_candidate_dao.py
@@ -73,15 +74,18 @@ phsar/
 │   │   ├── merge_candidate.py
 │   │   ├── rating_search.py
 │   │   ├── ratings.py
+│   │   ├── recommendation.py
 │   │   ├── registration_token.py
 │   │   ├── split_candidate.py
 │   │   ├── studio.py
 │   │   ├── tag.py
 │   │   ├── user_settings.py
+│   │   ├── user_settings_event.py
 │   │   ├── user_visible_media.py
 │   │   ├── users.py
 │   │   ├── watch_event.py
-│   │   └── watchlist.py
+│   │   ├── watchlist.py
+│   │   └── watchlist_event.py
 │   ├── routers/
 │   │   ├── admin.py
 │   │   ├── admin_completion.py
@@ -117,6 +121,7 @@ phsar/
 │   │   ├── media_filter_schema.py
 │   │   ├── media_schema.py
 │   │   ├── rating_schema.py
+│   │   ├── recommendation_schema.py
 │   │   ├── search_schema.py
 │   │   ├── tag_schema.py
 │   │   ├── user_settings_schema.py
@@ -159,6 +164,10 @@ phsar/
 │       ├── merge_detection_service.py
 │       ├── progress_reporter.py
 │       ├── rating_service.py
+│       ├── recommender_audit.py
+│       ├── recommender_compute.py
+│       ├── recommender_dispatcher.py
+│       ├── recommender_service.py
 │       ├── relation_classifier.py
 │       ├── save_service.py
 │       ├── scrape_dispatcher.py
@@ -209,6 +218,10 @@ phsar/
 │   │   │   │   │   ├── JobDetailCounters.svelte
 │   │   │   │   │   ├── JobDetailHeader.svelte
 │   │   │   │   │   ├── MediaChangeCard.svelte
+│   │   │   │   │   ├── RecommenderCard.svelte
+│   │   │   │   │   ├── RecommenderDriftTable.svelte
+│   │   │   │   │   ├── RecommenderPriorsTable.svelte
+│   │   │   │   │   ├── RecommenderWatchThrough.svelte
 │   │   │   │   │   ├── RegistrationTokensCard.svelte
 │   │   │   │   │   ├── SweepTiersCard.svelte
 │   │   │   │   │   └── types.ts
@@ -217,7 +230,6 @@ phsar/
 │   │   │   │   ├── BulkWatchlistDialog.svelte
 │   │   │   │   ├── DangerZone.svelte
 │   │   │   │   ├── DeleteCandidatesCard.svelte
-│   │   │   │   ├── DeleteWatchHistoryToggle.svelte
 │   │   │   │   ├── DiscoverTab.svelte
 │   │   │   │   ├── DiscoverWheel.svelte
 │   │   │   │   ├── DoubleRangeSlider.svelte
@@ -266,11 +278,12 @@ phsar/
 │   │   │   │   │   ├── RatingsTable.svelte
 │   │   │   │   │   ├── RatingsTagChart.svelte
 │   │   │   │   │   └── types.ts
+│   │   │   │   ├── RecommendationDot.svelte
+│   │   │   │   ├── RecommendationSettings.svelte
 │   │   │   │   ├── RelatedMediaCarousel.svelte
 │   │   │   │   ├── RemoveFromWatchlistToggle.svelte
 │   │   │   │   ├── ScoreDial.svelte
 │   │   │   │   ├── ScorePercentile.svelte
-│   │   │   │   ├── ScrollableCard.svelte
 │   │   │   │   ├── ScrollRow.svelte
 │   │   │   │   ├── SeeAllResults.svelte
 │   │   │   │   ├── SegmentedControl.svelte
@@ -280,6 +293,7 @@ phsar/
 │   │   │   │   ├── ShareDialog.svelte
 │   │   │   │   ├── SpoilerGuard.svelte
 │   │   │   │   ├── SearchBar.svelte
+│   │   │   │   ├── SearchInput.svelte
 │   │   │   │   ├── SearchLinks.svelte
 │   │   │   │   ├── SkeletonMediaInfo.svelte
 │   │   │   │   ├── SortControl.svelte
@@ -323,6 +337,7 @@ phsar/
 │   │   │   │       ├── separator/
 │   │   │   │       ├── sheet/
 │   │   │   │       ├── slider/
+│   │   │   │       ├── switch/
 │   │   │   │       ├── textarea/
 │   │   │   │       └── tooltip/
 │   │   │   ├── stores/
@@ -377,6 +392,8 @@ phsar/
 │   │   │       ├── ratingLimits.ts
 │   │   │       ├── ratingNeighbors.ts
 │   │   │       ├── ratingStats.ts
+│   │   │       ├── recommendation.ts
+│   │   │       ├── recommenderAudit.ts
 │   │   │       ├── relations.ts
 │   │   │       ├── resumeSession.ts
 │   │   │       ├── returnTo.ts
@@ -428,10 +445,13 @@ phsar/
 │   │   └── tests/
 │   │       ├── setup.ts
 │   │       ├── SpoilerGuardTest.svelte
+│   │       ├── TooltipLinkTest.svelte
 │   │       ├── fixtures/
 │   │       │   ├── jwt.ts
+│   │       │   ├── readiness-cases.json
 │   │       │   ├── response.ts
-│   │       │   └── watchlistItem.ts
+│   │       │   ├── watchlistItem.ts
+│   │       │   └── watchlistOut.ts
 │   │       ├── admin-jobs-filter.test.ts
 │   │       ├── admin-jobs-poll.test.ts
 │   │       ├── api-download.test.ts
@@ -456,6 +476,7 @@ phsar/
 │   │       ├── galaxy-view.test.ts
 │   │       ├── galaxy.test.ts
 │   │       ├── genre-badges.test.ts
+│   │       ├── hug-lines.test.ts
 │   │       ├── job-bell.test.ts
 │   │       ├── job-detail-counters.test.ts
 │   │       ├── job-health.test.ts
@@ -479,15 +500,20 @@ phsar/
 │   │       ├── rating-neighbors.test.ts
 │   │       ├── rating-scores-store.test.ts
 │   │       ├── rating-stats.test.ts
+│   │       ├── recommendation.test.ts
+│   │       ├── recommendation-dot.test.ts
+│   │       ├── recommender-audit.test.ts
 │   │       ├── resume-session.test.ts
 │   │       ├── return-to.test.ts
 │   │       ├── scroll-focus.test.ts
 │   │       ├── search-links.test.ts
+│   │       ├── search-input.test.ts
 │   │       ├── search-utils.test.ts
 │   │       ├── searchbar.test.ts
 │   │       ├── see-all-results.test.ts
 │   │       ├── segmented-control.test.ts
 │   │       ├── session-timeout.test.ts
+│   │       ├── settings-recommendations.test.ts
 │   │       ├── share-card.test.ts
 │   │       ├── share-content.test.ts
 │   │       ├── share-image.test.ts
@@ -499,6 +525,7 @@ phsar/
 │   │       ├── toast.test.ts
 │   │       ├── tooltip.test.ts
 │   │       ├── type-to-confirm-dialog.test.ts
+│   │       ├── watchlist-dialog.test.ts
 │   │       ├── watchlist-ready.test.ts
 │   │       ├── watchlist-stats.test.ts
 │   │       └── watchlist-uniform-entries.test.ts
@@ -534,8 +561,11 @@ phsar/
 │   ├── inspect_jobs.py
 │   └── seed_demo_sweep_job.py
 └── tests/
+    ├── _database.py
     ├── _helpers.py
     ├── conftest.py
+    ├── test_database_guard.py
+    ├── test_migrations.py
     ├── test_readme_schema.py
     ├── routers/
     │   ├── conftest.py
@@ -544,6 +574,7 @@ phsar/
     │   ├── test_admin_delete.py
     │   ├── test_admin_galaxy.py
     │   ├── test_admin_nightly.py
+    │   ├── test_admin_schedule_recommender.py
     │   ├── test_admin_seasonal.py
     │   ├── test_admin_split.py
     │   ├── test_admin_sweep.py
@@ -564,6 +595,7 @@ phsar/
     │   ├── test_rating_coverage.py
     │   ├── test_rating_scores.py
     │   ├── test_ratings.py
+    │   ├── test_recommender_settings.py
     │   ├── test_save.py
     │   ├── test_search_anime.py
     │   ├── test_search_anime_filters.py
@@ -600,6 +632,9 @@ phsar/
         ├── test_merge_preservation.py
         ├── test_progress_reporter.py
         ├── test_rating_coverage.py
+        ├── test_recommender_audit.py
+        ├── test_recommender_compute.py
+        ├── test_recommender_service.py
         ├── test_relation_classifier.py
         ├── test_save_service.py
         ├── test_score_percentile.py
@@ -610,7 +645,10 @@ phsar/
         ├── test_split_candidate_service.py
         ├── test_tag_service.py
         ├── test_update_sweep.py
+        ├── test_user_settings_events.py
         ├── test_vector_embedding_service.py
+        ├── test_watch_events_log.py
+        ├── test_watchlist_events.py
         └── test_watchlist_service.py
 ```
 </details>
@@ -623,7 +661,7 @@ phsar/
 <!-- schema:start -->
 ```mermaid
 ---
-title: Every table but user_visible_media also carries created_at, modified_at, uuid
+title: Every table but recommendations, user_visible_media also carries created_at, modified_at, uuid
 config:
   layout: elk
 ---
@@ -631,6 +669,9 @@ erDiagram
     anime ||--o{ media : "anime_id CASCADE"
     anime ||--o{ merge_candidates : "anime_a_id CASCADE"
     anime ||--o{ merge_candidates : "anime_b_id CASCADE"
+    anime ||--o{ recommendation_exposure : "anime_id CASCADE"
+    anime ||--o{ recommendation_hot : "anime_id CASCADE"
+    anime ||--o{ recommendations : "anime_id CASCADE"
     anime ||--o{ split_candidates : "anime_id CASCADE"
     anime ||--o| anime_completion : "anime_id CASCADE"
     anime ||--o| anime_freshness : "anime_id CASCADE"
@@ -649,24 +690,34 @@ erDiagram
     media |o--o{ media_studio : "media_id CASCADE"
     media ||--o{ ratings : "media_id CASCADE"
     media ||--o{ user_visible_media : "media_id CASCADE"
-    media ||--o{ watch_events : "media_id CASCADE"
     media ||--o{ watchlist : "media_id CASCADE"
+    media ||--o{ watchlist_events : "media_id CASCADE"
     media ||--o| media_freshness : "media_id CASCADE"
     media ||--o| media_relation_edges : "media_id CASCADE"
     media ||--o| media_search : "media_id CASCADE"
+    ratings |o--o{ user_settings : "history_start_rating_id SET NULL"
+    ratings ||--o{ watch_events : "media_id CASCADE"
+    ratings ||--o{ watch_events : "user_id CASCADE"
     ratings ||--o| rating_search : "rating_id CASCADE"
     studio |o--o{ media_studio : "studio_id CASCADE"
+    tag |o--o{ watchlist_events : "tag_id SET NULL"
     tag ||--o{ watchlist : "tag_id CASCADE"
     users |o--o{ anime_completion : "marked_by_user_id SET NULL"
     users |o--o{ jobs : "requested_by_user_id SET NULL"
     users |o--o{ registration_token : "created_by_user_id SET NULL"
     users |o--o{ registration_token : "was_used_for_user_id SET NULL"
     users ||--o{ ratings : "user_id CASCADE"
+    users ||--o{ recommendation_exposure : "user_id CASCADE"
+    users ||--o{ recommendation_hot : "user_id CASCADE"
+    users ||--o{ recommendations : "user_id CASCADE"
     users ||--o{ tag : "user_id CASCADE"
+    users ||--o{ user_settings_events : "user_id CASCADE"
     users ||--o{ user_visible_media : "user_id CASCADE"
-    users ||--o{ watch_events : "user_id CASCADE"
     users ||--o{ watchlist : "user_id CASCADE"
+    users ||--o{ watchlist_events : "user_id CASCADE"
     users ||--o| discover_progress : "user_id CASCADE"
+    users ||--o| recommendation_resume : "user_id CASCADE"
+    users ||--o| recommendation_state : "user_id CASCADE"
     users ||--o| user_settings : "user_id CASCADE"
     anime {
         integer id PK
@@ -877,6 +928,42 @@ erDiagram
         storyquality story_quality
         originality originality
     }
+    recommendation_exposure {
+        integer id PK
+        integer user_id FK
+        integer anime_id FK
+        integer best_rank
+        timestamp_with_time_zone last_seen_at
+        boolean open
+        recommendation_concept concept
+    }
+    recommendation_hot {
+        integer id PK
+        integer user_id FK
+        integer anime_id FK
+        timestamp_with_time_zone closed_at
+    }
+    recommendation_resume {
+        integer id PK
+        integer user_id FK, UK
+        bytea state
+    }
+    recommendation_state {
+        integer id PK
+        integer user_id FK, UK
+        varchar inputs_key
+        boolean exposed
+    }
+    recommendations {
+        integer id PK
+        integer user_id FK
+        integer anime_id FK
+        integer rank
+        recommendation_verdict verdict
+        boolean hot
+        recommendation_concept heading
+        jsonb lines
+    }
     registration_token {
         integer id PK
         varchar token UK
@@ -913,6 +1000,15 @@ erDiagram
         defaultsearchview default_search_view
         ratingstep rating_step
         spoilerlevel spoiler_level
+        integer history_start_rating_id FK
+        boolean recommend_hot
+    }
+    user_settings_events {
+        integer id PK
+        integer user_id FK
+        varchar setting
+        jsonb value
+        timestamp_with_time_zone at
     }
     user_visible_media {
         integer id PK
@@ -930,6 +1026,8 @@ erDiagram
         integer user_id FK
         integer media_id FK
         timestamp_with_time_zone watched_at
+        watchstatus status
+        integer episodes_watched
     }
     watchlist {
         integer id PK
@@ -938,6 +1036,15 @@ erDiagram
         integer tag_id FK
         varchar(1000) note
         integer priority
+    }
+    watchlist_events {
+        integer id PK
+        integer user_id FK
+        integer media_id FK
+        watchlist_event_kind kind
+        integer priority
+        integer tag_id FK
+        timestamp_with_time_zone at
     }
 ```
 <!-- schema:end -->
@@ -1042,10 +1149,11 @@ bun run dev -- --open
 
 ```
 pytest
+pytest -n 4
+PHSAR_TEST_DB=dev pytest
 ```
 
-Each test rolls back its database changes afterwards; the ones that must commit for
-real clean up after themselves.
+Which database the suite runs against: [Test Config](../CLAUDE.md#test-config).
 
 ### Frontend
 
@@ -1058,7 +1166,7 @@ bun run test
 
 The backend's cron-authed endpoints all share the same `JOBS_CRON_TOKEN` bearer.
 
-**Recommended (one daily task):** point your cron at the combined nightly endpoint. It enqueues a backup immediately (pg_dump is MVCC-snapshot, no maintenance window needed), an `update_sweep` after `delay_minutes`, on Sunday UTC a `seasonal_sweep` with the same delay so the weekly catalog pickup piggybacks on the maintenance window, and on Wednesday UTC in the last month of a quarter (Mar/Jun/Sep/Dec) an `upcoming_sweep` so next-quarter shows can be added about a month early.
+**Recommended (one daily task):** point your cron at the combined nightly endpoint. What it enqueues on which night is in [docs/features/jobs.md](../docs/features/jobs.md#scheduling).
 
 ```sh
 curl -fsS -X POST -H "Authorization: Bearer $JOBS_CRON_TOKEN" \
@@ -1071,8 +1179,9 @@ curl -fsS -X POST -H "Authorization: Bearer $JOBS_CRON_TOKEN" \
 - `POST /admin/jobs/schedule-sweep?delay_minutes=N` — `update_sweep` only
 - `POST /admin/jobs/schedule-seasonal?delay_minutes=N[&season=Winter&year=2025]` — `seasonal_sweep` only
 - `POST /admin/jobs/schedule-upcoming?delay_minutes=N` — `upcoming_sweep` only
+- `POST /admin/jobs/schedule-recommender?delay_minutes=N` — `recommender_refresh` only
 
-`delay_minutes` is bound to `[0, 1440]` on every sweep endpoint and drives the frontend's maintenance-banner countdown.
+`delay_minutes` is bound to `[0, 1440]` on every `schedule-*` endpoint, and on a sweep endpoint drives the frontend's maintenance-banner countdown.
 
 ## Trouble-shooting
 

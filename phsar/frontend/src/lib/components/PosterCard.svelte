@@ -3,6 +3,7 @@
 	// than the search card's full set, so a row shows several at once. The coverage marking
 	// follows `RatedAnimeCard`. At the media grain the cover, bookmark and band are
 	// `MediaInfo`'s: behind the spoiler guard, and rated or not.
+	import RecommendationDot from '$lib/components/RecommendationDot.svelte';
 	import SpoilerGuard from '$lib/components/SpoilerGuard.svelte';
 	import WatchlistBookmarkIcon from '$lib/components/WatchlistBookmarkIcon.svelte';
 	import { Badge } from '$lib/components/ui/badge';
@@ -74,6 +75,14 @@
 					{formatMediaType(badge)}
 				</Badge>
 			{/if}
+			<!-- Under the `for_you` sort alone, where the badge above never shows, so the corner is
+			     free. A tap opens the tooltip rather than the anime: the tile's one way to say why. -->
+			<RecommendationDot
+				recommendation={row.recommendation ?? null}
+				insideLink
+				class="absolute top-1.5 left-1.5 block {cls.hitArea}"
+				dotClass="size-3.5 ring-2 ring-white/60 shadow"
+			/>
 			{#if bookmarkColors.length > 0}
 				<div class={cls.coverBookmark}>
 					<WatchlistBookmarkIcon colors={bookmarkColors} iconClass="size-3.5 block" />

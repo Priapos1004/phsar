@@ -14,9 +14,12 @@ beside this file; doc placement lives in `docs.md`.
   has an `ask` pattern in `settings.json` for each usual shape — straight after
   `git`, after `-C` or `-c`, or behind a prefix — so auto mode cannot commit
   unseen through them. Like the gate below, that catches drift, not evasion.
-- Surface **design decisions before writing code** — API shape, enum semantics,
-  one endpoint vs two. The user has strong opinions here and catches better
-  designs than the first plan; picking silently wastes the work.
+- **Design decisions are the user's, settled in rounds.** Before writing code, put
+  each one — API shape, enum semantics, one endpoint vs two, a model's structure — as
+  options with their trade-offs, and keep asking while answers open new questions. A
+  recommendation goes on an option, never in place of the question: a choice stated with
+  a reason ("the data supports dropping X") is still made alone. What an implementing
+  subagent had to interpret goes back to the user too.
 - **Read the relevant `docs/features/` doc while planning**, before settling on an
   approach. They don't load automatically (root `CLAUDE.md` indexes them), and they
   are where a subsystem's current behaviour is written down whole — the constraint
@@ -26,7 +29,7 @@ beside this file; doc placement lives in `docs.md`.
   timing so they can tag first, batch several commits, or hold one back —
   an auto-push also fires CI mid-stream.
 - **The user's visual verdict gates the docs.** On a UI-touching change it is a
-  precondition for entering `/ship`, not a step inside it — the placement that
+  precondition for entering `/ship-block`, not a step inside it — the placement that
   survives the pipeline never being started. Their feedback routinely changes the
   behaviour the docs would have described, so prose written ahead of it gets
   reverted. How to hand off is in `frontend.md`.
@@ -38,12 +41,12 @@ Work is committed in **blocks**: one coherent, reviewable change each.
 - **Bundle upward.** Three small fixes are one block, not three pipeline runs.
   ~100 LOC is a reasonable floor; it is judgment, not arithmetic.
 - **Never carry an unreviewed block into the next step of a plan.** Finish a
-  block → `/ship` → commit → *then* start the next. Deferring review to the end
+  block → `/ship-block` → commit → *then* start the next. Deferring review to the end
   forces untangling of intermixed changes, which is the failure this prevents.
 - **Plans declare their commit blocks up front**, so boundaries are agreed
   before implementation rather than negotiated over a dirty tree.
 
-## Every commit goes through `/ship`
+## Every commit goes through `/ship-block`
 
 `.claude/hooks/review-gate.sh` enforces it. The skill owns the steps; the
 hook owns the exemptions.
@@ -59,9 +62,9 @@ own header lists the gaps. Rely on it to catch drift, not evasion.
 ## Opening a PR
 
 `/pr` runs what only makes sense once per branch: the full test suite, the ISO 25010
-review panel, a re-`/ship` when that review changed anything substantial, and the
-compound doc. It **stops before pushing** — push and PR creation need approval like
-any other repo change.
+review panel, another `/ship-block` run when that review changed anything
+substantial, and the compound doc. It **stops before pushing** — push and PR
+creation need approval like any other repo change.
 
 ## Commit messages
 

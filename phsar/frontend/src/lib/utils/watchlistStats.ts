@@ -103,7 +103,7 @@ export interface WatchlistRow {
 	 *  a lower bound and renders as `8h 40m+`. Always false at media grain — a single media
 	 *  is either known or not. */
 	watchPartial: boolean;
-	createdAt: string;
+	addedAt: string;
 }
 
 export interface PriorityBand {
@@ -169,7 +169,7 @@ export function toMediaRows(items: WatchlistItem[], lang: NameLanguage): Watchli
 		readyStatus: null,
 		watchSeconds: i.total_watch_time,
 		watchPartial: false, // one media: its length is known or it is not
-		createdAt: i.created_at,
+		addedAt: i.added_at,
 	}));
 }
 
@@ -210,7 +210,7 @@ export function toAnimeRows(
 	for (const i of items) {
 		let a = byAnime.get(i.anime_uuid);
 		if (!a) {
-			a = { item: i, priority: i.priority, colors: [], seenTags: new Set(), count: 0, main: 0, side: 0, noted: [], seconds: 0, unknown: 0, earliest: i.created_at };
+			a = { item: i, priority: i.priority, colors: [], seenTags: new Set(), count: 0, main: 0, side: 0, noted: [], seconds: 0, unknown: 0, earliest: i.added_at };
 			byAnime.set(i.anime_uuid, a);
 		}
 		a.priority = Math.min(a.priority, i.priority);
@@ -226,7 +226,7 @@ export function toAnimeRows(
 		if (i.total_watch_time === null) a.unknown++;
 		else a.seconds += i.total_watch_time;
 		if (i.note) a.noted.push({ note: i.note, year: i.anime_season_year, season: i.anime_season_name, mal_id: i.mal_id });
-		if (i.created_at < a.earliest) a.earliest = i.created_at;
+		if (i.added_at < a.earliest) a.earliest = i.added_at;
 	}
 	return [...byAnime.values()].map(({ item: i, priority, colors, count, main, side, noted, seconds, unknown, earliest }) => ({
 		key: i.anime_uuid,
@@ -251,7 +251,7 @@ export function toAnimeRows(
 		// NULL), so `seconds > 0` is exactly "at least one entry's length is known".
 		watchSeconds: seconds > 0 ? seconds : null,
 		watchPartial: unknown > 0 && seconds > 0,
-		createdAt: earliest,
+		addedAt: earliest,
 	}));
 }
 
@@ -350,7 +350,7 @@ export function sortRows(rows: WatchlistRow[], key: WatchlistSortKey, dir: 'asc'
 		let cmp = 0;
 		if (key === 'title') cmp = byTitle(a, b);
 		else if (key === 'priority') cmp = a.priority - b.priority;
-		else if (key === 'date') cmp = a.createdAt.localeCompare(b.createdAt);
+		else if (key === 'date') cmp = a.addedAt.localeCompare(b.addedAt);
 		else if (key === 'note') cmp = a.noteCount - b.noteCount;
 		else if (key === 'time') {
 			// An unknown runtime is missing data, not a short show, so it sorts last in BOTH

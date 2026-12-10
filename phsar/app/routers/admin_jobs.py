@@ -1,15 +1,14 @@
-"""Cron-authed scheduler endpoints (sweeps + auto-backup).
+"""Cron-authed scheduler endpoints (sweeps, the recommender refresh, auto-backup).
 
-All five endpoints (schedule-sweep, -seasonal, -upcoming, -nightly, and
-backups/auto) share `JOBS_CRON_TOKEN` via `require_jobs_cron_token` and are
+Every endpoint here shares `JOBS_CRON_TOKEN` via `require_jobs_cron_token` and is
 mounted under `/admin` by the parent admin router. They sit on a
 separate router (no router-level admin dep) so the cron token is the only
 auth they require — the JWT admin chain doesn't apply to machine-only
 endpoints.
 
 `_enqueue_scheduled_sweep` is local to this module; the backup enqueue path
-lives in `backup_service` (three callers now — the manual endpoint in
-`admin.py`, the cron endpoints here, and the startup self-heal), which is the
+lives in `backup_service` (shared by the manual endpoint in `admin.py`, the
+cron endpoints here, and the startup self-heal), which is the
 right layer for it since routers depend on services and not the reverse.
 """
 
@@ -22,11 +21,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import get_db, require_jobs_cron_token
 from app.core.job_versions import make_job
 from app.core.maintenance import set_scheduled_at
-from app.exceptions import IncompleteSeasonTargetError
+from app.exceptions import IncompleteSeasonTargetError, RecommenderRefreshActiveError
 from app.models.job import JobKind, JobStatus
 from app.models.media import SeasonType
 from app.schemas import admin_schema, backup_schema
-from app.services import galaxy_service
+from app.services import galaxy_service, recommender_service
 from app.services.backup_service import enqueue_backup_job
 from app.services.job_worker import job_worker
 
@@ -118,10 +117,27 @@ async def schedule_upcoming(
     return await _enqueue_scheduled_sweep(db, JobKind.upcoming_sweep, delay_minutes)
 
 
+# The recommender's nightly refresh on its own, for ad-hoc triggers. No maintenance window:
+# the refresh runs beside the app rather than in one, so no banner needs a delay to count down.
+@router.post(
+    "/jobs/schedule-recommender",
+    response_model=admin_schema.ScheduledSweepResponse,
+    dependencies=[Depends(require_jobs_cron_token)],
+)
+async def schedule_recommender(
+    delay_minutes: int = Query(0, ge=0, le=1440),
+    db: AsyncSession = Depends(get_db),
+):
+    not_before = datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)
+    job_uuid = await recommender_service.enqueue_refresh(db, not_before_at=not_before)
+    if job_uuid is None:
+        raise RecommenderRefreshActiveError()
+    return admin_schema.ScheduledSweepResponse(job_uuid=job_uuid, scheduled_at=not_before)
+
+
 # Combined daily cron entry — one Coolify scheduled task hits this and the
 # endpoint decides which jobs to enqueue. Routes through the same per-kind
-# helpers as the individual schedulers so the post-commit ceremony
-# (set_scheduled_at + job_worker.notify) is centralized.
+# helpers as the individual schedulers, so each job is enqueued one way.
 @router.post(
     "/jobs/schedule-nightly",
     response_model=admin_schema.NightlyScheduleResponse,
@@ -131,20 +147,8 @@ async def schedule_nightly(
     delay_minutes: int = Query(20, ge=0, le=1440),
     db: AsyncSession = Depends(get_db),
 ):
-    """Backup (immediate) + update_sweep (delayed) + seasonal_sweep
-    (delayed, Sundays UTC only) + upcoming_sweep (delayed, Wednesdays UTC in
-    the last month of the quarter). The sweeps piggyback on the same
-    `not_before_at` as update_sweep so the maintenance windows coincide.
-
-    Seasonal (Sun) and upcoming (Wed) run on different weekdays by design, so
-    they never share a nightly run — a Wednesday-in-March never overloads the
-    window with two season sweeps. Upcoming fires only in the LAST month of
-    each quarter (`month % 3 == 0` → Mar/Jun/Sep/Dec) so next-quarter shows
-    surface roughly a month before the season starts, not the whole quarter.
-
-    A galaxy rebuild joins them on the nights the map is due
-    (`galaxy_service.ensure_map`), queued behind the sweeps so it reads their
-    refreshed scores."""
+    """The night's jobs: what runs when, and why in this order, is
+    docs/features/jobs.md, "Scheduling"."""
     now = datetime.now(timezone.utc)
     backup = await enqueue_backup_job(
         db, backup_schema.BackupSource.cron, label=None, requested_by_user_id=None,
@@ -162,6 +166,7 @@ async def schedule_nightly(
         )
 
     galaxy = await galaxy_service.ensure_map(db, now=now, not_before_at=sweep.scheduled_at)
+    refresh = await recommender_service.enqueue_refresh(db, not_before_at=sweep.scheduled_at)
 
     return admin_schema.NightlyScheduleResponse(
         backup_uuid=backup.job_uuid,
@@ -169,6 +174,7 @@ async def schedule_nightly(
         seasonal_sweep_uuid=seasonal.job_uuid if seasonal is not None else None,
         upcoming_sweep_uuid=upcoming.job_uuid if upcoming is not None else None,
         galaxy_rebuild_uuid=galaxy.job_uuid if galaxy is not None else None,
+        recommender_refresh_uuid=refresh,
         scheduled_at=sweep.scheduled_at,
     )
 

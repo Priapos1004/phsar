@@ -110,7 +110,7 @@ class RatingScoreItem(RatingAttributes):
     (genres/studios as aggregated arrays) with no ORM hydration. Keep it that
     way: a field needing a relationship traversal would reintroduce the
     per-collection round trips. watched_count stays out by design (it needs the
-    per-media watch-event count batch this query deliberately skips);
+    per-media completion count batch this query deliberately skips);
     episodes_watched is on
     the rating row itself, so it ships freely and powers the actual-watched-time
     stats alongside the per-episode duration_seconds."""
@@ -178,3 +178,27 @@ class AnimeRatingCoverage(BaseModel):
     state: RatedState
     score: float
     top_percent: int
+
+
+class HistoryStartRating(BaseModel):
+    """One rating the history can start at: its media's titles and cover, and when it was rated,
+    its first status logged."""
+    uuid: UUID
+    title: str
+    name_eng: str | None
+    name_jap: str | None
+    cover_image: str | None
+    at: datetime
+
+
+class HistoryStart(BaseModel):
+    """`/ratings/history-start`: every rating in the order rated, the first one the import rule
+    counts in the user's own order, and the one the user chose (null for none)."""
+    detected: UUID | None
+    chosen: UUID | None
+    ratings: list[HistoryStartRating]
+
+
+class HistoryStartChoice(BaseModel):
+    """`PUT /ratings/history-start`: the rating to start at; null returns to the detected one."""
+    rating: UUID | None

@@ -194,7 +194,11 @@ the displayed number, the ranking and the "Top N%" pill from drifting apart.
 keeps its match set (every pass's restriction, the
 strict-then-loose retry), and `sort` only replaces the ORDER BY. `relevance`, the
 default, is the query's own match order, and top rated in its default direction without a
-query, whatever `sort_dir` says. `limit` runs 1–1000,
+query. It and every other key the menu offers no direction for order one way whatever
+`sort_dir` says (`media_filter_schema.UNDIRECTED_SORTS`, pinned against the menu's own list):
+a shuffle or a ranking reversed is no order anyone wants, and the
+[exposure log](recommender.md#the-exposure-log) reads the row's own search as the row in rank
+order. `limit` runs 1–1000,
 default 50.
 
 `sort_order` is the one implementation at both grains, and its docstring gives the
@@ -249,7 +253,8 @@ and the [Anime-view filters](#anime-view-filters) invariant depend on that. The 
 resolves the personal filters to ids (`filter_service.personal_scope`) and the DAOs select rows
 by them, `IN` / `NOT IN` on the primary key, so the grouped media and every aggregate stay
 whole. `your_rating` reaches `sort_order` as a key the DAO builds over its own outer join
-onto the caller's ratings, and notes search matches over the same join
+onto the caller's ratings, `for_you` as one over their stored ranking
+(`recommendation_dao.recommendation_of`), and notes search matches over the ratings join
 (`rating_dao.note_passes`). Pinned by `test_personal_filters_and_sort_do_not_rescope_the_aggregates`.
 
 - **States are a union.** The anime grain takes the [rated states](ratings.md#rated-state-and-coverage);
@@ -260,6 +265,15 @@ onto the caller's ratings, and notes search matches over the same join
   it among the caller's rated rows by the badge's rule (`rating_dao.own_score_ranking`). The
   rows they pass are an include (`personal_scope`'s `scored`), so an unrated row never
   passes, even with `rated` taking `none`.
+- **For you is the caller's [ranking](recommender.md#serving)**: an anime at its rank, a media
+  at its anime's, one anime's media in watching order (`recommendation_dao.for_you_key`, the
+  SQL form of [`chronological_media_key`](#ordering-media-within-an-anime)), unranked rows last
+  in the sort's own tiebreak. It always ascends ([Sorting](#sorting)). A result carries its
+  `recommendation`
+  ([recommender](recommender.md#verdicts-the-hot-tier-and-reasons),
+  `schemas/recommendation_schema.py`). `recommended` keeps the Recommended verdict outside the
+  [hot tier](recommender.md#verdicts-the-hot-tier-and-reasons) or, false, the rest; a media is
+  held when its anime is.
 - **They narrow the spoiler scope, never replace it**: in hide mode the media grain
   starts from the visible set.
 - **A guest gets 403** for any of them, `watchlisted=false` and the notes mode without a

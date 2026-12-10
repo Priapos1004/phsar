@@ -79,6 +79,10 @@ shape on purpose.
 - **`/watchlist/items` is a flat projection**, built the way
   [ratings.md](ratings.md)'s scores projection is. It ships the `Media.total_watch_time`
   hybrid rather than episodes and duration, so the client does no runtime arithmetic.
+  Its `added_at` is the entry's latest `added` in the
+  [recommender's log](recommender.md#the-watchlists-history), not the row's `created_at`,
+  which a remove and re-add resets, so churn the log merged away keeps the first listing. The
+  export's `watchlist_added_at` reads the same.
 - **Readiness inputs travel with the entries**: [readiness.md](readiness.md).
 
 ## Coupling to other subsystems
@@ -90,6 +94,8 @@ shape on purpose.
 - **Curation** — a media delete cascades to its entries: [curation.md](curation.md).
 - **Search** — `watchlisted` filters by the entries: [search.md](search.md#personal-filters-and-sort).
 - **Galaxy** — Find's daily picks prefer high-priority entries: [galaxy.md](galaxy.md#the-tab).
+- **Recommender** — every add, change and removal is logged by a trigger, and the ranking
+  reads the entries: [recommender.md](recommender.md#the-watchlists-history).
 
 ---
 

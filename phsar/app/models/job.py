@@ -41,6 +41,8 @@ class JobKind(str, enum.Enum):
     restore = "restore"
     # Refits the galaxy map; docs/features/galaxy.md says when.
     galaxy_rebuild = "galaxy_rebuild"
+    # Replays every stored ranking in full: docs/features/recommender.md, "The nightly refresh".
+    recommender_refresh = "recommender_refresh"
 
 
 class JobStatus(str, enum.Enum):

@@ -18,10 +18,10 @@ from app.models.users import RoleType, Users
 class SentinelSeason(NamedTuple):
     """A season that scopes a search response to one fixture's rows.
 
-    Router tests run against the real `DATABASE_URL`, so a search hits whatever
-    the developer's catalogue holds while CI's is empty. That asymmetry is what
-    makes a search assertion vacuous: sized or positioned against an unknown row
-    set, it has to hedge, and the hedge passes on the empty list CI produces.
+    Under `PHSAR_TEST_DB=dev` a search hits whatever the developer's catalogue holds,
+    while the suite's own database is empty. That asymmetry is what makes a search
+    assertion vacuous: sized or positioned against an unknown row set, it has to
+    hedge, and the hedge passes on the empty list the suite's own database produces.
 
     Stamp the fixture's media with `season.columns` and pass `season.filter` as
     the request's `anime_season`, and the response is the fixture's rows in both
@@ -75,13 +75,14 @@ async def default_tag_uuid(client, headers) -> str:
 
 async def rate_media(
     client, headers, media_uuid, status: str = "completed", rating: float = 8.0, note: str | None = None,
-) -> None:
-    """Rate one media as the caller, through the real endpoint."""
+) -> str:
+    """Rate one media as the caller, through the real endpoint: the rating's uuid."""
     resp = await client.put(
         f"/ratings/media/{media_uuid}", json={"rating": rating, "watch_status": status, "note": note},
         headers=headers,
     )
     assert resp.status_code == 200, resp.text
+    return resp.json()["uuid"]
 
 
 async def list_media(client, headers, *media_uuids) -> None:

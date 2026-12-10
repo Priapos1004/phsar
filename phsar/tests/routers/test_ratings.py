@@ -183,7 +183,7 @@ async def test_rewatch_increments_count(client, user_auth_headers, test_media):
 
 
 async def test_rewatch_rejected_for_non_completed(client, user_auth_headers, test_media):
-    # A watch event is a completion, so on_hold/dropped ratings can't log a rewatch.
+    # A rewatch is another completion, so on_hold/dropped ratings can't log one.
     create = await client.put(
         f"/ratings/media/{test_media.uuid}",
         json={"rating": 6.0, "watch_status": "on_hold", "episodes_watched": 3},
@@ -194,8 +194,8 @@ async def test_rewatch_rejected_for_non_completed(client, user_auth_headers, tes
     assert resp.status_code == 409
 
 
-async def test_first_event_logged_once_on_status_transition(client, user_auth_headers, test_media):
-    # Start on_hold (no event), then complete → exactly one event logged
+async def test_first_completion_logged_once_on_status_transition(client, user_auth_headers, test_media):
+    # Start on_hold (no completion yet), then complete → exactly one completion logged
     await client.put(
         f"/ratings/media/{test_media.uuid}",
         json={"rating": 6.0, "watch_status": "on_hold", "episodes_watched": 3},
@@ -217,7 +217,7 @@ async def test_first_event_logged_once_on_status_transition(client, user_auth_he
     assert again.json()["watched_count"] == 1
 
 
-async def test_delete_keeps_watch_history_by_default(client, user_auth_headers, test_media):
+async def test_delete_takes_the_watch_history_with_it(client, user_auth_headers, test_media):
     create = await client.put(
         f"/ratings/media/{test_media.uuid}",
         json={"rating": 8.0, "watch_status": "completed"},
@@ -226,74 +226,33 @@ async def test_delete_keeps_watch_history_by_default(client, user_auth_headers, 
     rating_uuid = create.json()["uuid"]
     await client.post(f"/ratings/{rating_uuid}/rewatch", headers=user_auth_headers)  # count → 2
 
-    # Delete without the flag keeps history
     await client.delete(f"/ratings/{rating_uuid}", headers=user_auth_headers)
 
-    # Re-rating completed does NOT mint a fresh first event — history preserved (still 2)
-    recreate = await client.put(
-        f"/ratings/media/{test_media.uuid}",
-        json={"rating": 7.0, "watch_status": "completed"},
-        headers=user_auth_headers,
-    )
-    assert recreate.json()["watched_count"] == 2
-
-
-async def test_downgrade_with_delete_history_clears_events(client, user_auth_headers, test_media):
-    # Complete + rewatch → 2 events
-    create = await client.put(
-        f"/ratings/media/{test_media.uuid}",
-        json={"rating": 8.0, "watch_status": "completed"},
-        headers=user_auth_headers,
-    )
-    rating_uuid = create.json()["uuid"]
-    await client.post(f"/ratings/{rating_uuid}/rewatch", headers=user_auth_headers)
-
-    # Downgrade to on_hold AND remove history
-    downgrade = await client.put(
-        f"/ratings/media/{test_media.uuid}?delete_watch_history=true",
-        json={"rating": 8.0, "watch_status": "on_hold", "episodes_watched": 4},
-        headers=user_auth_headers,
-    )
-    assert downgrade.json()["watch_status"] == "on_hold"
-    assert downgrade.json()["watched_count"] == 0
-
-
-async def test_downgrade_keeps_events_by_default(client, user_auth_headers, test_media):
-    await client.put(
-        f"/ratings/media/{test_media.uuid}",
-        json={"rating": 8.0, "watch_status": "completed"},
-        headers=user_auth_headers,
-    )
-    # Downgrade without the flag keeps the history (watched twice, now paused)
-    downgrade = await client.put(
-        f"/ratings/media/{test_media.uuid}",
-        json={"rating": 8.0, "watch_status": "on_hold", "episodes_watched": 4},
-        headers=user_auth_headers,
-    )
-    assert downgrade.json()["watch_status"] == "on_hold"
-    assert downgrade.json()["watched_count"] == 1
-
-
-async def test_delete_with_history_flag_clears_events(client, user_auth_headers, test_media):
-    create = await client.put(
-        f"/ratings/media/{test_media.uuid}",
-        json={"rating": 8.0, "watch_status": "completed"},
-        headers=user_auth_headers,
-    )
-    rating_uuid = create.json()["uuid"]
-    await client.post(f"/ratings/{rating_uuid}/rewatch", headers=user_auth_headers)  # count → 2
-
-    await client.delete(
-        f"/ratings/{rating_uuid}?delete_watch_history=true", headers=user_auth_headers
-    )
-
-    # History wiped → re-rating starts a fresh first event at count 1
+    # The history went with the rating → re-rating starts a fresh first completion
     recreate = await client.put(
         f"/ratings/media/{test_media.uuid}",
         json={"rating": 7.0, "watch_status": "completed"},
         headers=user_auth_headers,
     )
     assert recreate.json()["watched_count"] == 1
+
+
+async def test_downgrade_takes_every_completion_with_it(client, user_auth_headers, test_media):
+    create = await client.put(
+        f"/ratings/media/{test_media.uuid}",
+        json={"rating": 8.0, "watch_status": "completed"},
+        headers=user_auth_headers,
+    )
+    rating_uuid = create.json()["uuid"]
+    await client.post(f"/ratings/{rating_uuid}/rewatch", headers=user_auth_headers)  # count → 2
+
+    downgrade = await client.put(
+        f"/ratings/media/{test_media.uuid}",
+        json={"rating": 8.0, "watch_status": "on_hold", "episodes_watched": 4},
+        headers=user_auth_headers,
+    )
+    assert downgrade.json()["watch_status"] == "on_hold"
+    assert downgrade.json()["watched_count"] == 0
 
 
 async def test_upsert_rating_with_note(client, user_auth_headers, test_media):
@@ -598,59 +557,27 @@ async def test_bulk_delete(client, user_auth_headers, test_media_list):
     assert list_resp.json()[0]["media_title"] == "Bulk Test Media 3"
 
 
-async def test_bulk_delete_with_history_flag_clears_events(client, user_auth_headers, test_media_list):
-    """Bulk delete with delete_watch_history=true wipes events; default keeps them."""
+async def test_bulk_delete_takes_the_watch_history_with_it(client, user_auth_headers, test_media_list):
     media = test_media_list[0]
-    await client.put(
+    create = await client.put(
         f"/ratings/media/{media.uuid}",
         json={"rating": 7.0, "watch_status": "completed"},
         headers=user_auth_headers,
     )
+    await client.post(f"/ratings/{create.json()['uuid']}/rewatch", headers=user_auth_headers)  # count → 2
 
     await client.post(
-        "/ratings/bulk-delete?delete_watch_history=true",
+        "/ratings/bulk-delete",
         json={"media_uuids": [str(media.uuid)]},
         headers=user_auth_headers,
     )
 
-    # History wiped → re-rating completed starts a fresh first event at count 1
     recreate = await client.put(
         f"/ratings/media/{media.uuid}",
         json={"rating": 7.0, "watch_status": "completed"},
         headers=user_auth_headers,
     )
     assert recreate.json()["watched_count"] == 1
-
-
-async def test_bulk_delete_history_scoped_to_rated_media(client, user_auth_headers, test_media_list):
-    """delete_watch_history must not reach media with no rating in the set — selecting an
-    unrated media (whose rating was deleted earlier but history kept) can't wipe its events."""
-    media = test_media_list[0]
-    create = await client.put(
-        f"/ratings/media/{media.uuid}",
-        json={"rating": 8.0, "watch_status": "completed"},
-        headers=user_auth_headers,
-    )
-    rating_uuid = create.json()["uuid"]
-    await client.post(f"/ratings/{rating_uuid}/rewatch", headers=user_auth_headers)  # count → 2
-
-    # Delete the rating but keep history (default), so the media now has events, no rating
-    await client.delete(f"/ratings/{rating_uuid}", headers=user_auth_headers)
-
-    # Bulk-delete the (now-unrated) media WITH the history flag → must be a no-op for events
-    await client.post(
-        "/ratings/bulk-delete?delete_watch_history=true",
-        json={"media_uuids": [str(media.uuid)]},
-        headers=user_auth_headers,
-    )
-
-    # Re-rating completed sees the preserved events → count stays 2 (would be 1 if wrongly wiped)
-    recreate = await client.put(
-        f"/ratings/media/{media.uuid}",
-        json={"rating": 7.0, "watch_status": "completed"},
-        headers=user_auth_headers,
-    )
-    assert recreate.json()["watched_count"] == 2
 
 
 # --- Validation ---

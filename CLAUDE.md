@@ -15,7 +15,7 @@ the places below, each with one job.
 
 | Rule | Loads when |
 |---|---|
-| `workflow.md` — approval, commit blocks, `/ship`, authoring style | always |
+| `workflow.md` — approval, commit blocks, `/ship-block`, authoring style | always |
 | `docs.md` — where a fact belongs, how to write it | editing any `.md` |
 | `backend.md` — layering, async session, exceptions | backend / test / script Python |
 | `database.md` — models, sidecars, indexes, migrations | models / DAOs / alembic |
@@ -25,7 +25,7 @@ the places below, each with one job.
 
 **`.claude/agents/`** — the rubrics a pipeline fans out to, one per reviewer.
 Changing what a review looks for means editing the rubric, not the skill that
-calls it. The prose reviewers `/ship` runs enforce `docs.md` and `workflow.md`
+calls it. The prose reviewers `/ship-block` runs enforce `docs.md` and `workflow.md`
 and cite the rule behind every finding, so extend those rules first and the
 rubric second.
 
@@ -48,6 +48,7 @@ that touches its area, before settling on an approach.
 | [browse](docs/features/browse.md) | Carousel definitions and filter sets, the resolver, page layouts |
 | [navigation](docs/features/navigation.md) | What survives leaving a page and coming back: route, origin, scroll position, filters — and when each resets |
 | [galaxy](docs/features/galaxy.md) | The fitted map of every anime: feature blocks, the fit and the warm refit, the rebuild job and its triggers, sector and region names |
+| [recommender](docs/features/recommender.md) | The per-user ranking and its nightly audit: natural history and imports, candidates, readiness and what a pick commits to, estimates, verdicts and reasons, the watchlist's history log, serving and exposure |
 
 **`compound-docs/`** — why something changed, dated and frozen; feature docs say how
 it works now. [INDEX.md](compound-docs/INDEX.md) lists them by subsystem and by date.
@@ -81,6 +82,8 @@ mypy
 pytest
 pytest tests/routers/test_auth.py           # single file
 pytest tests/routers/test_auth.py::test_fn  # single test
+PHSAR_TEST_DB=dev pytest                    # against the dev DB, not the suite's own
+pytest -n 4                                 # parallel; more workers contend for one Postgres
 
 # To quieten the DEBUG spam, raise the level (--log-cli-level=WARNING). Never
 # with -p no:logging: caplog ships in the plugin that flag unloads, so the tests
@@ -150,7 +153,7 @@ several `admin_*` modules). The live contract is FastAPI's own
 | `/browse` | page carousels, one carousel with its filter sets switched, Discover's moods, the day's spin and an admin's preview of any mood, the galaxy map and a star's neighbours |
 | `/search` | `/media` per-entry, `/anime` aggregated, `/anime/uuids` every match, `/mal` |
 | `/media` | media + anime detail |
-| `/ratings` | rating CRUD, rewatch, scores projection, rated coverage, spoiler visibility |
+| `/ratings` | rating CRUD, rewatch, scores projection, rated coverage, spoiler visibility, the recommender's history start |
 | `/watchlist` | entries + lists (a "list" is a tag) |
 | `/users` | settings, export, account deletion |
 | `/jobs` | user-triggered scrapes, own-job polling |
@@ -173,7 +176,7 @@ on a `DeclarativeBase` root). Alongside the canonical tables sit the deliberate
 shapes covered by `rules/database.md`: **1:1 sidecars** for operational state
 (e.g. `anime_freshness`, `media_relation_edges`, `discover_progress`),
 **search tables** holding pgvector embeddings (`anime_search`, `media_search`,
-`rating_search`), and **caches** (`user_visible_media`).
+`rating_search`), and **caches** (`user_visible_media`, `recommendations`).
 
 **`core/`** — cross-cutting infrastructure: `config.py` (env), `db.py` (engine),
 `dependencies.py` (JWT user dep + `require_roles()` + the cron-bearer factory),
@@ -226,12 +229,12 @@ assumption, with a file sentinel or DB row as the documented upgrade path.
 
 ## Working With Me
 
-The working contract — approval, commit blocks, the `/ship` pipeline, authoring
+The working contract — approval, commit blocks, the `/ship-block` pipeline, authoring
 style — is in [.claude/rules/workflow.md](.claude/rules/workflow.md), loaded every
 session. Two points govern the rest:
 
 - **Ask before changing the repo**: commits, pushes, issues, milestones, releases.
-- **Every commit goes through `/ship`**, enforced by `.claude/hooks/review-gate.sh`.
+- **Every commit goes through `/ship-block`**, enforced by `.claude/hooks/review-gate.sh`.
 
 ## Configuration
 
@@ -275,7 +278,7 @@ Behaviour (retention pools, the restorability verdict, restart-triggered dumps) 
 
 ### Scheduled jobs
 
-Every cron-authed endpoint shares `JOBS_CRON_TOKEN` (Coolify backend env — empty disables all of them, fail closed). The sweep schedulers are allowlisted through the maintenance gate, so a cron retry mid-sweep authenticates instead of 503'ing; `/admin/backups/auto` is not, because a sweep-window 503 there is a benign no-op. `delay_minutes` is bound to `Query(20, ge=0, le=1440)`.
+Every cron-authed endpoint shares `JOBS_CRON_TOKEN` (Coolify backend env — empty disables all of them, fail closed). The `schedule-*` endpoints are allowlisted through the maintenance gate, so a cron retry mid-sweep authenticates instead of 503'ing; `/admin/backups/auto` is not, because a sweep-window 503 there is a benign no-op. `delay_minutes` is bound to `ge=0, le=1440`, defaulting to 20 — 0 on `schedule-recommender`, which has no banner to count down.
 
 **Recommended Coolify setup — one daily task (~02:30 UTC):**
 
@@ -284,21 +287,10 @@ curl -fsS -X POST -H "Authorization: Bearer $JOBS_CRON_TOKEN" \
   "http://localhost:8000/admin/jobs/schedule-nightly?delay_minutes=20"
 ```
 
-`schedule-nightly` enqueues a `backup` immediately (no delay — `pg_dump` is
-MVCC-snapshot, so no banner is needed), an `update_sweep` at `now + delay_minutes`,
-a `seasonal_sweep` at the same delay **on Sundays**, and an `upcoming_sweep` at the
-same delay **on Wednesdays in the last month of the quarter** (Mar/Jun/Sep/Dec), so
-next-quarter shows surface about a month early. The two season sweeps sit on
-different weekdays so one nightly run never fires both. On a night the galaxy map is
-due ([galaxy](docs/features/galaxy.md) says when) it also enqueues a `galaxy_rebuild` at
-the same delay, created last so FIFO runs it after the sweeps.
-
-The sweeps share `not_before_at`; the worker drains the backup first, then takes
-whichever sweep is next by FIFO. Ordering between them is undefined and immaterial —
-all run inside the maintenance window with a sub-second flag bounce.
+What it enqueues on which night, and in what order: [jobs](docs/features/jobs.md#scheduling).
 
 Individual endpoints stay available for ad-hoc triggers: `POST /admin/backups/auto`,
-and `POST /admin/jobs/schedule-{sweep,seasonal,upcoming}?delay_minutes=N`.
+and `POST /admin/jobs/schedule-{sweep,seasonal,upcoming,recommender}?delay_minutes=N`.
 
 ## CI
 
@@ -314,7 +306,7 @@ the price of pre-PR feedback. Cancelling is disabled on `main`, where it would l
 the branch the README badges track sitting on a cancelled status.
 
 - **Backend Lint** (`backend-lint.yml`): `ruff check .` in `phsar/`
-- **Backend Tests** (`backend-test.yml`): `mypy` then `pytest` against a pgvector service container — the type check lives in this job because it needs SQLAlchemy's and Pydantic's own types, which only this job installs. Also runs **`alembic check`**, which guards that models and migrations agree (an index or column declared in only one is what makes the next `--autogenerate` propose a destructive diff), that the chain still replays from empty, and — through a comparator in `alembic/env.py` — that every native enum holds its Python enum's labels. It needs its own throwaway `migrationcheck` DB brought up by `alembic upgrade head` — run against the test DB it would compare `create_all`'s metadata to a schema built from that same metadata, and pass however far the migrations had drifted
+- **Backend Tests** (`backend-test.yml`): `mypy` then `pytest` against a pgvector service container — the type check lives in this job because it needs SQLAlchemy's and Pydantic's own types, which only this job installs. pytest builds its database by replaying the migration chain and runs **`alembic check`** against it (`.claude/rules/database.md` says what that guards). pytest runs fewer workers than the runner has vCPUs, and the job caches what it would otherwise rebuild every run
 - **Frontend Check** (`frontend-check.yml`): `bun run check` + `bun run test` + `bun run build`. The build step is not redundant with the type check — `svelte-check` reads sources, and only a real adapter-node build proves the bundle still comes out
 - **Commit Gate** (`gate.yml`): `.claude/hooks/test-gate.sh`, on `.claude/**`. Its own workflow because the suite needs no project toolchain — it drives the hook against the checked-out tree on whatever the runner ships — and because a red result here means something other than a lint failure
 - **Build & Push Images** (`build-images.yml`): builds + pushes to ghcr.io — tag push (`v*`) or manual dispatch. No cancellation: a tag build must never be superseded
@@ -328,7 +320,7 @@ mypy's settings sit in the same file, with the reasoning beside them. Its suppre
 
 ## Test Config
 
-- **Backend** (`pytest.ini`): `asyncio_mode = auto`, so no `@pytest.mark.asyncio` decorators. Tests run against the real database, not mocks; each test rolls back after itself.
+- **Backend** (`pytest.ini`): `asyncio_mode = auto`, so no `@pytest.mark.asyncio` decorators. Tests run against a real database, not mocks: their own `<DB_NAME>_test` (`<DB_NAME>_gwN_test` per worker under `-n`), rebuilt every session (`tests/_database.py`), or the dev DB under `PHSAR_TEST_DB=dev`. Each test rolls back after itself.
 - **Frontend** (`vite.config.ts`): Vitest with jsdom and `@testing-library/svelte`; `resolve.conditions: ['browser']` for Svelte 5, applied in Vitest's `test` mode only (`vite.config.ts` says why). SvelteKit modules (`$app/navigation`, `$app/environment`, `$app/state`) are mocked in `src/tests/setup.ts`.
 
 ## License

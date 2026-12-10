@@ -12,7 +12,7 @@
 	import { ChevronRight } from 'lucide-svelte';
 	import { JOB_KIND_LABELS, SEASON_SWEEP_KINDS, formatJobDuration, formatJobKind, formatShortDateTime } from '$lib/utils/formatString';
 	import { STATUS_BADGE } from '$lib/utils/jobBadges';
-	import { deleteCandidatesRaised, hentaiRemoved, payloadSummary, probeAttachedMedia, rowTintClass, unknownGenreTags, unknownMalValues } from '$lib/utils/jobSummary';
+	import { deleteCandidatesRaised, hentaiRemoved, payloadSummary, probeAttachedMedia, refreshErrorTypes, refreshFailures, rowTintClass, unknownGenreTags, unknownMalValues } from '$lib/utils/jobSummary';
 	import { jobsFilter, sanitizeKind, sanitizeStatus } from '$lib/stores/adminJobsFilter';
 	import { consumeFocus, revealFocused } from '$lib/utils/scrollFocus';
 	import type { AdminJobResponse, AdminJobsPage, JobKind, JobStatus } from '$lib/types/api';
@@ -220,12 +220,10 @@
 		return formatJobDuration(row.started_at, row.finished_at, now);
 	}
 
-	// A row is clickable when its detail page actually has more to show
-	// than the row itself — today only update_sweep ≥ v2 (per-media diff
-	// inspector). v1 sweep rows would land on a "predates the rework"
-	// notice, so the click affordance stays off for them.
+	// A row is clickable when its detail page has more to show than the row itself. A v1
+	// sweep row would land on a "predates the rework" notice.
 	function isClickableJob(row: AdminJobResponse): boolean {
-		return row.kind === 'update_sweep' && row.version >= 2;
+		return (row.kind === 'update_sweep' && row.version >= 2) || row.kind === 'recommender_refresh';
 	}
 
 	function clickableNavProps(uuid: string) {
@@ -305,9 +303,12 @@
 								{@const probeMedia = probeAttachedMedia(row)}
 								{@const hentaiCount = hentaiRemoved(row)}
 								{@const deleteCandidates = deleteCandidatesRaised(row)}
+								{@const failedRankings = refreshFailures(row)}
+								{@const summary = payloadSummary(row)}
+								{@const errorTypes = refreshErrorTypes(row)}
 								<tr
 									data-focus-uuid={row.uuid}
-									class="border-b border-border/50 align-top {clickable ? 'cursor-pointer hover:bg-muted/20 transition-colors' : ''} {rowTintClass(hentaiCount, unknownTags.length + unknownMal.length, probeMedia, deleteCandidates)}"
+									class="border-b border-border/50 align-top {clickable ? 'cursor-pointer hover:bg-muted/20 transition-colors' : ''} {rowTintClass(hentaiCount, unknownTags.length + unknownMal.length + failedRankings, probeMedia, deleteCandidates)}"
 									{...(clickable ? clickableNavProps(row.uuid) : {})}
 								>
 									<td class="py-2 pr-2 w-6">
@@ -336,33 +337,38 @@
 										{row.requested_by_username ?? 'system'}
 									</td>
 									<td class="py-2 pr-3 text-card-foreground/80 max-w-md">
-										{#if row.status === 'failed' && row.error_message}
-											<span class="text-destructive">{row.error_message}</span>
-										{:else}
-											{@const summary = payloadSummary(row)}
+										<!-- The summary leads on a failed row too, its error beneath it as
+										     one more line: a stopped job's counts are half its story. -->
+										{#if summary}
 											<div class="truncate" title={summary}>{summary}</div>
-											{#if unknownTags.length > 0}
-												<div class="mt-1 text-xs font-medium text-amber-300">
-													⚠ New genre {unknownTags.length === 1 ? 'tag needs' : 'tags need'} seeding:
-													<span class="font-mono">{unknownTags.join(', ')}</span>
-												</div>
-											{/if}
-											{#if unknownMal.length > 0}
-												<div class="mt-1 text-xs font-medium text-amber-300">
-													⚠ MAL {unknownMal.length === 1 ? 'value needs' : 'values need'} an enum member:
-													<span class="font-mono">{unknownMal.join(', ')}</span>
-												</div>
-											{/if}
-											{#if probeMedia > 0}
-												<div class="mt-1 text-xs font-medium text-blue-300">
-													🔗 {probeMedia} media added via probing
-												</div>
-											{/if}
-											{#if hentaiCount > 0}
-												<div class="mt-1 text-xs font-medium text-rose-300">
-													🚫 {hentaiCount} anime removed (Hentai)
-												</div>
-											{/if}
+										{/if}
+										{#if row.status === 'failed' && row.error_message}
+											<div class="text-xs font-medium text-destructive {summary ? 'mt-1' : ''}">{row.error_message}</div>
+										{/if}
+										{#if errorTypes.length > 0}
+											<div class="mt-1 text-xs font-medium text-amber-300">⚠ {errorTypes.join(', ')}</div>
+										{/if}
+										{#if unknownTags.length > 0}
+											<div class="mt-1 text-xs font-medium text-amber-300">
+												⚠ New genre {unknownTags.length === 1 ? 'tag needs' : 'tags need'} seeding:
+												<span class="font-mono">{unknownTags.join(', ')}</span>
+											</div>
+										{/if}
+										{#if unknownMal.length > 0}
+											<div class="mt-1 text-xs font-medium text-amber-300">
+												⚠ MAL {unknownMal.length === 1 ? 'value needs' : 'values need'} an enum member:
+												<span class="font-mono">{unknownMal.join(', ')}</span>
+											</div>
+										{/if}
+										{#if probeMedia > 0}
+											<div class="mt-1 text-xs font-medium text-blue-300">
+												🔗 {probeMedia} media added via probing
+											</div>
+										{/if}
+										{#if hentaiCount > 0}
+											<div class="mt-1 text-xs font-medium text-rose-300">
+												🚫 {hentaiCount} anime removed (Hentai)
+											</div>
 										{/if}
 									</td>
 								</tr>

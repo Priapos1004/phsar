@@ -509,6 +509,8 @@ async def create_backup(
                     # and the live in-flight rows (if any) disappear
                     # alongside the rest of the rolled-back state.
                     "--exclude-table-data=jobs",
+                    # Derived per user and ~1 MB each: docs/features/recommender.md, "Serving".
+                    "--exclude-table-data=recommendation_resume",
                     "-f", str(partial_path),
                 ],
                 env=_pg_env(),

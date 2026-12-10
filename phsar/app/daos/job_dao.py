@@ -1,8 +1,10 @@
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import Text, case, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, array
+from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, selectinload
 from sqlalchemy.orm.attributes import set_committed_value
@@ -338,6 +340,17 @@ class JobDAO(BaseDAO[Job]):
         )
         result = await db.execute(stmt)
         return result.rowcount or 0
+
+    async def audited_refreshes(self, db: AsyncSession, limit: int) -> Sequence[Row]:
+        """The last `limit` succeeded recommender refreshes that carry an audit, newest first:
+        `uuid`, `finished_at` and the summary's `drift`."""
+        summary = Job.result_summary
+        return (await db.execute(
+            select(Job.uuid, Job.finished_at, summary["drift"].label("drift"))
+            .where(Job.kind == JobKind.recommender_refresh, Job.status == JobStatus.succeeded, summary.has_key("drift"))
+            .order_by(*recency_order(Job, "finished_at"))
+            .limit(limit)
+        )).all()
 
     async def find_recent_scrape_for_query(
         self,

@@ -1,14 +1,12 @@
 """Single-worker FIFO job runner.
 
 One asyncio task drains the jobs table sequentially. MAL has a global
-~3 req/s rate limit so concurrent scrape jobs would just fragment bandwidth
-and fight over deduped inserts; serializing keeps the model simple. The
-worker uses an asyncio.Event for sub-second pickup when an enqueue happens,
-with a wall-clock fallback timeout in case a notify() is missed (e.g., a
-queue insert that misses the in-process event because of a race).
+rate limit so concurrent scrape jobs would just fragment bandwidth and fight
+over deduped inserts; serializing keeps the model simple. The worker uses an
+asyncio.Event for sub-second pickup when an enqueue happens, with a
+wall-clock fallback poll (see _FALLBACK_POLL_SECONDS).
 
 Dispatcher functions per JobKind are registered via register_dispatcher().
-Subsequent commits add user_scrape, update_sweep, seasonal_sweep dispatchers.
 """
 
 import asyncio
@@ -38,8 +36,8 @@ from app.models.job import Job, JobKind
 
 logger = logging.getLogger(__name__)
 
-# Wall-clock fallback for the rare case that a notify() is lost to a race.
-# Short enough that an empty queue picks up an orphaned signal within a minute.
+# Wall-clock fallback for jobs that become runnable with no notify(): a delayed
+# job is claimable only once its not_before_at passes, and nothing signals that.
 _FALLBACK_POLL_SECONDS = 60.0
 
 # Tighter poll while maintenance is active. dispatch_one short-circuits to
@@ -152,6 +150,10 @@ class JobWorker:
 
     async def _run(self) -> None:
         while not self._stop.is_set():
+            # Clear before the claim, not after: a notify() for a job committed mid-claim must
+            # survive so the wait below returns at once. stop() cannot slip in between the
+            # loop's check and this, as there is no await between them.
+            self._wakeup.clear()
             try:
                 ran = await self.dispatch_one()
             except Exception:
@@ -160,9 +162,6 @@ class JobWorker:
                 continue
             if ran:
                 continue
-            # Race: a notify() between dispatch_one returning False and clear()
-            # would be lost. The wait_for timeout below catches it within a minute.
-            self._wakeup.clear()
             timeout = (
                 _MAINTENANCE_POLL_SECONDS if is_maintenance_active()
                 else _FALLBACK_POLL_SECONDS

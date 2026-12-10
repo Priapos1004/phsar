@@ -3,11 +3,11 @@
  * entries past the viewer's frontier, and an anime poster never needs one.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/svelte';
+import { cleanup, render, screen } from '@testing-library/svelte';
 import PosterCard from '$lib/components/PosterCard.svelte';
 import { spoilerVisibility } from '$lib/stores/spoilerVisibility';
 import { userSettings } from '$lib/stores/userSettings';
-import type { AnimeSearchResult, MediaSearchResult } from '$lib/types/api';
+import type { AnimeSearchResult, MediaSearchResult, Recommendation } from '$lib/types/api';
 
 const base = { uuid: 'm1', title: 'Sequel', name_eng: null, name_jap: null, cover_image: 'https://x.test/c.jpg' };
 const media = { ...base, score: 8, scored_by: 10, is_rated: false } as unknown as MediaSearchResult;
@@ -16,7 +16,7 @@ const tile = (row: AnimeSearchResult | MediaSearchResult) =>
 	render(PosterCard, { props: { row, href: '/x', sort: null } });
 
 beforeEach(() => {
-	userSettings.set({ theme: 'default', name_language: 'english', default_search_view: 'anime', rating_step: '0.5', spoiler_level: 'blur' });
+	userSettings.set({ theme: 'default', name_language: 'english', default_search_view: 'anime', rating_step: '0.5', spoiler_level: 'blur', recommend_hot: true });
 	spoilerVisibility.set({ visible_media_uuids: [] });
 });
 
@@ -30,6 +30,23 @@ describe('PosterCard', () => {
 		spoilerVisibility.set({ visible_media_uuids: ['m1'] });
 		tile(media);
 		expect(screen.queryByText('Reveal')).not.toBeInTheDocument();
+	});
+
+	it("reads a ranked anime's header and lines, and nothing for an unranked one", () => {
+		const recommendation: Recommendation = {
+			verdict: 'recommended',
+			hot: false,
+			lines: [
+				{ concept: 'watchlist', family: 'list', multiplier: 3.9, timing: null, priority: 3, list_name: 'Isekai', listed_ago: 10 },
+				{ concept: 'genre', family: 'taste', multiplier: 2.2, timing: null, genres: ['Isekai'] },
+				{ concept: 'galaxy', family: 'taste', multiplier: 1.95, timing: null, sector: 'Fantasy', region: 'Reborn' },
+			],
+		};
+		tile({ ...anime, recommendation } as AnimeSearchResult);
+		expect(screen.getByText('Recommended because: Genre, Galaxy, Watchlist')).toBeInTheDocument();
+		cleanup();
+		tile({ ...anime, recommendation: null } as AnimeSearchResult);
+		expect(screen.queryByText(/Recommended because/)).not.toBeInTheDocument();
 	});
 
 	it('never guards an anime cover', () => {

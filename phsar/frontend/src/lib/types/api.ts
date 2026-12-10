@@ -65,7 +65,58 @@ export interface SortValues {
 	announced_at?: string | null;
 	announced_type?: string | null;
 	your_rating?: number | null;
+	/** Under the `for_you` sort, a ranked row's verdict and reasons; null for an anime the
+	 *  ranking doesn't hold. */
+	recommendation?: Recommendation | null;
 }
+
+/** An anime's place in the caller's ranking (`recommendation_schema.RecommendationOut`):
+ *  docs/features/recommender.md, "Verdicts, the hot tier and reasons". */
+export interface Recommendation {
+	verdict: 'recommended' | 'ranked' | 'not_recommended';
+	hot: boolean;
+	lines: RecommendationLine[];
+}
+
+/** Why an anime is not in the caller's ranking (`recommendation_schema.NotRanked`). */
+export type NotRanked = 'off_map' | 'unaired' | 'waiting' | 'finished' | 'dropped';
+
+/** The anime page's dot (`recommendation_schema.AnimeRecommendation`): exactly one is set. */
+export interface AnimeRecommendation {
+	recommendation: Recommendation | null;
+	not_ranked: NotRanked | null;
+}
+
+export type RecommendationFamily = 'list' | 'timing' | 'taste' | 'quality' | 'length';
+
+/** A line's timing, as `recommendation_schema.Timing` carries it. */
+export interface RecommendationTiming {
+	facet: 'genre' | 'sector' | 'region' | 'length' | 'list' | 'mal' | 'release' | 'finale_fresh' | 'finale_sequel' | 'continuation';
+	multiplier: number;
+	ago: number | null;
+	in_import: boolean;
+	band?: [number, number] | null;
+	genre?: string | null;
+	continuation?: boolean | null;
+	first_year?: number | null;
+	last_year?: number | null;
+}
+
+/** One concept's reason, as `recommendation_schema.ReasonLine` carries it. */
+export type RecommendationLine = { family: RecommendationFamily; multiplier: number; timing: RecommendationTiming | null } & (
+	| { concept: 'watchlist'; priority: number; list_name?: string | null; listed_ago?: number | null }
+	| { concept: 'continuation'; continues: boolean; last_watched_ago?: number | null; in_import?: boolean }
+	| { concept: 'finale'; days: number }
+	| { concept: 'release'; year: number }
+	| { concept: 'genre'; genres: string[] }
+	| { concept: 'galaxy'; sector: string | null; region: string | null }
+	| { concept: 'length'; hours: number }
+	| { concept: 'mal'; top_percent: number | null }
+	| { concept: 'predicted_score'; percentile: number; own: boolean }
+	| { concept: 'favourite'; anime: string | null; title: string | null }
+	| { concept: 'hidden_gem'; score: number; votes: number }
+	| { concept: 'next_part'; rate: number }
+);
 
 // How far the caller has got with one anime (GET /ratings/coverage); the states are in
 // docs/features/ratings.md. An anime the caller has not rated is absent.
@@ -431,9 +482,27 @@ export interface UserSettings {
 	default_search_view: 'anime' | 'media';
 	rating_step: '0.5' | '0.25' | '0.1' | '0.01';
 	spoiler_level: 'off' | 'blur' | 'hide';
+	recommend_hot: boolean;
 }
 
 export type UserSettingsUpdate = Partial<UserSettings>;
+
+/** `/ratings/history-start` (`HistoryStart` in rating_schema.py). */
+export interface HistoryStart {
+	detected: string | null;
+	chosen: string | null;
+	ratings: HistoryStartRating[];
+}
+
+export interface HistoryStartRating {
+	uuid: string;
+	title: string;
+	name_eng: string | null;
+	name_jap: string | null;
+	cover_image: string | null;
+	/** When it was rated: a timestamp. */
+	at: string;
+}
 
 // Spoiler visibility
 export interface SpoilerVisibility {
@@ -516,7 +585,7 @@ export interface WatchlistItem {
 	studios: string[];
 	original_source: string | null;
 	total_watch_time: number | null;
-	created_at: string;
+	added_at: string;
 	modified_at: string;
 }
 
@@ -678,7 +747,8 @@ export type JobKind =
 	| 'upcoming_sweep'
 	| 'backup'
 	| 'restore'
-	| 'galaxy_rebuild';
+	| 'galaxy_rebuild'
+	| 'recommender_refresh';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed';
 
 // Mirrors backend `job_worker.ERROR_CATEGORY_*`. Keep both sides in sync —
@@ -708,6 +778,83 @@ export interface BackupResultSummary extends JobResultSummary {
 export interface RestoreResultSummary extends JobResultSummary {
 	restored_from?: string;
 	pre_restore_snapshot?: string | null;
+}
+
+// Shapes: `recommender_dispatcher._summary` and `_failure`.
+export interface RecommenderRefreshFailure {
+	user_uuid: string;
+	error: string;
+	at: string;
+}
+
+export interface RecommenderRefreshSummary extends JobResultSummary {
+	users?: number;
+	refreshed?: number;
+	failed_users?: RecommenderRefreshFailure[];
+	// v2+: the audit (`recommender_audit.summarize`).
+	drift?: RecommenderDrift;
+	priors?: RecommenderPriors;
+	watch_through?: RecommenderWatchThrough;
+}
+
+// The audit's figures mirror admin_schema.py's Drift*, Prior* and Recommender* models; the field
+// notes live there.
+export interface RecommenderDriftStat {
+	median: number;
+	worst: number;
+}
+
+export interface RecommenderDriftGroup {
+	users: number;
+	turnover: RecommenderDriftStat | null;
+	verdict_changes: RecommenderDriftStat | null;
+	rbo: RecommenderDriftStat | null;
+}
+
+export interface RecommenderDrift {
+	unknown: number;
+	quiet: RecommenderDriftGroup;
+	active: RecommenderDriftGroup;
+}
+
+export interface RecommenderPriorCheck {
+	prior: number | null;
+	pooled: number | null;
+	own: { min: number; max: number } | null;
+	users: number;
+}
+
+export interface RecommenderPriorClass extends RecommenderPriorCheck {
+	factor: string;
+	label: string;
+	written: number[];
+}
+
+export interface RecommenderPriors {
+	classes: RecommenderPriorClass[];
+	binge: RecommenderPriorCheck;
+}
+
+export interface RecommenderWatchThrough {
+	users: number;
+	picks: number;
+	offered: number;
+	positions: Record<string, number>;
+	families: Record<RecommendationFamily, number>;
+}
+
+export interface RecommenderNight {
+	job_uuid: string;
+	finished_at: string;
+	drift: RecommenderDrift;
+}
+
+export interface AdminRecommenderOverview {
+	trend: RecommenderNight[];
+	latest: {
+		watch_through: RecommenderWatchThrough;
+		priors: RecommenderPriors;
+	} | null;
 }
 
 export interface GalaxyRebuildSummary extends JobResultSummary {
@@ -1056,6 +1203,7 @@ export interface AdminOverviewStats {
 	media_sweep_tiers: AdminSweepTierBreakdown;
 	sweep_media_per_night: number;
 	sweep_max_per_run: number;
+	recommender: AdminRecommenderOverview;
 }
 
 // Admin Jobs Log — paginated all-jobs view with flattened requested_by.

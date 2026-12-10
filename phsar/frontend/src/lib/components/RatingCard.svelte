@@ -10,7 +10,6 @@
 	import { api, ApiError } from '$lib/api';
 	import { RATING_ATTRIBUTE_OPTIONS, WATCH_STATUS_OPTIONS, getRatingAttr } from '$lib/types/api';
 	import type { RatingOut, RatingCreate, WatchStatus } from '$lib/types/api';
-	import DeleteWatchHistoryToggle from '$lib/components/DeleteWatchHistoryToggle.svelte';
 	import AttributeGrid from '$lib/components/AttributeGrid.svelte';
 	import RatingNeighbors from '$lib/components/RatingNeighbors.svelte';
 	import ScoreDial from '$lib/components/ScoreDial.svelte';
@@ -77,7 +76,6 @@
 	let saving = $state(false);
 	let deleting = $state(false);
 	let deleteOpen = $state(false);
-	let deleteHistory = $state(false);
 	let loggingRewatch = $state(false);
 	let rewatchOpen = $state(false);
 	let downgradeOpen = $state(false);
@@ -208,25 +206,23 @@
 		editing = false;
 	}
 
-	// True when saving would turn a previously-completed rating (with recorded watches)
-	// into on_hold/dropped — the point where we must ask about the now-orphaned history.
-	let isDowngradingWithHistory = $derived(
-		!!existingRating &&
-		existingRating.watch_status === 'completed' &&
-		status !== 'completed' &&
-		existingRating.watched_count > 0,
+	// Only the rewatches are lost to a downgrade (docs/features/ratings.md, "Watch events and
+	// rewatch"), so only a rating that has some asks first.
+	let rewatchesLost = $derived(
+		existingRating && existingRating.watch_status === 'completed' && status !== 'completed'
+			? existingRating.watched_count - 1
+			: 0,
 	);
 
 	function handleSave() {
-		// Intercept a downgrade that would strand watch history — confirm keep vs remove first.
-		if (isDowngradingWithHistory) {
+		if (rewatchesLost > 0) {
 			downgradeOpen = true;
 			return;
 		}
-		doSave(false);
+		doSave();
 	}
 
-	async function doSave(deleteWatchHistory: boolean) {
+	async function doSave() {
 		saving = true;
 		error = '';
 		// Captured before onSaved flips the prop, which would turn a first rating into an
@@ -247,8 +243,7 @@
 		};
 
 		try {
-			const qs = deleteWatchHistory ? '?delete_watch_history=true' : '';
-			const result = await api.put<RatingOut>(`/ratings/media/${mediaUuid}${qs}`, payload);
+			const result = await api.put<RatingOut>(`/ratings/media/${mediaUuid}`, payload);
 			invalidateRatingScores();
 			onSaved(result);
 			editing = false;
@@ -274,19 +269,13 @@
 		}
 	}
 
-	function requestDelete() {
-		deleteHistory = false;
-		deleteOpen = true;
-	}
-
 	async function handleDelete() {
 		if (!existingRating) return;
 		deleting = true;
 		error = '';
 
 		try {
-			const qs = deleteHistory ? '?delete_watch_history=true' : '';
-			await api.del(`/ratings/${existingRating.uuid}${qs}`);
+			await api.del(`/ratings/${existingRating.uuid}`);
 			invalidateRatingScores();
 			onDeleted();
 			editing = false;
@@ -356,7 +345,7 @@
 								<RotateCcw class="size-3.5 mr-1 max-xs:hidden" /> Rewatch
 							</Button>
 						{/if}
-						<Button variant="destructive" size="sm" onclick={requestDelete}>
+						<Button variant="destructive" size="sm" onclick={() => (deleteOpen = true)}>
 							<Trash2 class="size-3.5 mr-1 max-xs:hidden" /> Delete
 						</Button>
 					</div>
@@ -570,21 +559,16 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-<!-- Delete confirm — with an explicit, explained watch-history choice -->
+<!-- Delete confirm — the watch history goes with the rating -->
 <Dialog.Root bind:open={deleteOpen}>
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
 			<Dialog.Title>Delete this rating?</Dialog.Title>
 			<Dialog.Description class="text-muted-foreground">
-				Your score, note, and attributes for this media will be removed. This can't be undone.
+				Your score, note, attributes and watch history for this media will be removed{#if existingRating && existingRating.watched_count > 1},
+					including its {existingRating.watched_count} recorded watches{/if}. This can't be undone.
 			</Dialog.Description>
 		</Dialog.Header>
-		{#if existingRating && existingRating.watched_count > 0}
-			<DeleteWatchHistoryToggle
-				bind:checked={deleteHistory}
-				detail="You have {existingRating.watched_count} recorded watch{existingRating.watched_count > 1 ? 'es' : ''}."
-			/>
-		{/if}
 		{#if error}<p class="text-destructive text-sm">{error}</p>{/if}
 		<Dialog.Footer>
 			<Button variant="secondary" onclick={() => (deleteOpen = false)} disabled={deleting}>
@@ -597,19 +581,15 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-<!-- Downgrade confirm — completed → on_hold/dropped while watch history exists -->
+<!-- Downgrade confirm — only when it would remove rewatches -->
 <Dialog.Root bind:open={downgradeOpen}>
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>Keep your watch history?</Dialog.Title>
+			<Dialog.Title>Remove your rewatches?</Dialog.Title>
 			<Dialog.Description class="text-muted-foreground">
-				You're changing this from Completed to
-				{watchStatusLabel(status)}.
-				{#if existingRating}
-					You have {existingRating.watched_count} recorded watch{existingRating.watched_count > 1 ? 'es' : ''}.
-				{/if}
-				Keep them if you finished it before (e.g. you're rewatching and paused), or remove them if
-				you hadn't really completed it.
+				Changing this from Completed to {watchStatusLabel(status)} removes your
+				{rewatchesLost} logged rewatch{rewatchesLost > 1 ? 'es' : ''}: a show you haven't finished can't
+				have been rewatched. This can't be undone.
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if error}<p class="text-destructive text-sm">{error}</p>{/if}
@@ -617,11 +597,8 @@
 			<Button variant="secondary" onclick={() => (downgradeOpen = false)} disabled={saving}>
 				Cancel
 			</Button>
-			<Button variant="destructive" onclick={() => doSave(true)} disabled={saving}>
-				Remove history
-			</Button>
-			<Button onclick={() => doSave(false)} disabled={saving}>
-				Keep history
+			<Button variant="destructive" onclick={doSave} disabled={saving}>
+				Change to {watchStatusLabel(status)}
 			</Button>
 		</Dialog.Footer>
 	</Dialog.Content>

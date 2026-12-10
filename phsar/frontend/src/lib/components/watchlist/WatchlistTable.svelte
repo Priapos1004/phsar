@@ -101,7 +101,7 @@
 						{/if}
 					</td>
 					<td class="px-3 py-2 text-right text-muted-foreground whitespace-nowrap">
-						{formatShortDate(row.createdAt)}
+						{formatShortDate(row.addedAt)}
 					</td>
 				</tr>
 			{/each}

@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db, require_user_or_admin
 from app.schemas import rating_schema
-from app.services import rating_service
+from app.services import rating_service, recommender_service
 from app.services.spoiler_service import get_spoiler_visibility
 
 router = APIRouter(prefix="/ratings", tags=["ratings"])
@@ -17,14 +17,9 @@ async def upsert_rating(
     data: rating_schema.RatingCreate,
     db: AsyncSession = Depends(get_db),
     current_user=Depends(require_user_or_admin),
-    delete_watch_history: bool = Query(default=False),
 ):
-    """Create or update a rating for a media. Idempotent — always succeeds.
-    `delete_watch_history` wipes the media's watch events alongside the write
-    (used when downgrading from completed back to on_hold/dropped)."""
-    return await rating_service.upsert_rating(
-        db, current_user.id, media_uuid, data, delete_watch_history=delete_watch_history
-    )
+    """Create or update a rating for a media. Idempotent — always succeeds."""
+    return await rating_service.upsert_rating(db, current_user.id, media_uuid, data)
 
 
 @router.get("/media/{media_uuid}", response_model=rating_schema.RatingOut)
@@ -76,6 +71,26 @@ async def get_rating_coverage(
     return await rating_service.get_rating_coverage(db, current_user.id)
 
 
+@router.get("/history-start", response_model=rating_schema.HistoryStart)
+async def get_history_start(
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(require_user_or_admin),
+):
+    """Where the recommender reads the caller's own watching order from."""
+    return await recommender_service.history_start(db, current_user.id)
+
+
+@router.put("/history-start", status_code=status.HTTP_204_NO_CONTENT)
+async def choose_history_start(
+    data: rating_schema.HistoryStartChoice,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(require_user_or_admin),
+):
+    """Start the caller's own watching order at one of their ratings, or at the detected one. No
+    body: the list and the detected start stay as the GET gave them."""
+    await recommender_service.choose_history_start(db, current_user.id, data.rating)
+
+
 @router.post("/{rating_uuid}/rewatch", response_model=rating_schema.RatingOut)
 async def log_rewatch(
     rating_uuid: UUID,
@@ -91,11 +106,9 @@ async def delete_rating(
     rating_uuid: UUID,
     db: AsyncSession = Depends(get_db),
     current_user=Depends(require_user_or_admin),
-    delete_watch_history: bool = Query(default=False),
 ):
-    await rating_service.delete_rating(
-        db, current_user.id, rating_uuid, delete_watch_history=delete_watch_history
-    )
+    """Delete a rating and the media's watch history with it."""
+    await rating_service.delete_rating(db, current_user.id, rating_uuid)
 
 
 @router.put("/bulk", response_model=list[rating_schema.RatingOut])
@@ -123,10 +136,8 @@ async def bulk_delete_ratings(
     data: rating_schema.RatingBulkDelete,
     db: AsyncSession = Depends(get_db),
     current_user=Depends(require_user_or_admin),
-    delete_watch_history: bool = Query(default=False),
 ):
-    """Delete ratings for multiple media at once. Returns the count of deleted ratings."""
-    count = await rating_service.bulk_delete_ratings(
-        db, current_user.id, data.media_uuids, delete_watch_history=delete_watch_history
-    )
+    """Delete ratings for multiple media at once, each with its watch history. Returns the
+    count of deleted ratings."""
+    count = await rating_service.bulk_delete_ratings(db, current_user.id, data.media_uuids)
     return {"deleted": count}

@@ -114,7 +114,8 @@
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content class="sm:max-w-md">
+	<!-- Hidden until loadEntry lands, for BulkWatchlistDialog's reasons. -->
+	<Dialog.Content class="sm:max-w-md {loading ? 'invisible' : ''}">
 		<Dialog.Header>
 			<Dialog.Title>{existing ? 'Edit watchlist entry' : 'Add to watchlist'}</Dialog.Title>
 			{#if mediaTitle}

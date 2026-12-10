@@ -14,6 +14,7 @@ from app.models.merge_candidate import MergeCandidate, MergeCandidateStatus
 from app.models.studio import Studio
 from app.models.users import RoleType, Users
 from app.schemas import admin_schema
+from app.services import recommender_audit
 from app.services.admin_stats_service import JOB_HEALTH_WINDOW_DAYS, _media_per_night
 from tests._helpers import media_kwargs
 from tests.routers.conftest import CRON_AUTH_HEADER
@@ -517,7 +518,7 @@ async def test_stats_overview_returns_shape(client, admin_auth_headers):
 
     assert set(data.keys()) == {
         "catalog", "jobs", "activity_7d", "watchlist", "sweep_tiers", "media_sweep_tiers",
-        "sweep_media_per_night", "sweep_max_per_run",
+        "sweep_media_per_night", "sweep_max_per_run", "recommender",
     }
     assert data["sweep_max_per_run"] == settings.JOBS_SWEEP_MAX_PER_RUN
     assert set(data["catalog"].keys()) == {
@@ -664,6 +665,31 @@ async def test_stats_overview_reflects_seeded_jobs(client, admin_auth_headers, d
     # Permanently-failed must NOT bump retryable_failed — that's the
     # whole point of the PermanentPhsarError marker.
     assert after["retryable_failed"] - before["retryable_failed"] == 0
+
+
+async def test_the_recommender_card_reads_the_audited_refreshes_oldest_first(client, admin_auth_headers, db_session):
+    """Succeeded refreshes carrying an audit only: a stopped one, one without an audit and another
+    kind's stay out. Finished ahead of now and apart, so they outrank whatever the database holds."""
+    audit = {"users": 0, "refreshed": 0, "failed_users": [], **recommender_audit.summarize([])}
+    newest = {**audit, "watch_through": {**audit["watch_through"], "picks": 7}}
+    soon = datetime.now(timezone.utc) + timedelta(days=1)
+    jobs = [
+        Job(kind=kind, status=status, result_summary=summary, finished_at=soon + timedelta(minutes=i))
+        for i, (kind, status, summary) in enumerate([
+            (JobKind.recommender_refresh, JobStatus.succeeded, audit),
+            (JobKind.recommender_refresh, JobStatus.succeeded, newest),
+            (JobKind.recommender_refresh, JobStatus.failed, audit),
+            (JobKind.recommender_refresh, JobStatus.succeeded, {"users": 0, "refreshed": 0, "failed_users": []}),
+            (JobKind.galaxy_rebuild, JobStatus.succeeded, audit),
+        ])
+    ]
+    db_session.add_all(jobs)
+    await db_session.flush()
+
+    card = (await client.get(STATS_URL, headers=admin_auth_headers)).json()["recommender"]
+    assert [n["job_uuid"] for n in card["trend"][-2:]] == [str(jobs[0].uuid), str(jobs[1].uuid)]
+    assert card["latest"]["watch_through"]["picks"] == 7
+    assert card["latest"]["priors"]["binge"]["prior"] == 0.6
 
 
 @pytest.mark.asyncio
@@ -825,6 +851,8 @@ def _sweep_summary() -> dict:
         "probe_failures": [{"anime_uuid": "a", "error_message": "boom"}],
         "probe_attached_anime": [{"anime_uuid": "a", "media": []}],
         "hentai_removed": [{"anime_uuid": "a", "mal_ids": [1]}],
+        # Another kind's: the projection strips every listed key from every row.
+        "drift": {"unknown": 0}, "priors": {"classes": []}, "watch_through": {"picks": 0},
     }
 
 

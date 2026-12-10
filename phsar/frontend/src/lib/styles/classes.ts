@@ -44,6 +44,15 @@ export const statLabel = 'text-sm 2xl:text-base text-muted-foreground';
 // whose four columns wait for lg — at md the cover takes ~85px from each.
 export const heroBody = 'relative flex flex-col md:flex-row gap-6 p-6 max-xs:p-4';
 export const heroStats = 'grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1';
+// The title and its icon actions. While the hero is stacked (below md, heroBody's switch) the
+// actions are a centered row under the cover, so the title never gives up width to them on a
+// phone. Reversed rather than reordered in the DOM, so the h1 is still read first. In that row
+// the buttons get room between them, so they read as a row under the cover, and the -mt-2 takes
+// back part of heroBody's gap-6 so the row sits evenly between cover and title. Beside the
+// title they stay a tight corner cluster.
+export const heroHeader =
+	'flex flex-col-reverse gap-2 max-md:-mt-2 md:flex-row md:items-start md:justify-between md:gap-4';
+export const heroActions = 'flex shrink-0 items-start gap-6 self-center md:gap-0 md:self-auto';
 
 // MediaInfo
 export const mediaInfoGrid = 'grid grid-cols-1 lg:grid-cols-2 gap-4';

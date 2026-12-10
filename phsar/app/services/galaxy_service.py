@@ -22,8 +22,8 @@ from app.daos.galaxy_dao import GalaxyDAO
 from app.daos.job_dao import JobDAO
 from app.exceptions import (
     ConfirmationMismatchError,
+    DatabaseRestoredError,
     GalaxyGroupNotFoundError,
-    GalaxyRestoredError,
     GalaxyStarNotFoundError,
 )
 from app.models.galaxy import GalaxyGroup
@@ -71,7 +71,7 @@ async def run_in_child(fn: Callable[..., Any], *args: Any) -> Any:
     finally:
         pool.shutdown(wait=False)
     if restores() != restores_before:
-        raise GalaxyRestoredError()
+        raise DatabaseRestoredError()
     return result
 
 

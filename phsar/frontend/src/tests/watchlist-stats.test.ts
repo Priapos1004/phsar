@@ -272,8 +272,8 @@ describe('toPriorityBands', () => {
 describe('sortRows', () => {
 	const rows = toMediaRows(
 		[
-			item({ media_title: 'B', priority: 1, created_at: '2024-03-01T00:00:00Z' }),
-			item({ media_title: 'A', priority: 3, created_at: '2024-01-01T00:00:00Z' }),
+			item({ media_title: 'B', priority: 1, added_at: '2024-03-01T00:00:00Z' }),
+			item({ media_title: 'A', priority: 3, added_at: '2024-01-01T00:00:00Z' }),
 		],
 		LANG,
 	);
@@ -281,7 +281,7 @@ describe('sortRows', () => {
 	it('sorts by title, priority, and date', () => {
 		expect(sortRows(rows, 'title', 'asc').map((r) => r.title)).toEqual(['A', 'B']);
 		expect(sortRows(rows, 'priority', 'asc').map((r) => r.priority)).toEqual([1, 3]);
-		expect(sortRows(rows, 'date', 'desc').map((r) => r.createdAt)).toEqual([
+		expect(sortRows(rows, 'date', 'desc').map((r) => r.addedAt)).toEqual([
 			'2024-03-01T00:00:00Z',
 			'2024-01-01T00:00:00Z',
 		]);

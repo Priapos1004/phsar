@@ -60,20 +60,27 @@ are guarded identically.
 
 ## Watch events and rewatch
 
-`watched_count` is derived from watch-event rows
-(`WatchEventDAO.counts_for_user_media_ids`, one grouped query batched into
+`watch_events` logs every status a user's media reached: a row is the status, when the media
+reached it (`watched_at`) and its episodes then. `watched_count` is the number of its `completed`
+rows (`WatchEventDAO.counts_for_user_media_ids`, one grouped query batched into
 `_ratings_to_out`), never stored.
 
-`_maybe_log_first_watch` logs exactly one event when a write lands `completed`
-**and** the user has no prior events for that media. So a first completion and
-an `on_hold`/`dropped` → `completed` transition each log once, while re-rating
-media that already has history never duplicates. `log_rewatch` always appends.
+**The `watch_events_log` trigger on `ratings` writes it**, so no write path can skip it; only a
+rewatch is the service's (`log_rewatch` appends a `completed` row). A write reads the media's
+latest event and:
+- logs its status when there is none, dated at the rating's creation, or when it moves to
+  `completed` from on hold or dropped. Progress is never churn, so a pause and the completion after
+  it stay two events however close;
+- moves the latest event's episodes in place while the status holds;
+- on a downgrade from `completed`, gives the first completion of the trailing run the new status
+  at its own time and deletes the completions after it. A downgrade says the media was never
+  finished, so it can't have been rewatched;
+- swaps on hold and dropped in place within a day of the latest event, as a correction;
+  later it logs a new event;
+- deletes a rewritten event that lands on the status before it, which takes the episodes.
 
-**Delete is an opt-in cascade.** `delete_rating`, `bulk_delete_ratings` and
-`upsert_rating` all take `delete_watch_history` (default False): history is kept
-so a delete-then-re-add, or a `completed` → `on_hold` downgrade, doesn't strand
-or pollute the series. The frontend asks before passing True. Events also clear
-via DB `ON DELETE CASCADE` on account or media deletion.
+**A media's events live and die with its rating.** Their foreign key to the rating cascades its
+deletion, account and media deletion included.
 
 ## Rated state and coverage
 
@@ -151,3 +158,4 @@ Notes are embedded for search — see [search.md](search.md#notes-search).
 - [Further QoL](../../compound-docs/2026-06-22-v0.14.11-further-qol.md) — the rating-consistency helper
 - [Ratings page](../../compound-docs/2026-06-23-v0.14.12-ratings-page.md) — the one-fetch page and its projection
 - [Ratings ↔ watchlist coupling](../../compound-docs/2026-07-26-v0.15.1-ratings-watchlist-coupling.md) — why the two stay independent
+- [Recommender](../../compound-docs/2026-11-12-v0.16.6-recommender.md) — why the watch-status log merges what it does, and why its events go with their rating

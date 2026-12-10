@@ -182,7 +182,7 @@
 				</div>
 
 				<div class="flex-1 space-y-4 min-w-0">
-					<div class="flex items-start justify-between gap-4">
+					<div class={cls.heroHeader}>
 						<div class="min-w-0">
 							<h1 class="text-2xl md:text-3xl font-bold text-card-foreground leading-tight">
 								{resolveTitle(media.title, media.name_eng, media.name_jap, nameLanguage)}
@@ -208,7 +208,7 @@
 							{/each}
 						</div>
 
-						<div class="flex shrink-0 items-start">
+						<div class={cls.heroActions}>
 							<!-- Export this entry as an image to send in any messenger — your rating when
 							     you have one, otherwise a plain info card. -->
 							<MediaShare {media} rating={userRating} {ratingStep} {nameLanguage} />

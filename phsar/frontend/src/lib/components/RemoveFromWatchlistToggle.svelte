@@ -5,7 +5,7 @@
 	// (new-rating form + rewatch dialog) and BulkRateDialog. Yellow styling flags that
 	// removing from the watchlist is a side effect worth noticing (not a plain checkbox).
 	// The caller owns the checkbox state (bind:checked) and both copy lines, so the styling
-	// + wiring can't drift across the three sites (cf. DeleteWatchHistoryToggle).
+	// + wiring can't drift between its callers.
 	interface Props {
 		checked: boolean;
 		label: string; // e.g. `Also remove from your "Watchlist" list` / `Also remove 3 media …`

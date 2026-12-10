@@ -2,7 +2,7 @@
  *
  * Lives outside the component so the kind- and version-dispatching is unit-testable
  * (the same reason `mediaChangeSort` and the `adminJobsFilter` sanitizers do):
- * `payloadSummary` alone branches across 5 job kinds and 3 `update_sweep` schema
+ * `payloadSummary` alone branches across every job kind and 3 `update_sweep` schema
  * eras, which drifts silently while it can only be exercised by clicking. */
 
 import { formatBytes } from '$lib/utils/formatString';
@@ -10,6 +10,8 @@ import type {
 	AdminJobResponse,
 	BackupResultSummary,
 	GalaxyRebuildSummary,
+	RecommenderRefreshFailure,
+	RecommenderRefreshSummary,
 	RestoreResultSummary,
 } from '$lib/types/api';
 
@@ -20,12 +22,17 @@ const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
 /** One formatter per kind, keyed on the CLOSED `JobKind` union rather than an
  * if-ladder: a new kind is then a compile error here instead of a silently blank
  * Detail cell, which is the failure this file exists to prevent. The two season
- * kinds share one dispatcher, so they share one formatter. */
+ * kinds share one dispatcher, so they share one formatter.
+ *
+ * Each keys on its own keys being present, never on the status: a job stopped
+ * part-way keeps what it gathered, and `mark_failed` writes `retryable` onto every
+ * failed row (and `error_category` when it classified the error), so a merely
+ * present summary would read a bare failure as zeros. */
 const SUMMARY: Record<AdminJobResponse['kind'], (row: AdminJobResponse) => string> = {
 	user_scrape: (row) => {
 		const q = typeof row.payload?.query === 'string' ? `"${row.payload.query}"` : '';
-		if (row.status === 'succeeded' && row.result_summary) {
-			const a = num(row.result_summary.anime_count);
+		if (typeof row.result_summary?.anime_count === 'number') {
+			const a = row.result_summary.anime_count;
 			const m = num(row.result_summary.media_count);
 			return `+${a} anime · +${m} media${q ? ` (${q})` : ''}`;
 		}
@@ -46,9 +53,9 @@ const SUMMARY: Record<AdminJobResponse['kind'], (row: AdminJobResponse) => strin
 	},
 	galaxy_rebuild: (row) => {
 		const s = row.result_summary as GalaxyRebuildSummary | null;
-		if (row.status !== 'succeeded' || !s) return '';
+		if (typeof s?.sectors !== 'number') return '';
 		const parts = [
-			`${num(s.sectors)} sectors · ${num(s.regions)} regions`,
+			`${s.sectors} sectors · ${num(s.regions)} regions`,
 			`${num(s.trained)} fitted + ${num(s.predicted)} placed`,
 			`${num(s.names_carried)} names kept`,
 		];
@@ -58,6 +65,13 @@ const SUMMARY: Record<AdminJobResponse['kind'], (row: AdminJobResponse) => strin
 			parts.push(`moved ${Math.round(s.median_movement * 100)}%`);
 		}
 		return parts.join(' · ');
+	},
+	recommender_refresh: (row) => {
+		const s = row.result_summary as RecommenderRefreshSummary | null;
+		if (typeof s?.refreshed !== 'number') return '';
+		const n = s.refreshed;
+		const failed = refreshFailures(row);
+		return `${n} ${n === 1 ? 'ranking' : 'rankings'} refreshed${failed > 0 ? ` · ${failed} failed` : ''}`;
 	},
 	update_sweep: (row) => updateSweepSummary(row),
 	seasonal_sweep: (row) => seasonSweepSummary(row),
@@ -74,44 +88,42 @@ export function payloadSummary(row: AdminJobResponse): string {
 }
 
 function updateSweepSummary(row: AdminJobResponse): string {
-	if (row.status === 'succeeded' && row.result_summary) {
-		// v2 (post-v0.14.5) nests aggregate counts under `counters` and
-		// carries per-media diffs the detail page renders. v1 rows pre-
-		// date the rework — fall back to the flat shape.
-		if (row.version >= 2) {
-			const c = (row.result_summary.counters ?? {}) as Record<string, unknown>;
-			// v5 (v0.14.8) went media-grained: anime_refreshed → media_refreshed
-			// and the anime_with_dynamic rollup → media_with_dynamic. Earlier
-			// versions keep their anime-grained keys so historical rows stay
-			// accurate.
-			const refreshed = row.version >= 5 ? num(c.media_refreshed) : num(c.anime_refreshed);
-			const refreshedLabel = row.version >= 5 ? 'media refreshed' : 'touched';
-			const dyn =
-				row.version >= 5 ? num(c.media_with_dynamic_changes) : num(c.anime_with_dynamic_changes);
-			const dynLabel = row.version >= 5 ? 'media w/ dynamic' : 'anime w/ dynamic';
-			const staticMedia = num(c.media_with_static_changes);
-			// Anime-changes + probe-attachments deliberately omitted from this
-			// one-line summary — they overflowed the cell, and attachments
-			// already surface via the blue row subline (v6); the full
-			// breakdown lives on the detail page.
-			const parts = [`${refreshed} ${refreshedLabel}`];
-			if (dyn > 0) parts.push(`${dyn} ${dynLabel}`);
-			if (staticMedia > 0) parts.push(`${staticMedia} media w/ static`);
-			return parts.join(' · ');
-		}
-		const refreshed = num(row.result_summary.anime_refreshed);
-		const changed = num(row.result_summary.anime_changed);
-		const metadataChanged = num(row.result_summary.metadata_changed_media);
-		const parts = [`refreshed ${refreshed} anime`, `${changed} changed`];
-		if (metadataChanged > 0) parts.push(`${metadataChanged} media updated`);
+	const s = row.result_summary;
+	// v2 (post-v0.14.5) nests aggregate counts under `counters` and carries
+	// per-media diffs the detail page renders. v1 rows pre-date the rework —
+	// fall back to the flat shape.
+	if (row.version >= 2) {
+		if (!s?.counters) return '';
+		const c = s.counters as Record<string, unknown>;
+		// v5 (v0.14.8) went media-grained: anime_refreshed → media_refreshed
+		// and the anime_with_dynamic rollup → media_with_dynamic. Earlier
+		// versions keep their anime-grained keys so historical rows stay
+		// accurate.
+		const mediaGrained = row.version >= 5;
+		const refreshed = mediaGrained ? num(c.media_refreshed) : num(c.anime_refreshed);
+		const refreshedLabel = mediaGrained ? 'media refreshed' : 'touched';
+		const dyn = mediaGrained ? num(c.media_with_dynamic_changes) : num(c.anime_with_dynamic_changes);
+		const dynLabel = mediaGrained ? 'media w/ dynamic' : 'anime w/ dynamic';
+		const staticMedia = num(c.media_with_static_changes);
+		// Anime-changes + probe-attachments deliberately omitted from this
+		// one-line summary — they overflowed the cell, and attachments
+		// already surface via the blue row subline (v6); the full
+		// breakdown lives on the detail page.
+		const parts = [`${refreshed} ${refreshedLabel}`];
+		if (dyn > 0) parts.push(`${dyn} ${dynLabel}`);
+		if (staticMedia > 0) parts.push(`${staticMedia} media w/ static`);
 		return parts.join(' · ');
 	}
-	return '';
+	if (typeof s?.anime_refreshed !== 'number') return '';
+	const parts = [`refreshed ${s.anime_refreshed} anime`, `${num(s.anime_changed)} changed`];
+	const metadataChanged = num(s.metadata_changed_media);
+	if (metadataChanged > 0) parts.push(`${metadataChanged} media updated`);
+	return parts.join(' · ');
 }
 
 function seasonSweepSummary(row: AdminJobResponse): string {
-	if (row.status !== 'succeeded' || !row.result_summary) return '';
 	const s = row.result_summary;
+	if (typeof s?.season_entries !== 'number') return '';
 	// season_name/_year are additive v0.15.3 keys (no version bump), so an older
 	// row drops the prefix instead of rendering "undefined NaN".
 	const season =
@@ -164,26 +176,45 @@ export function deleteCandidatesRaised(row: AdminJobResponse): number {
 	return num(counters?.delete_candidates_raised);
 }
 
+function refreshFailedUsers(row: AdminJobResponse): RecommenderRefreshFailure[] {
+	if (row.kind !== 'recommender_refresh') return [];
+	const failures = (row.result_summary as RecommenderRefreshSummary | null)?.failed_users;
+	return Array.isArray(failures) ? failures : [];
+}
+
+/** The rankings a recommender refresh skipped because their replay failed. */
+export function refreshFailures(row: AdminJobResponse): number {
+	return refreshFailedUsers(row).length;
+}
+
+/** A recommender refresh's distinct error types, `KeyError`: the row stays lean,
+ * and the job's detail page carries each message and where it was raised. None on
+ * a refresh that stopped, whose own error says it instead. */
+export function refreshErrorTypes(row: AdminJobResponse): string[] {
+	if (row.status === 'failed') return [];
+	return [...new Set(refreshFailedUsers(row).map((f) => f.error.split(':')[0]))];
+}
+
 /** Mutually-exclusive row tint in priority order: hentai-removal (rose,
  * destructive) > delete-candidates (violet, needs a decision) > unknown genre
- * tags or MAL values (amber, needs seeding or an enum member) > probe-attach
- * (blue, informational).
+ * tags or MAL values, or rankings that failed to refresh (amber, something to
+ * look into) > probe-attach (blue, informational).
  *
  * Violet outranks amber because a pending destructive decision is worth more of
- * the admin's attention than a seeder chore, and sits below rose because rose
+ * the admin's attention than an amber warning, and sits below rose because rose
  * reports something already carried out rather than something still to do.
  *
  * The row sublines are additive (each renders independently); only the
  * background tint is single-winner. */
 export function rowTintClass(
 	hentaiCount: number,
-	unknownCount: number,
+	warningCount: number,
 	probeMedia: number,
 	deleteCandidates: number,
 ): string {
 	if (hentaiCount > 0) return 'bg-rose-500/15 border-l-2 border-l-rose-400';
 	if (deleteCandidates > 0) return 'bg-violet-500/15 border-l-2 border-l-violet-400';
-	if (unknownCount > 0) return 'bg-amber-500/15 border-l-2 border-l-amber-400';
+	if (warningCount > 0) return 'bg-amber-500/15 border-l-2 border-l-amber-400';
 	if (probeMedia > 0) return 'bg-blue-500/10 border-l-2 border-l-blue-400';
 	return '';
 }

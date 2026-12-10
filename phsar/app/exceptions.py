@@ -259,8 +259,8 @@ class MediaNotFoundError(PhsarBaseError):
 
 
 class RewatchNotAllowedError(PhsarBaseError):
-    """Raised when logging a rewatch on a rating that isn't `completed` — a watch event
-    means a completion, so on_hold/dropped ratings can't accrue rewatches."""
+    """Raised when logging a rewatch on a rating that isn't `completed` — a rewatch is
+    another completion, so on_hold/dropped ratings can't accrue one."""
     status_code = 409
 
     def __init__(self):
@@ -527,13 +527,33 @@ class GalaxyVectorsStaleError(PermanentPhsarError):
         super().__init__("The stored embeddings are being re-encoded; the map is rebuilt once they are.")
 
 
-class GalaxyRestoredError(PhsarBaseError):
-    """Raised when a restore ran while `galaxy_service.run_in_child` computed. Retryable: a
-    retry reads the restored database."""
+class DatabaseRestoredError(PhsarBaseError):
+    """Raised by work a restore overtook (`maintenance.restores` says why). Retryable: a retry
+    reads the restored database. Carries what the job had done as `partial_summary`, when it has
+    a summary."""
+    status_code = 409
+
+    def __init__(self, partial_summary: dict | None = None):
+        self.partial_summary = partial_summary
+        super().__init__("The database was restored while the job ran; what it had not written was discarded.")
+
+
+class RecommenderRefreshStoppedError(PhsarBaseError):
+    """Raised by `recommender_dispatcher.recommender_refresh_dispatcher` when it stops; carries the summary so far
+    as `partial_summary`, as `TransientUpstreamError` does."""
+    status_code = 500
+
+    def __init__(self, partial_summary: dict):
+        self.partial_summary = partial_summary
+        super().__init__("Two rankings in a row failed to refresh, so the job stopped.")
+
+
+class RecommenderRefreshActiveError(PhsarBaseError):
+    """Raised when a recommender refresh is asked for while one is queued or running."""
     status_code = 409
 
     def __init__(self):
-        super().__init__("The database was restored while the galaxy map was being computed; the result was discarded.")
+        super().__init__("A recommender refresh is already queued or running.")
 
 
 class MergeCandidateNotFoundError(PhsarBaseError):

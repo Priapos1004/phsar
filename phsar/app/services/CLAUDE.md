@@ -17,13 +17,14 @@ there is one copy to keep correct.
 | `backup_dispatcher.py`, `backup_service.py` | [backups](../../../docs/features/backups.md) |
 | `browse_service.py` (and `seeders/browse_seeder.py`) | [browse](../../../docs/features/browse.md) |
 | `galaxy_compute.py`, `galaxy_dispatcher.py`, `galaxy_service.py` | [galaxy](../../../docs/features/galaxy.md) |
+| `recommender_compute.py`, `recommender_audit.py`, `recommender_dispatcher.py`, `recommender_service.py` | [recommender](../../../docs/features/recommender.md) |
 | `vector_embedding_service.py` | [search](../../../docs/features/search.md) |
 | `media_search_service.py`, `anime_search_service.py`, `filter_service.py` | [search](../../../docs/features/search.md) |
 | `spoiler_service.py` | [spoilers](../../../docs/features/spoilers.md) |
 | `rating_service.py` | [ratings](../../../docs/features/ratings.md) |
 | `watchlist_service.py`, `tag_service.py` | [watchlist](../../../docs/features/watchlist.md) |
 
-Two small helpers with no feature doc of their own:
+Small helpers with no feature doc of their own:
 
 - **`anime_summary.py`** — `summarize_anime(anime, rating_count)` renders the
   side-by-side anime card shared by the merge and split queues, so a future field
@@ -36,7 +37,7 @@ Two small helpers with no feature doc of their own:
 
 ## Auth / settings / tokens
 
-- **`auth_service.py`** — registration, authentication, token issuance, account deletion
+- **`auth_service.py`** — user creation with every per-user default (`create_user`), registration, authentication, token issuance, account deletion
 - **`user_settings_service.py`** — user settings CRUD + default creation. `update_settings` takes the caller's `role` and drops `spoiler_level` from the update for `RestrictedUser` (guests are pinned to `off` — they can't rate, and are excluded from the spoiler cache; honouring a non-off value would read an empty cache and hide everything). All other settings stay editable
 - **`token_service.py`** — compressed JWT for shareable filter URLs
 - **`admin_service.py`** — registration token list + delete; `get_job_for_admin(uuid)` for the `/admin/jobs/[uuid]` detail page (404s on miss; routes through `JobDAO.get_by_uuid_with_relations` which eager-loads `requested_by` + `parent` via the shared `_ADMIN_LOAD_OPTIONS` tuple so list + detail paths can't drift). `result_summary` is the one place the two paths deliberately differ — see [jobs](../../../docs/features/jobs.md); what matters here is that `_job_to_admin_response` stays a single builder for both, so the difference is carried entirely by what the DAO hands it and the list path's rows are read-only by intent

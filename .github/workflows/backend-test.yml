@@ -11,6 +11,7 @@ on:
       - 'phsar/frontend/src/lib/stores/browseRefinements.ts'
       - 'phsar/frontend/src/lib/utils/ratingLimits.ts'
       - 'phsar/frontend/src/lib/utils/search.ts'
+      - 'phsar/frontend/src/tests/fixtures/readiness-cases.json'
       - '.github/workflows/backend-test.yml'
   pull_request:
 
@@ -61,20 +62,57 @@ jobs:
       uses: actions/checkout@v4
 
     - name: Set up Python
+      id: python
       uses: actions/setup-python@v5
       with:
         python-version: '3.12'
-        cache: 'pip'
-        # Default is **/requirements.txt, which would leave the torch pin out of
-        # the key — bumping it would hit a stale cache and re-pull the wheel forever.
-        cache-dependency-path: phsar/requirements*.txt
 
-    # Before requirements.txt; the file it installs explains why.
-    - name: Install CPU-only torch
-      run: pip install -r requirements-torch.txt
+    # The ISO week the cached virtualenv is keyed on: requirements.txt leaves FastAPI's own
+    # dependencies unpinned and the image resolves them fresh on every build, so a cache
+    # that never expired would go on testing a resolve the image no longer ships.
+    - name: Week
+      id: week
+      run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
 
+    # The installed virtualenv, not pip's download cache: unpacking the wheels — torch's
+    # above all — is most of what an install costs. The interpreter is the exact one the
+    # venv links to; the requirements glob takes in torch's pin.
+    - name: Cache the virtualenv
+      id: venv
+      uses: actions/cache@v4
+      with:
+        path: .venv
+        key: venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('phsar/requirements*.txt') }}-${{ steps.week.outputs.week }}
+
+    # Torch before requirements.txt; requirements-torch.txt explains why.
     - name: Install dependencies
-      run: pip install -r requirements.txt -r requirements-dev.txt
+      if: steps.venv.outputs.cache-hit != 'true'
+      run: |
+        python -m venv ../.venv
+        ../.venv/bin/pip install -r requirements-torch.txt
+        ../.venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+
+    - name: Use the virtualenv
+      run: echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+    # The embedding model the suite loads at import, otherwise downloaded from the Hub
+    # on every run.
+    - name: Cache the embedding model
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/huggingface
+        key: hf-${{ hashFiles('phsar/app/services/vector_embedding_service.py') }}
+        restore-keys: |
+          hf-
+
+    # mypy's incremental cache: a run restores the latest and re-checks what changed.
+    - name: Cache mypy
+      uses: actions/cache@v4
+      with:
+        path: phsar/.mypy_cache
+        key: mypy-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('phsar/requirements*.txt') }}-${{ hashFiles('phsar/app/**/*.py') }}
+        restore-keys: |
+          mypy-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('phsar/requirements*.txt') }}-
 
     # The pg17 service container needs a matching pg17 client: ubuntu-latest
     # ships postgresql-client-16, and pg_dump refuses to dump a newer server
@@ -91,59 +129,10 @@ jobs:
         sudo apt-get install -y postgresql-client-17
         echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
 
-    # Guards, in seconds and with no file written:
-    #  1. Models and migrations agree — an index or column declared in only one
-    #     of the two is exactly what makes the next `--autogenerate` propose a
-    #     destructive diff nobody reads closely.
-    #  2. The migration chain still replays from empty. Nothing else in CI does
-    #     this: the test DB below is built by `create_all`, so the chain is
-    #     never exercised end to end.
-    #  3. Every native enum holds its Python enum's labels (the comparator in
-    #     alembic/env.py).
-    #
-    # It needs its OWN database, built by replaying the chain. Run it against
-    # `testdb` and it would compare `create_all`'s metadata to the same
-    # metadata, passing no matter how far the migrations had drifted. The
-    # step-level DB_NAME override is enough — alembic/env.py builds its URL from
-    # `settings`, and env vars outrank .env. The migrations create their own
-    # extensions (vector, pg_trgm), so there is nothing to set up.
-    - name: Check migrations replay and match models
-      env:
-        DB_NAME: migrationcheck
-        PGPASSWORD: ${{ env.DB_PASSWORD }}
-      run: |
-        psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d postgres \
-          -c 'CREATE DATABASE migrationcheck'
-        alembic upgrade head
-        alembic check
-
-    - name: Create database schema and seed
-      run: |
-        python -c "
-        import asyncio
-        from app.core.db import engine, async_session_maker, Base
-        from sqlalchemy import text
-        import app.models  # registers all models with Base.metadata
-        from app.seeders.user_seeder import seed_admin_user
-        from app.seeders.genre_seeder import seed_genres
-        async def setup():
-            async with engine.begin() as conn:
-                await conn.execute(text('CREATE EXTENSION IF NOT EXISTS vector'))
-                await conn.execute(text('CREATE EXTENSION IF NOT EXISTS pg_trgm'))
-                await conn.run_sync(Base.metadata.create_all)
-            async with async_session_maker() as session:
-                await seed_genres(session)
-                await seed_admin_user(session)
-        asyncio.run(setup())
-        "
-        # `alembic_version` is Alembic-managed, so `create_all` never builds it —
-        # and the backup tests read it to compare a dump's stamped revision
-        # against the live DB's. Stamp (not `upgrade head`) because the schema is
-        # already at head from `create_all`; this only writes the version row.
-        alembic stamp head
-
     - name: Type check
       run: mypy
 
+    # Fewer workers than vCPUs: Postgres runs on the same cores, and a worker per core
+    # contends with it.
     - name: Run tests
-      run: pytest --tb=short -q
+      run: pytest -n 3 --tb=short -q

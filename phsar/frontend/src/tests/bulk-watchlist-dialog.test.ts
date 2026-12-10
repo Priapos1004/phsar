@@ -5,6 +5,7 @@ import BulkWatchlistDialog from '$lib/components/BulkWatchlistDialog.svelte';
 import { api } from '$lib/api';
 import { tags } from '$lib/stores/tags';
 import type { WatchlistAnimeEntries, WatchlistOut } from '$lib/types/api';
+import { WATCHLIST_TAG, watchlistOut } from './fixtures/watchlistOut';
 
 vi.mock('$lib/api', () => ({
 	api: { get: vi.fn(), put: vi.fn(), post: vi.fn(), del: vi.fn() },
@@ -21,7 +22,6 @@ vi.mock('$lib/api', () => ({
 
 vi.mock('$lib/stores/watchlist', () => ({
 	refreshWatchlist: vi.fn().mockResolvedValue(undefined),
-	watchlistTags: { subscribe: (fn: (v: Map<string, unknown>) => void) => (fn(new Map()), () => {}) },
 }));
 
 vi.mock('$lib/stores/toast', () => ({ pushToast: vi.fn() }));
@@ -29,22 +29,9 @@ vi.mock('$lib/stores/toast', () => ({ pushToast: vi.fn() }));
 const ANIME = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const M1 = 'm1111111-1111-1111-1111-111111111111';
 const M2 = 'm2222222-2222-2222-2222-222222222222';
-const TAG = 'tag00000-0000-0000-0000-000000000000';
 
-function entry(mediaUuid: string, priority: number, note: string | null): WatchlistOut {
-	return {
-		uuid: `e-${mediaUuid}`,
-		priority,
-		note,
-		tag: { uuid: TAG, name: 'Watchlist', color: '#f80' },
-		media_uuid: mediaUuid,
-		media_title: 'M',
-		media_cover_image: null,
-		anime_uuid: ANIME,
-		anime_title: 'A',
-		created_at: '2026-01-01T00:00:00Z',
-		modified_at: '2026-01-01T00:00:00Z',
-	} as WatchlistOut;
+function entry(media_uuid: string, priority: number, note: string | null): WatchlistOut {
+	return watchlistOut({ media_uuid, priority, note, anime_uuid: ANIME });
 }
 
 /** The GET /watchlist/anime/{uuid} payload: rows plus the server-named note target. */
@@ -67,11 +54,7 @@ describe('BulkWatchlistDialog — update mode', () => {
 		vi.mocked(api.put).mockReset();
 		vi.mocked(api.get).mockReset();
 		vi.mocked(api.put).mockResolvedValue([]);
-		tags.set([{
-			uuid: TAG, name: 'Watchlist', color: '#f80', is_default: true,
-			entry_count: 2, anime_count: 1,
-			created_at: '2026-01-01T00:00:00Z', modified_at: '2026-01-01T00:00:00Z',
-		}]);
+		tags.set([WATCHLIST_TAG]);
 	});
 
 	it('prefills the stored priority instead of resetting it, and keeps it on a list change', async () => {
@@ -198,5 +181,19 @@ describe('BulkWatchlistDialog — update mode', () => {
 
 		await waitFor(() => expect(screen.getByText('Failed to load existing entries')).toBeTruthy());
 		expect(screen.getByRole('button', { name: /^Add 1/ }).hasAttribute('disabled')).toBe(true);
+		// The error has to be seen, so a failed load must release the hold below.
+		expect(screen.getByRole('dialog')).not.toHaveClass('invisible');
+	});
+
+	it('keeps the card hidden until the stored entries land, so it never opens in add mode first', async () => {
+		// jsdom paints nothing, so this pins the wiring (the class), not what the eye sees.
+		let land!: (value: WatchlistAnimeEntries) => void;
+		vi.mocked(api.get).mockReturnValue(new Promise((resolve) => (land = resolve)));
+		render(BulkWatchlistDialog, { props: { open: true, mediaUuids: [M1], animeUuid: ANIME } });
+
+		await waitFor(() => expect(screen.getByRole('dialog', { hidden: true })).toHaveClass('invisible'));
+		land(payload([entry(M1, 1, null)]));
+		await waitFor(() => expect(screen.getByRole('dialog')).not.toHaveClass('invisible'));
+		expect(screen.getByText('Update watchlist entry')).toBeTruthy();
 	});
 });

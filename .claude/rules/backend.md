@@ -91,6 +91,12 @@ string. Write `query: Annotated[SearchQuery, Query(...)] = ""`, or no `Query` at
 all. Pinned by `test_out_of_range_is_rejected`, whose `url` list a new search route
 joins.
 
+## A write stamps `modified_at`
+
+`onupdate` runs only through SQLAlchemy, so an `on_conflict_do_update` names the column in its
+`set_` and raw SQL sets it by hand. The recommender's catalogue cache keys on these stamps
+(`RecommendationDAO.catalogue_key`): a write that skips one can serve every user a stale catalogue.
+
 ## Exceptions
 
 Extend `PhsarBaseError` with a `status_code` class attribute — one handler in
@@ -145,6 +151,21 @@ admin-gated and not even bearer-gated — the decorator has to carry its own
 
 Compare with the `RoleType` enum, never a `.value` string — `.value` belongs
 only at a serialization boundary, such as a JWT claim or a log line.
+
+## The admin panel shows aggregates
+
+Nothing an admin endpoint returns names one user's own figures — counts, rates, metrics
+or the names they chose (a list, say). A breakdown is over every user: a total, a pooled
+figure, a spread across users, a count of users past a line. The exception is a username
+kept for auditing — who requested a job, marked an anime, created or redeemed a token. A
+stored summary the panel reads holds to the same rule, with one more exception: a job that
+failed for a user names them by uuid, never by name, beside the error, so its page can be
+debugged without the backend log.
+
+What it protects is a user's own data, such as their ratings, notes, watchlist entries and the
+names they chose. A figure about how the app behaves for its users, such as how the recommender's
+row changed or how often a pick came from it, may be reported over a group of any size, since
+it reveals none of those.
 
 ## Triggering operational jobs
 

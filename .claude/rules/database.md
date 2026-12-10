@@ -13,9 +13,9 @@ row's behaviour diverges from what its content suggests, when it was inserted
 versus last touched is sometimes the only evidence available, and consistency
 across every table beats per-table justification.
 
-`user_visible_media` is the one table on bare `Base`; its docstring argues the
-case for a pure cache table. Treat that as the exception that needs arguing, not
-the default — and if a new table has the same case, raise it rather than deciding
+The tables on bare `Base` are pure caches rewritten wholesale (`user_visible_media`,
+`recommendations`), each arguing the case in its docstring. Treat that as the exception that
+needs arguing, not the default — and if a new table has the same case, raise it rather than deciding
 alone.
 
 ## A column is `Mapped[T] = mapped_column(...)`, and the annotation follows the DDL
@@ -83,8 +83,8 @@ value a day west of Greenwich.
 An index present in a migration but absent from the model's module-scope
 `Index(...)` block will be **proposed for DROP by the next `--autogenerate`**, so a
 migration-only index silently loses its query the access path it exists for.
-`alembic check` in CI is the guard — it must both agree with the models and replay
-from empty.
+`alembic check` is the guard, and only against a database the migration chain built —
+`tests/test_migrations.py` runs it against the suite's.
 
 **It is a partial guard.** Nullability, column types, indexes, FK constraints and native
 enum labels fail loudly; `server_default`, Python-side `default` and `onupdate` are not compared at all,
@@ -102,8 +102,7 @@ The Python enum and the Postgres type must hold the same labels. Adding a member
 hand-written `ALTER TYPE … ADD VALUE` migration, which autogenerate never writes:
 without it every write of the member fails, and a label the Python enum lacks makes
 every read of its rows raise `LookupError`. A comparator in `alembic/env.py` makes
-`alembic check` and `--autogenerate` raise while the labels differ — only against a DB
-the migrations built, which the test DB is not. It raises rather than writing the op
+`alembic check` and `--autogenerate` raise while the labels differ. It raises rather than writing the op
 because Alembic cannot reverse an `ExecuteSQLOp` into a downgrade.
 
 A downgrade that recreates the type to drop a label must drop and rebuild every partial
@@ -120,8 +119,8 @@ order means something, sort by an explicit key.
 
 An enum whose values are display labels (`OriginalSource`) persists them through
 `values_callable` — the default persists member *names*. Dropping it trips that
-comparator wherever a name differs from its value, and the round-trip test
-`test_enum_columns_store_their_label` covers the test DB.
+comparator wherever a name differs from its value; `test_enum_columns_store_their_label`
+pins the round-trip.
 
 ## A `case()` over an enum column takes the searched form
 
@@ -133,6 +132,25 @@ doesn't show it, only a real database does.
 
 `pg_restore --clean` only drops what the dump contains, so restoring a dump older than
 the object leaves it orphaned, and a bare `CREATE` then fails the next boot's upgrade.
+
+## Removing a landed migration downgrades every database at it first
+
+Alembic cannot step back from a revision whose file is gone, so reverting or deleting a
+commit that holds a migration strands any database stamped at it. Downgrade each one past
+it while the file still exists.
+
+## A trigger lives in its migration, and a test is its only guard
+
+A trigger's function is written inside the migration that creates it, which makes the
+migration its source: changing it is a new migration that replaces the function, never an edit
+to a landed one. `alembic check` compares neither functions nor triggers, so a trigger dropped
+or altered by hand ships green — the tests that write through it, against the database the
+migration chain built, are what notices: the test module whose docstring opens with the
+trigger's name.
+
+**A trigger that writes child rows checks their parents still exist.** Deleting a user or a
+media cascades through `watchlist`, and each cascaded row fires the trigger after its parent
+is already gone; a row it then inserts fails its foreign key and with it the whole deletion.
 
 ## A migration docstring is frozen, so it may narrate
 

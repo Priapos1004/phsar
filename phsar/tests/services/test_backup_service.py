@@ -1032,7 +1032,8 @@ async def test_backup_dump_excludes_live_jobs_data_and_includes_staging(backup_d
     drop `users` because jobs.requested_by_user_id keeps a live FK on
     users(id) — see the --exclude-table-data comment in
     backup_service.create_backup). `_jobs_dump_staging` is dumped so
-    the audit rows ride through.
+    the audit rows ride through. The recommender's kept past is left
+    out the same way: derived, and restored empty.
     """
     meta = await backup_service.create_backup(source=BackupSource.manual)
     dump_path = backup_dir / meta.filename
@@ -1053,6 +1054,8 @@ async def test_backup_dump_excludes_live_jobs_data_and_includes_staging(backup_d
         f"Jobs schema missing from dump TOC — restore will fail on the "
         f"users FK:\n{toc}"
     )
+    assert "TABLE DATA public recommendation_resume " not in toc
+    assert "TABLE public recommendation_resume " in toc
     assert backup_service._JOBS_DUMP_STAGING_TABLE in toc, (
         f"Staging table missing from dump TOC:\n{toc}"
     )

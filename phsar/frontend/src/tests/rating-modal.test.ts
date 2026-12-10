@@ -205,6 +205,20 @@ describe('episodes cap', () => {
 	});
 });
 
+function renderCard(existingRating: RatingOut | null) {
+	render(RatingCard, {
+		props: { mediaUuid: 'media-uuid-1', totalEpisodes: 12, existingRating, onSaved: vi.fn(), onDeleted: vi.fn() },
+	});
+}
+
+const status = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+async function saveWithStatus(name: string) {
+	await fireEvent.click(screen.getByText(/Edit/));
+	await status(name);
+	await fireEvent.click(screen.getByText('Update Rating'));
+}
+
 describe('watchlist removal offer', () => {
 	const listed: WatchlistMediaTag = {
 		media_uuid: 'media-uuid-1',
@@ -221,14 +235,7 @@ describe('watchlist removal offer', () => {
 		vi.clearAllMocks();
 	});
 
-	function renderCard(existingRating: RatingOut | null) {
-		render(RatingCard, {
-			props: { mediaUuid: 'media-uuid-1', totalEpisodes: 12, existingRating, onSaved: vi.fn(), onDeleted: vi.fn() },
-		});
-	}
-
 	const checkbox = () => screen.queryByRole('checkbox');
-	const status = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
 	it('defaults the box off for On Hold and back on for Dropped on a new rating', async () => {
 		renderCard(null);
@@ -262,9 +269,41 @@ describe('watchlist removal offer', () => {
 	it('removes from the watchlist when an edit off On Hold is saved with the box checked', async () => {
 		vi.mocked(api.put).mockResolvedValue({ ...mockExistingRating, watch_status: 'dropped' });
 		renderCard({ ...mockExistingRating, watch_status: 'on_hold' });
-		await fireEvent.click(screen.getByText(/Edit/));
-		await status('Dropped');
-		await fireEvent.click(screen.getByText('Update Rating'));
+		await saveWithStatus('Dropped');
 		await vi.waitFor(() => expect(api.del).toHaveBeenCalledWith('/watchlist/media/media-uuid-1'));
+	});
+});
+
+describe('watch history goes with the status', () => {
+	afterEach(() => vi.clearAllMocks());
+
+	it('saves a downgrade with no rewatches without asking', async () => {
+		vi.mocked(api.put).mockResolvedValue({ ...mockExistingRating, watch_status: 'dropped', watched_count: 0 });
+		renderCard(mockExistingRating);
+		await saveWithStatus('Dropped');
+		expect(screen.queryByText('Remove your rewatches?')).not.toBeInTheDocument();
+		expect(api.put).toHaveBeenCalledWith('/ratings/media/media-uuid-1', expect.objectContaining({ watch_status: 'dropped' }));
+	});
+
+	it('saves a downgrade that removes rewatches only once confirmed', async () => {
+		vi.mocked(api.put).mockResolvedValue({ ...mockExistingRating, watch_status: 'on_hold', watched_count: 0 });
+		renderCard({ ...mockExistingRating, watched_count: 3 });
+		await saveWithStatus('On Hold');
+		expect(api.put).not.toHaveBeenCalled();
+		expect(screen.getByText('Remove your rewatches?')).toBeInTheDocument();
+		expect(screen.getByText(/removes your\s+2 logged rewatches/)).toBeInTheDocument();
+		await fireEvent.click(screen.getByText('Change to On Hold'));
+		expect(api.put).toHaveBeenCalledWith('/ratings/media/media-uuid-1', expect.objectContaining({ watch_status: 'on_hold' }));
+	});
+
+	it('deletes the watch history with the rating, offering no way to keep it', async () => {
+		vi.mocked(api.del).mockResolvedValue(undefined);
+		renderCard({ ...mockExistingRating, watched_count: 3 });
+		await fireEvent.click(screen.getByText(/Delete/));
+		expect(screen.getByText(/watch history for this media will be removed/)).toBeInTheDocument();
+		expect(screen.getByText(/including its 3 recorded watches/)).toBeInTheDocument();
+		expect(screen.queryByRole('checkbox')).toBeNull();
+		await fireEvent.click(screen.getByText('Delete rating'));
+		expect(api.del).toHaveBeenCalledWith('/ratings/rating-uuid-1');
 	});
 });

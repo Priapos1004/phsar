@@ -32,19 +32,21 @@ from uuid import UUID
 import pytest
 from sqlalchemy import select, update
 
+from app.core.config import settings
 from app.daos import search_filters
 from app.daos.anime_dao import AnimeDAO
 from app.daos.media_dao import MediaDAO
 from app.daos.rating_dao import RatingDAO, _note_distance, note_cutoff
 from app.daos.search_filters import (
-    ASCENDING_SORTS,
     _escape_like,
     description_cutoff,
     weighted_mean_score_expr,
     weighted_mean_votes_expr,
     weighted_score_expr,
 )
+from app.daos.user_dao import UserDAO
 from app.models.anime import Anime
+from app.models.galaxy import GalaxyFit, GalaxyGroup
 from app.models.genre import Genre, GenreType
 from app.models.media import (
     AIRING_STATUS_CURRENTLY_AIRING,
@@ -59,10 +61,17 @@ from app.models.media_search import MediaSearch
 from app.models.media_studio import MediaStudio
 from app.models.rating_search import RatingSearch
 from app.models.ratings import Ratings
+from app.models.recommendation import Recommendation, RecommendationVerdict
 from app.models.studio import Studio
+from app.models.tag import Tag
 from app.routers.search import MAX_SEARCH_LIMIT
-from app.schemas.media_filter_schema import MAX_GENRE_GROUPS
-from app.services import anime_search_service, media_search_service
+from app.schemas.media_filter_schema import (
+    ASCENDING_SORTS,
+    MAX_GENRE_GROUPS,
+    UNDIRECTED_SORTS,
+)
+from app.seeders.browse_seeder import CAROUSELS
+from app.services import anime_search_service, media_search_service, recommender_service
 from app.services.media_search_service import media_title_texts
 from app.services.vector_embedding_service import (
     create_media_embedding,
@@ -293,7 +302,7 @@ _CLOSE = "Izume"
 _HUB = "Izumo Shrine"
 _INFIX = "Fixture Tankery"
 _LEAP = "Fixture Summer"
-# Enough far rows that on CI's empty database, where the fixtures are the whole population
+# Enough far rows that on the suite's own empty database, where the fixtures are the whole population
 # `description_cutoff` averages, the mean sits high enough for every premise below; a prod
 # restore holds them too.
 _FAR = ("Fixture Kitchen", "Fixture Ledger", "Fixture Circuit")
@@ -776,7 +785,8 @@ def _daily_order(day: date) -> list[str]:
 async def test_random_sort_is_one_order_per_day(
     client, user_auth_headers, admin_auth_headers, db_session, monkeypatch, url,
 ):
-    """Every viewer gets the same order on a day, and another day gets another."""
+    """Every viewer gets the same order on a day, whatever direction a link asks for, and
+    another day gets another."""
     for offset, uuid in enumerate(_DAY_UUIDS):
         await _make_single(db_session, mal_id=87641 + offset, title=f"Shuffled {uuid}", uuid=uuid)
     first, second = date(2026, 1, 1), date(2026, 1, 2)
@@ -784,9 +794,9 @@ async def test_random_sort_is_one_order_per_day(
 
     for day in (first, second):
         monkeypatch.setattr(search_filters, "utc_today", lambda day=day: day)
-        for headers in (user_auth_headers, admin_auth_headers):
+        for headers, direction in ((user_auth_headers, {}), (admin_auth_headers, {"sort_dir": "asc"})):
             ordered = await _ordered_fixture_titles(
-                client, headers, url=url, expect=set(_daily_order(day)), sort="random",
+                client, headers, url=url, expect=set(_daily_order(day)), sort="random", **direction,
             )
             assert ordered == _daily_order(day)
 
@@ -940,16 +950,26 @@ async def test_aired_sort_is_the_latest_finished_main_season(client, user_auth_h
 
 
 CLIENT_SEARCH = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "utils" / "search.ts"
-# Anchored and `export`-pinned, as test_ratings.py reads `ratingLimits.ts`.
-_CLIENT_ASCENDING = re.compile(r"^export const ASCENDING_SORTS: SortKey\[\] = \[(.*)\];$", re.M)
+
+
+def _client_sort_keys(name: str) -> set[str]:
+    """The keys of `search.ts`' one-line `SortKey[]` constant `name`: anchored and
+    `export`-pinned, as test_ratings.py reads `ratingLimits.ts`."""
+    match = re.search(rf"^export const {name}: SortKey\[\] = \[(.*)\];$", CLIENT_SEARCH.read_text(), re.M)
+    assert match, f"no {name} line in {CLIENT_SEARCH}"
+    return {key.strip(" '") for key in match.group(1).split(",")}
 
 
 def test_the_search_menu_knows_which_sorts_ascend():
     """The menu names a sort's direction before the backend has ordered anything, so its
     default directions must be the backend's."""
-    match = _CLIENT_ASCENDING.search(CLIENT_SEARCH.read_text())
-    assert match, f"no ASCENDING_SORTS line in {CLIENT_SEARCH}"
-    assert {key.strip(" '") for key in match.group(1).split(",")} == {key.value for key in ASCENDING_SORTS}
+    assert _client_sort_keys("ASCENDING_SORTS") == {key.value for key in ASCENDING_SORTS}
+
+
+def test_the_search_menu_knows_which_sorts_take_no_direction():
+    """A key the menu offers a direction for must take one here, and one it offers none for
+    must ignore a direction a link carries, or the link lists what the menu can't name."""
+    assert _client_sort_keys("UNDIRECTED_SORTS") == {key.value for key in UNDIRECTED_SORTS}
 
 
 _CLIENT_SEE_ALL = re.compile(r"^export const SEE_ALL_LIMIT = (\d+);$", re.M)
@@ -1180,7 +1200,7 @@ async def top_percent_set(db_session):
     anchor that outranks any real title. The anchor counts toward every rank, so a
     ranking over only the rows a search selects disagrees with the badge.
 
-    Three scored rows, so on CI, where they are the whole catalogue, every badge but
+    Three scored rows, so on the suite's own database, where they are the whole catalogue, every badge but
     the worst depends on rounding up: 34, 67 (and 100)."""
     await _make_anime(
         db_session, mal_id=87711, title=_TOP_ANCHOR, in_season=False,
@@ -1499,8 +1519,11 @@ async def test_rated_state_of_the_other_grain_is_rejected(client, user_auth_head
     ({"search_type": "rating_notes"}, 403),
     ({"your_score_min": 5}, 403),
     ({"your_top_percent": 10}, 403),
+    ({"sort": "for_you"}, 403),
+    ({"recommended": True}, 403),
+    ({"recommended": False}, 403),
 ], ids=["plain", "rated", "watchlisted", "not_watchlisted", "your_rating", "notes", "notes_no_query", "your_score",
-        "your_top"])
+        "your_top", "for_you", "recommended", "not_recommended"])
 async def test_personal_filters_and_sort_are_closed_to_guests(
     client, restricted_user_auth_headers, url, params, status,
 ):
@@ -1709,3 +1732,163 @@ def test_escape_like_neutralises_wildcards():
 
 def test_escape_like_handles_combined_wildcards():
     assert _escape_like("50%_off\\sale") == "50\\%\\_off\\\\sale"
+
+
+# ---------------------------------------------------------------------------
+# For you: the caller's stored ranking as a sort, a filter and its reasons
+# ---------------------------------------------------------------------------
+
+# First's two media score 6 then 9, so the weighted tiebreak would put its sequel first;
+# Unranked scores best of all and still comes last, its media top-rated first — the sort's
+# own tiebreak — where watching order would lead with its first season.
+_FOR_YOU = {
+    "Fy Second": [("Fy Second", {"score": 8.0})],
+    "Fy First": [("Fy First", {"score": 6.0}), ("Fy First S2", {"score": 9.0})],
+    "Fy Unranked": [("Fy Unranked", {"score": 7.5}), ("Fy Unranked S2", {"score": 9.5})],
+    "Fy Third": [("Fy Third", {"score": 7.0})],
+}
+
+
+@pytest.fixture
+async def ranked(db_session, user_auth_headers, monkeypatch):
+    """`_FOR_YOU` with the caller's ranking stored as First, Second, Third — Unranked left
+    out, Third in the hot tier — and the recompute stubbed so the stored rows stand. The
+    admin's ranking runs the other way and holds Unranked, so a search reading anyone's but the
+    caller's shows. Second's lines name Third, a galaxy sector and region by id, Third's the
+    caller's list."""
+    async def keep(*args, **kwargs):
+        return None
+    monkeypatch.setattr(recommender_service, "ensure_fresh", keep)
+    await _make_franchises(db_session, {
+        anime: [(title, {**columns, "scored_by": 100_000}) for title, columns in media] for anime, media in _FOR_YOU.items()
+    }, mal_id=87901)
+    user_id = (await UserDAO().get_by_username(db_session, "normaluser")).id
+    ids = dict((await db_session.execute(select(Anime.title, Anime.id).where(Anime.title.like("Fy %")))).tuples().all())
+    fit = GalaxyFit(models=b"", params={})
+    tag = Tag(user_id=user_id, name="Fy list")
+    db_session.add_all([fit, tag])
+    await db_session.flush()
+    sector = GalaxyGroup(fit_id=fit.id, number=0, auto_name="Fy sector", x=0.0, y=0.0)
+    region = GalaxyGroup(fit_id=fit.id, number=1, name="Fy region", auto_name="Fy unnamed", x=0.0, y=0.0)
+    db_session.add_all([sector, region])
+    await db_session.flush()
+    recommended = {"verdict": RecommendationVerdict.RECOMMENDED, "hot": False}
+    db_session.add_all([
+        Recommendation(
+            user_id=user_id, anime_id=ids["Fy First"], rank=1, **recommended,
+            lines=[{"concept": "continuation", "multiplier": 3.0, "timing": None, "continues": True}],
+        ),
+        Recommendation(
+            user_id=user_id, anime_id=ids["Fy Second"], rank=2, **recommended,
+            lines=[
+                {"concept": "favourite", "multiplier": 1.3, "timing": None, "anime_id": ids["Fy Third"]},
+                {"concept": "galaxy", "multiplier": 2.0, "timing": None, "sector_id": sector.id, "region_id": region.id},
+            ],
+        ),
+        Recommendation(
+            user_id=user_id, anime_id=ids["Fy Third"], rank=3, verdict=RecommendationVerdict.RECOMMENDED, hot=True,
+            lines=[{"concept": "watchlist", "multiplier": 20.0, "timing": None, "priority": 1, "list_id": tag.id, "listed_ago": 2}],
+        ),
+    ])
+    admin_id = (await UserDAO().get_by_username(db_session, settings.ADMIN_USERNAME)).id
+    db_session.add_all(
+        Recommendation(user_id=admin_id, anime_id=ids[title], rank=rank, **recommended, lines=[])
+        for rank, title in enumerate(["Fy Unranked", "Fy Third", "Fy Second", "Fy First"], start=1)
+    )
+    await db_session.flush()
+    return ids
+
+
+@pytest.mark.parametrize(("url", "ranked_order"), [
+    (ANIME_SEARCH_URL, ["Fy First", "Fy Second", "Fy Third"]),
+    (MEDIA_SEARCH_URL, ["Fy First", "Fy First S2", "Fy Second", "Fy Third"]),
+], ids=["anime", "media"])
+async def test_for_you_follows_the_stored_ranking(client, user_auth_headers, ranked, url, ranked_order):
+    """Rank order whatever direction a link asks for (docs/features/search.md#sorting),
+    unranked last; at the media grain one anime's media keep their watching order within its
+    place."""
+    expected = [*ranked_order, *(["Fy Unranked S2", "Fy Unranked"] if url == MEDIA_SEARCH_URL else ["Fy Unranked"])]
+    for direction in ({}, {"sort_dir": "desc"}):
+        ordered = await _ordered_fixture_titles(
+            client, user_auth_headers, url=url, expect=set(expected), sort="for_you", **direction,
+        )
+        assert ordered == expected, direction
+
+
+@_BOTH_VIEWS
+async def test_for_you_rows_carry_their_reasons(client, user_auth_headers, ranked, db_session, url):
+    """The verdict, tier and lines, with the ids a line holds read into names: the
+    favourite's uuid and title, a group's own name else its generated one, the list's current
+    name. An anime the ranking does not hold carries none; a media carries its anime's."""
+    await db_session.execute(update(Tag).where(Tag.name == "Fy list").values(name="Fy renamed"))
+    rows = await _fixture_rows(
+        client, user_auth_headers, url=url, sort="for_you",
+        expect={"Fy First", "Fy Second", "Fy Third", "Fy Unranked"}
+        | ({"Fy First S2", "Fy Unranked S2"} if url == MEDIA_SEARCH_URL else set()),
+    )
+    rec = {row["title"]: row["recommendation"] for row in rows}
+    assert rec["Fy Unranked"] is None
+    assert (rec["Fy First"]["verdict"], rec["Fy First"]["hot"]) == ("recommended", False)
+    assert rec["Fy First"]["lines"][0]["continues"] is True
+    favourite, galaxy = rec["Fy Second"]["lines"]
+    third = await db_session.scalar(select(Anime.uuid).where(Anime.id == ranked["Fy Third"]))
+    assert (favourite["anime"], favourite["title"]) == (str(third), "Fy Third")
+    assert (galaxy["sector"], galaxy["region"]) == ("Fy sector", "Fy region")
+    assert rec["Fy Third"]["hot"] is True
+    assert rec["Fy Third"]["lines"][0] | {"multiplier": None} == {
+        "concept": "watchlist", "family": "list", "multiplier": None, "timing": None, "priority": 1,
+        "list_name": "Fy renamed", "listed_ago": 2,
+    }
+    if url == MEDIA_SEARCH_URL:
+        assert rec["Fy First S2"] == rec["Fy First"]
+
+
+@pytest.mark.parametrize(("url", "held", "rest"), [
+    (ANIME_SEARCH_URL, {"Fy First", "Fy Second"}, {"Fy Third", "Fy Unranked"}),
+    (MEDIA_SEARCH_URL, {"Fy First", "Fy First S2", "Fy Second"}, {"Fy Third", "Fy Unranked", "Fy Unranked S2"}),
+], ids=["anime", "media"])
+async def test_recommended_keeps_the_recommended_outside_the_hot_tier(client, user_auth_headers, ranked, url, held, rest):
+    """Third is Recommended too, but in the hot tier, so the filter leaves it out."""
+    await _fixture_rows(client, user_auth_headers, url=url, expect=held, recommended=True)
+    await _fixture_rows(client, user_auth_headers, url=url, expect=rest, recommended=False)
+
+
+@pytest.fixture
+def fresh_calls(monkeypatch):
+    """`ensure_fresh` stubbed: what each call asked to expose."""
+    calls = []
+
+    async def spy(db, user_id, *, expose):
+        calls.append(expose)
+    monkeypatch.setattr(recommender_service, "ensure_fresh", spy)
+    return calls
+
+
+@_BOTH_VIEWS
+@pytest.mark.parametrize(("params", "refreshes"), [
+    ({}, False), ({"sort": "your_rating"}, False), ({"sort": "for_you"}, True), ({"recommended": True}, True),
+], ids=["plain", "your_rating", "for_you", "recommended"])
+async def test_only_a_search_reading_the_ranking_refreshes_it(client, user_auth_headers, fresh_calls, url, params, refreshes):
+    resp = await client.get(url, params={"anime_season": _RANK_SEASON.filter, **params}, headers=user_auth_headers)
+    assert resp.status_code == 200, resp.text
+    assert bool(fresh_calls) is refreshes
+
+
+@pytest.mark.parametrize(("url", "params", "exposes"), [
+    (ANIME_SEARCH_URL, {}, True),
+    (ANIME_SEARCH_URL, {"query": "Fy"}, False),
+    (ANIME_SEARCH_URL, {"recommended": False}, False),
+    (ANIME_SEARCH_URL, {"top_percent": 5}, False),
+    (ANIME_SEARCH_URL, {"sort": "top_rated"}, False),
+    (MEDIA_SEARCH_URL, {}, False),
+    ("/search/anime/uuids", {}, False),
+], ids=["row", "query", "not-recommended", "narrowed", "re-sorted", "media", "uuids"])
+async def test_only_the_rows_own_search_logs_it_as_seen(client, user_auth_headers, fresh_calls, url, params, exposes):
+    """Each search here reads the ranking, so each refreshes it; only the Home row's own, the
+    carousel's params and nothing else, shows the row, so only it logs the row as seen. The params
+    are read off the carousel itself, not `recommender_service._ROW`, so a `_ROW` naming the wrong
+    carousel fails here."""
+    row = next(c for c in CAROUSELS if c.key == "recommended").params
+    resp = await client.get(url, params={**row, **params}, headers=user_auth_headers)
+    assert resp.status_code == 200, resp.text
+    assert fresh_calls == [exposes]

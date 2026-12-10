@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select
 
 from app.core.maintenance import count_restore
 from app.daos.job_dao import JobDAO
-from app.exceptions import GalaxyRestoredError, GalaxyVectorsStaleError
+from app.exceptions import DatabaseRestoredError, GalaxyVectorsStaleError
 from app.models.anime import Anime
 from app.models.galaxy import GalaxyFit, GalaxyGroup, GalaxyStar
 from app.models.job import Job, JobKind
@@ -270,5 +270,5 @@ async def test_a_restore_while_the_child_runs_discards_its_answer():
     child = asyncio.create_task(galaxy_service.run_in_child(galaxy_compute.carry_names, [], []))
     await asyncio.sleep(0)  # the task reads the count, then waits on the child
     count_restore()
-    with pytest.raises(GalaxyRestoredError):
+    with pytest.raises(DatabaseRestoredError):
         await child

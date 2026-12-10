@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from app.core.config import settings
 from app.models.media import AgeRating, MediaType, OriginalSource, RelationType
 from app.models.ratings import WatchStatus
+from app.schemas.recommendation_schema import RecommendationOut
 
 # A search query, stripped where it enters (route params and the search token):
 # padding would otherwise become part of the title-match pattern. Capped because
@@ -36,12 +37,23 @@ class SortKey(str, Enum):
     TITLE = "title"
     RANDOM = "random"
     YOUR_RATING = "your_rating"
+    FOR_YOU = "for_you"
     ANNOUNCED = "announced"
 
 
 class SortDir(str, Enum):
     ASC = "asc"
     DESC = "desc"
+
+
+# The keys that ascend unless a direction is given; the rest descend. The search menu's
+# `ASCENDING_SORTS` (frontend lib/utils/search.ts) mirrors it, pinned by
+# `test_the_search_menu_knows_which_sorts_ascend`.
+ASCENDING_SORTS = frozenset({SortKey.TITLE, SortKey.RELEASE, SortKey.FOR_YOU})
+# The keys that order one way whatever `sort_dir` says: docs/features/search.md#sorting. The
+# menu's `UNDIRECTED_SORTS` mirrors it, pinned by
+# `test_the_search_menu_knows_which_sorts_take_no_direction`.
+UNDIRECTED_SORTS = frozenset({SortKey.RELEVANCE, SortKey.RANDOM, SortKey.FOR_YOU})
 
 
 class SortValueFields(BaseModel):
@@ -52,6 +64,8 @@ class SortValueFields(BaseModel):
     announced_at: datetime | None = None
     announced_type: MediaType | None = None
     your_rating: float | None = None
+    # Under `for_you`: the anime's verdict and reasons, None when it is no candidate.
+    recommendation: RecommendationOut | None = None
 
 
 class MatchMode(str, Enum):
@@ -147,6 +161,7 @@ class CatalogueSearchFilters(MediaSearchFilters):
     # with its rank among theirs (None filters nothing).
     rated: list[RatedState] | None = None
     watchlisted: bool | None = None
+    recommended: bool | None = None
     your_score_min: float | None = None
     your_score_max: float | None = None
     your_top_percent: int | None = Field(default=None, ge=1, le=100)
