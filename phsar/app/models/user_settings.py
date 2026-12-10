@@ -42,6 +42,10 @@ class Theme(str, enum.Enum):
 
 
 class UserSettings(BaseModel):
+    """A user's settings. `user_settings_events_log` logs every column as a setting
+    (`models/user_settings_event.py`): one that is not a setting joins the function's exclusions in
+    a new migration that replaces it."""
+
     __tablename__ = "user_settings"
 
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)

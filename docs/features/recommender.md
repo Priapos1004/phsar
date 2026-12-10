@@ -11,9 +11,9 @@ and compares anime on the [galaxy map](galaxy.md)'s distance.
 stored ranking, the past it keeps, the exposure log and the watchlist's log), `RatingDAO.history`
 and `WatchEventDAO.log`.
 `services/recommender_audit.py` audits the nightly refresh, which
-`services/recommender_dispatcher.py` runs. `models/recommendation.py` and
-`models/watchlist_event.py` hold what is stored. Search serves it, and `routers/media.py` one
-anime's of it, the reasons as `schemas/recommendation_schema.py` gives them.
+`services/recommender_dispatcher.py` runs. `models/recommendation.py` holds what it stores, the
+`*_event` models the logs it reads. Search serves it, and `routers/media.py` one anime's of it,
+the reasons as `schemas/recommendation_schema.py` gives them.
 
 ## The natural history
 
@@ -224,6 +224,18 @@ and one older belongs to neither. A relisting after the window is an event of it
 
 **The log is whole only from `listed_from`**, its first rows' `created_at`: it starts from the
 entries listed then, each as found, so one listed and removed earlier is absent.
+
+## The settings' history
+
+`user_settings_events` records every setting a user reached: the `user_settings` column, its
+value and when. A row trigger on `user_settings` writes it, its function defined in a migration
+(`rules/database.md`), logging each column a write changes, so a setting added later is logged
+with no change to the trigger. It starts from every user's settings as found.
+
+**`recommend_hot` is logged exactly**, every change however soon, since what the row could show
+depends on it at each moment. **Any other setting keeps its final choice**: a change within a day
+of that setting's latest event folds into it, dated at the change, or deletes it when the setting
+is back where it was, so trying themes on leaves the one kept.
 
 ## Serving
 

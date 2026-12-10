@@ -29,6 +29,7 @@ from app.models.split_candidate import SplitCandidate
 from app.models.studio import Studio
 from app.models.tag import Tag
 from app.models.user_settings import UserSettings
+from app.models.user_settings_event import UserSettingsEvent
 from app.models.user_visible_media import UserVisibleMedia
 from app.models.users import Users
 from app.models.watch_event import WatchEvent

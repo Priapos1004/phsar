@@ -80,6 +80,7 @@ phsar/
 │   │   ├── studio.py
 │   │   ├── tag.py
 │   │   ├── user_settings.py
+│   │   ├── user_settings_event.py
 │   │   ├── user_visible_media.py
 │   │   ├── users.py
 │   │   ├── watch_event.py
@@ -641,6 +642,7 @@ phsar/
         ├── test_split_candidate_service.py
         ├── test_tag_service.py
         ├── test_update_sweep.py
+        ├── test_user_settings_events.py
         ├── test_vector_embedding_service.py
         ├── test_watch_events_log.py
         ├── test_watchlist_events.py
@@ -704,6 +706,7 @@ erDiagram
     users ||--o{ recommendation_exposure : "user_id CASCADE"
     users ||--o{ recommendations : "user_id CASCADE"
     users ||--o{ tag : "user_id CASCADE"
+    users ||--o{ user_settings_events : "user_id CASCADE"
     users ||--o{ user_visible_media : "user_id CASCADE"
     users ||--o{ watchlist : "user_id CASCADE"
     users ||--o{ watchlist_events : "user_id CASCADE"
@@ -988,6 +991,13 @@ erDiagram
         spoilerlevel spoiler_level
         integer history_start_rating_id FK
         boolean recommend_hot
+    }
+    user_settings_events {
+        integer id PK
+        integer user_id FK
+        varchar setting
+        jsonb value
+        timestamp_with_time_zone at
     }
     user_visible_media {
         integer id PK
