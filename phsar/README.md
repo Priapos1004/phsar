@@ -450,7 +450,8 @@ phsar/
 │   │       │   ├── jwt.ts
 │   │       │   ├── readiness-cases.json
 │   │       │   ├── response.ts
-│   │       │   └── watchlistItem.ts
+│   │       │   ├── watchlistItem.ts
+│   │       │   └── watchlistOut.ts
 │   │       ├── admin-jobs-filter.test.ts
 │   │       ├── admin-jobs-poll.test.ts
 │   │       ├── api-download.test.ts
@@ -524,6 +525,7 @@ phsar/
 │   │       ├── toast.test.ts
 │   │       ├── tooltip.test.ts
 │   │       ├── type-to-confirm-dialog.test.ts
+│   │       ├── watchlist-dialog.test.ts
 │   │       ├── watchlist-ready.test.ts
 │   │       ├── watchlist-stats.test.ts
 │   │       └── watchlist-uniform-entries.test.ts

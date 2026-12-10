@@ -1,0 +1,55 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/svelte';
+import WatchlistDialog from '$lib/components/WatchlistDialog.svelte';
+import { api, ApiError } from '$lib/api';
+import { tags } from '$lib/stores/tags';
+import type { WatchlistOut } from '$lib/types/api';
+import { WATCHLIST_TAG, watchlistOut } from './fixtures/watchlistOut';
+
+vi.mock('$lib/api', () => ({
+	api: { get: vi.fn(), put: vi.fn(), post: vi.fn(), del: vi.fn() },
+	ApiError: class extends Error {
+		status: number;
+		detail: string;
+		constructor(status: number, detail: string) {
+			super(detail);
+			this.status = status;
+			this.detail = detail;
+		}
+	},
+}));
+
+vi.mock('$lib/stores/watchlist', () => ({
+	refreshWatchlist: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('$lib/stores/toast', () => ({ pushToast: vi.fn() }));
+
+const MEDIA = 'm1111111-1111-1111-1111-111111111111';
+
+describe('WatchlistDialog — opening', () => {
+	beforeEach(() => {
+		vi.mocked(api.get).mockReset();
+		tags.set([WATCHLIST_TAG]);
+	});
+
+	// jsdom paints nothing, so these pin the wiring (the class), not what the eye sees.
+	it('keeps the card hidden until the stored entry lands, so a listed media never opens as an add', async () => {
+		let land!: (value: WatchlistOut) => void;
+		vi.mocked(api.get).mockReturnValue(new Promise((resolve) => (land = resolve)));
+		render(WatchlistDialog, { props: { open: true, mediaUuid: MEDIA } });
+
+		await waitFor(() => expect(screen.getByRole('dialog', { hidden: true })).toHaveClass('invisible'));
+		land(watchlistOut({ media_uuid: MEDIA, priority: 1 }));
+		await waitFor(() => expect(screen.getByRole('dialog')).not.toHaveClass('invisible'));
+		expect(screen.getByText('Edit watchlist entry')).toBeTruthy();
+	});
+
+	it('shows the add form once the GET says the media is not listed', async () => {
+		vi.mocked(api.get).mockRejectedValue(new ApiError(404, 'Not found'));
+		render(WatchlistDialog, { props: { open: true, mediaUuid: MEDIA } });
+
+		await waitFor(() => expect(screen.getByRole('dialog')).not.toHaveClass('invisible'));
+		expect(screen.getByText('Add to watchlist')).toBeTruthy();
+	});
+});

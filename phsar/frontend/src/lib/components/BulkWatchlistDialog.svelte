@@ -16,7 +16,7 @@
 	import { Bookmark, Trash2 } from 'lucide-svelte';
 	import { api, ApiError } from '$lib/api';
 	import { tags } from '$lib/stores/tags';
-	import { refreshWatchlist, watchlistTags } from '$lib/stores/watchlist';
+	import { refreshWatchlist } from '$lib/stores/watchlist';
 	import { pushToast } from '$lib/stores/toast';
 	import WatchlistTagSelect from '$lib/components/WatchlistTagSelect.svelte';
 	import PriorityPicker from '$lib/components/PriorityPicker.svelte';
@@ -88,9 +88,6 @@
 	let untouchedNotes = $derived(
 		scopedEntries.filter((e) => e.note && e.media_uuid !== noteTargetUuid).length
 	);
-	// Media in the selection already listed but NOT prefilled from (add mode) — the
-	// existing overwrite warning.
-	let alreadyOnCount = $derived(effectiveUuids.filter((u) => $watchlistTags.has(u)).length);
 
 	// What the prefill put in the fields, snapshotted at prefill time so the dirty check
 	// compares against what the user was actually shown.
@@ -244,7 +241,11 @@
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content class="sm:max-w-md">
+	<!-- Hidden until the stored entries land. Whether this is an add or an update, and the
+	     values the fields hold, both come from that GET, so a card shown sooner opens in add
+	     mode on defaults and then switches. Invisible rather than unmounted, so the card's
+	     height never jumps and no one types into a field the prefill would overwrite. -->
+	<Dialog.Content class="sm:max-w-md {loading ? 'invisible' : ''}">
 		<Dialog.Header>
 			<Dialog.Title>{isUpdate ? 'Update watchlist entry' : title}</Dialog.Title>
 			<Dialog.Description class="text-muted-foreground">
@@ -259,12 +260,6 @@
 		</Dialog.Header>
 
 		<div class="space-y-4 py-2">
-			{#if !isUpdate && alreadyOnCount > 0}
-				<div class="rounded-lg border border-yellow-200 bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
-					This will overwrite {alreadyOnCount} existing watchlist {alreadyOnCount > 1 ? 'entries' : 'entry'}.
-				</div>
-			{/if}
-
 			{#if hasOptional}
 				<label class="flex items-center gap-2 text-sm text-card-foreground cursor-pointer">
 					<Checkbox bind:checked={includeOptional} />
