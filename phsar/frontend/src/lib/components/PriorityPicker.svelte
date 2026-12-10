@@ -3,7 +3,7 @@
 	// `undefined` renders with nothing selected — the bulk dialog's state when the
 	// entries it would rewrite disagree, so the user has to pick rather than inherit
 	// a default that would quietly downgrade one of them.
-	import { PRIORITY_OPTIONS } from '$lib/utils/watchlist';
+	import { PRIORITY_OPTIONS } from '#lib/utils/watchlist.ts';
 
 	interface Props {
 		value: number | undefined;

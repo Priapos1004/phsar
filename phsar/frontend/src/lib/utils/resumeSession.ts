@@ -19,13 +19,13 @@
  */
 import { get } from 'svelte/store';
 import { browser } from '$app/environment';
-import { token } from '$lib/stores/auth';
+import { token } from '#lib/stores/auth.ts';
 import {
 	restoreAllPersistedFilters,
 	snapshotAllPersistedFilters,
-} from '$lib/stores/persistedFilter';
-import { loginUrlReturningTo } from '$lib/utils/returnTo';
-import { subFromToken } from '$lib/utils/sessionTimeout';
+} from '#lib/stores/persistedFilter.ts';
+import { loginUrlReturningTo } from '#lib/utils/returnTo.ts';
+import { subFromToken } from '#lib/utils/sessionTimeout.ts';
 
 const RESUME_KEY = 'phsar.resume';
 

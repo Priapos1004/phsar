@@ -1,6 +1,6 @@
 import { writable } from 'svelte/store';
-import { api } from '$lib/api';
-import type { GenreOut } from '$lib/types/api';
+import { api } from '#lib/api.ts';
+import type { GenreOut } from '#lib/types/api.ts';
 
 // Lowercased genre name → description. Genre descriptions are a global, static
 // set (~90 rows), so we fetch them once per session and cache the lookup map

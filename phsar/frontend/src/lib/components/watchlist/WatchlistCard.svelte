@@ -1,11 +1,11 @@
 <script lang="ts">
-	import * as cls from '$lib/styles/classes';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import SpoilerGuard from '$lib/components/SpoilerGuard.svelte';
+	import * as cls from '#lib/styles/classes.ts';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
 	import { StickyNote } from 'lucide-svelte';
-	import { visibleMediaSet } from '$lib/stores/spoilerVisibility';
-	import { tagGradient, joinNoteTexts, READY_BADGE } from '$lib/utils/watchlist';
-	import { watchtimeDisplay, type WatchlistRow } from '$lib/utils/watchlistStats';
+	import { visibleMediaSet } from '#lib/stores/spoilerVisibility.ts';
+	import { tagGradient, joinNoteTexts, READY_BADGE } from '#lib/utils/watchlist.ts';
+	import { watchtimeDisplay, type WatchlistRow } from '#lib/utils/watchlistStats.ts';
 
 	interface Props {
 		row: WatchlistRow;

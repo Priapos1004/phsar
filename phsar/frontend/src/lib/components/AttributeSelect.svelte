@@ -1,8 +1,8 @@
 <script lang="ts">
-	import * as Select from '$lib/components/ui/select';
-	import { Label } from '$lib/components/ui/label';
+	import * as Select from '#lib/components/ui/select/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
 	import { X } from 'lucide-svelte';
-	import * as cls from '$lib/styles/classes';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
 		label: string;

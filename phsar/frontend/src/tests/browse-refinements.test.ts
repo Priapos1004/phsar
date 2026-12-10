@@ -12,10 +12,10 @@ import {
 	refinedSearch,
 	selectInGroup,
 	widened,
-} from '$lib/stores/browseRefinements';
-import { restoreAllPersistedFilters } from '$lib/stores/persistedFilter';
-import { applyFilterLifecycle } from '$lib/utils/filterLifecycle';
-import type { BrowseCarousel, BrowseFilterSet } from '$lib/types/api';
+} from '#lib/stores/browseRefinements.ts';
+import { restoreAllPersistedFilters } from '#lib/stores/persistedFilter.ts';
+import { applyFilterLifecycle } from '#lib/utils/filterLifecycle.ts';
+import type { BrowseCarousel, BrowseFilterSet } from '#lib/types/api.ts';
 
 const set = (key: string, params: BrowseFilterSet['params'], default_on = false): BrowseFilterSet => ({
 	key, label: key, default_on, params,

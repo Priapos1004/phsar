@@ -8,7 +8,7 @@
  * probably fine, whereas an outdated one definitely would roll the schema back.
  */
 
-import type { BackupMetadata, BackupStatus } from '$lib/types/api';
+import type { BackupMetadata, BackupStatus } from '#lib/types/api.ts';
 
 /** Worst first. Doubles as the source of the status union, so a new verdict can't
  * be added to the type without being given a rank. */

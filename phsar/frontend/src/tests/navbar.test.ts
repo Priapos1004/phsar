@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import NavBar from '$lib/components/NavBar.svelte';
+import NavBar from '#lib/components/NavBar.svelte';
 import { page } from '$app/state';
 
 describe('NavBar', () => {

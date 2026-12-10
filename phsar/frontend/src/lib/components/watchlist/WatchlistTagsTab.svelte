@@ -1,21 +1,21 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import * as Card from '$lib/components/ui/card';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { Button } from '$lib/components/ui/button';
-	import { Input } from '$lib/components/ui/input';
-	import { Label } from '$lib/components/ui/label';
-	import { Badge } from '$lib/components/ui/badge';
-	import { Checkbox } from '$lib/components/ui/checkbox';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
 	import { Pencil, Trash2, X, Check, Plus, Eraser } from 'lucide-svelte';
-	import TagColorPicker from './TagColorPicker.svelte';
-	import { api, ApiError } from '$lib/api';
-	import { tags, refreshTags } from '$lib/stores/tags';
-	import { refreshWatchlist } from '$lib/stores/watchlist';
-	import { pushToast } from '$lib/stores/toast';
-	import { defaultNewTagColor } from '$lib/utils/watchlist';
-	import * as cls from '$lib/styles/classes';
-	import type { Tag } from '$lib/types/api';
+	import TagColorPicker from '#lib/components/watchlist/TagColorPicker.svelte';
+	import { api, ApiError } from '#lib/api.ts';
+	import { tags, refreshTags } from '#lib/stores/tags.ts';
+	import { refreshWatchlist } from '#lib/stores/watchlist.ts';
+	import { pushToast } from '#lib/stores/toast.ts';
+	import { defaultNewTagColor } from '#lib/utils/watchlist.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import type { Tag } from '#lib/types/api.ts';
 
 	interface Props {
 		/** Called after an edit/delete/empty so the parent reloads the entry list

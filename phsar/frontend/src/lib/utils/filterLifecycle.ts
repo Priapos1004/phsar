@@ -1,10 +1,10 @@
-import { DETAIL_TYPES } from '$lib/utils/navigation';
-import { clearRatingsFilter } from '$lib/stores/ratingsFilter';
-import { clearWatchlistFilter } from '$lib/stores/watchlistFilter';
-import { clearJobsFilter } from '$lib/stores/adminJobsFilter';
-import { clearSearchRows, clearSectionRows } from '$lib/stores/browseRows';
-import { clearBrowseRefinements } from '$lib/stores/browseRefinements';
-import { clearGalaxyView } from '$lib/stores/galaxyView';
+import { DETAIL_TYPES } from '#lib/utils/navigation.ts';
+import { clearRatingsFilter } from '#lib/stores/ratingsFilter.ts';
+import { clearWatchlistFilter } from '#lib/stores/watchlistFilter.ts';
+import { clearJobsFilter } from '#lib/stores/adminJobsFilter.ts';
+import { clearSearchRows, clearSectionRows } from '#lib/stores/browseRows.ts';
+import { clearBrowseRefinements } from '#lib/stores/browseRefinements.ts';
+import { clearGalaxyView } from '#lib/stores/galaxyView.ts';
 
 /**
  * When a section's list state — its filters, and any cache of what it loaded — is reset.

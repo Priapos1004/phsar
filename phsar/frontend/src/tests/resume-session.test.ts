@@ -14,16 +14,16 @@ import {
 	pickKey,
 	pickStrings,
 	resetAllPersistedFilters,
-} from '$lib/stores/persistedFilter';
-import { token } from '$lib/stores/auth';
+} from '#lib/stores/persistedFilter.ts';
+import { token } from '#lib/stores/auth.ts';
 import {
 	captureReturnTarget,
 	clearResume,
 	consumeResume,
 	landAfterAuth,
 	stashResume,
-} from '$lib/utils/resumeSession';
-import { fakeJwt } from './fixtures/jwt';
+} from '#lib/utils/resumeSession.ts';
+import { fakeJwt } from './fixtures/jwt.ts';
 
 interface Demo {
 	view: 'grid' | 'table';

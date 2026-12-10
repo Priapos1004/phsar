@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Tooltip from '$lib/components/Tooltip.svelte';
+	import Tooltip from '#lib/components/Tooltip.svelte';
 
 	interface Props {
 		/** "Top N%" rank (1 = best). Renders nothing when null (unscored). */

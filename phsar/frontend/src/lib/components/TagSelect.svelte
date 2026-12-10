@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { X } from 'lucide-svelte';
-	import { Badge } from '$lib/components/ui/badge';
-	import * as cls from '$lib/styles/classes';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
 		placeholder?: string;

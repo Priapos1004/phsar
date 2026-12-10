@@ -9,8 +9,8 @@ import {
 	refreshErrorTypes,
 	refreshFailures,
 	rowTintClass,
-} from '$lib/utils/jobSummary';
-import type { AdminJobResponse, JobKind, JobResultSummary, JobStatus } from '$lib/types/api';
+} from '#lib/utils/jobSummary.ts';
+import type { AdminJobResponse, JobKind, JobResultSummary, JobStatus } from '#lib/types/api.ts';
 
 function row(over: {
 	kind: JobKind;

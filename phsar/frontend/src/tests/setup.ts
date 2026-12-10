@@ -63,8 +63,8 @@ vi.mock('$app/state', () => ({
 	},
 }));
 
-// Mock $lib/config
-vi.mock('$lib/config', () => ({
+// Mock #lib/config.ts
+vi.mock('#lib/config.ts', () => ({
 	API_URL: 'http://localhost:8000',
 }));
 

@@ -6,13 +6,13 @@
 	import { getContext, onMount, tick } from 'svelte';
 	import { dev } from '$app/environment';
 	import { page } from '$app/state';
-	import { ApiError } from '$lib/api';
-	import BrowsePageRows from '$lib/components/BrowsePageRows.svelte';
-	import DiscoverWheel from '$lib/components/DiscoverWheel.svelte';
-	import MoodParticles from '$lib/components/MoodParticles.svelte';
-	import MoodReveal from '$lib/components/MoodReveal.svelte';
-	import { discoverMoods, previewMood, spinMood, type DiscoverState } from '$lib/stores/browseRows';
-	import { moodLook } from '$lib/utils/discoverMoods';
+	import { ApiError } from '#lib/api.ts';
+	import BrowsePageRows from '#lib/components/BrowsePageRows.svelte';
+	import DiscoverWheel from '#lib/components/DiscoverWheel.svelte';
+	import MoodParticles from '#lib/components/MoodParticles.svelte';
+	import MoodReveal from '#lib/components/MoodReveal.svelte';
+	import { discoverMoods, previewMood, spinMood, type DiscoverState } from '#lib/stores/browseRows.ts';
+	import { moodLook } from '#lib/utils/discoverMoods.ts';
 
 	const getUserRole = getContext<() => string | null>('userRole');
 	let isGuest = $derived(getUserRole?.() === 'restricted_user');

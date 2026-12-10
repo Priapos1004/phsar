@@ -10,12 +10,12 @@
 	 * themselves live in `utils/shareContent` so they're pure and testable.
 	 */
 	import { page } from '$app/state';
-	import ShareButton from '$lib/components/ShareButton.svelte';
-	import ShareDialog from '$lib/components/ShareDialog.svelte';
-	import { resolveTitle } from '$lib/utils/formatString';
-	import { absoluteDetailUrl } from '$lib/utils/navigation';
-	import { animeInfoCard, animeRatingCard } from '$lib/utils/shareContent';
-	import type { AnimeDetail, NameLanguage, RatingOut } from '$lib/types/api';
+	import ShareButton from '#lib/components/ShareButton.svelte';
+	import ShareDialog from '#lib/components/ShareDialog.svelte';
+	import { resolveTitle } from '#lib/utils/formatString.ts';
+	import { absoluteDetailUrl } from '#lib/utils/navigation.ts';
+	import { animeInfoCard, animeRatingCard } from '#lib/utils/shareContent.ts';
+	import type { AnimeDetail, NameLanguage, RatingOut } from '#lib/types/api.ts';
 
 	interface Props {
 		anime: AnimeDetail;

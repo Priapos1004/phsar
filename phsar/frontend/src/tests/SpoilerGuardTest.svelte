@@ -1,5 +1,5 @@
 <script lang="ts">
-	import SpoilerGuard from '$lib/components/SpoilerGuard.svelte';
+	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
 
 	interface Props {
 		visible: boolean;

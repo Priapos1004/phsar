@@ -5,10 +5,10 @@ import {
 	isDetailRoute,
 	sectionsToClearFor,
 	SECTION_RESETS,
-} from '$lib/utils/filterLifecycle';
-import { ratingsFilter, DEFAULT_RATINGS_FILTER } from '$lib/stores/ratingsFilter';
-import { watchlistFilter, DEFAULT_WATCHLIST_FILTER } from '$lib/stores/watchlistFilter';
-import { jobsFilter } from '$lib/stores/adminJobsFilter';
+} from '#lib/utils/filterLifecycle.ts';
+import { ratingsFilter, DEFAULT_RATINGS_FILTER } from '#lib/stores/ratingsFilter.ts';
+import { watchlistFilter, DEFAULT_WATCHLIST_FILTER } from '#lib/stores/watchlistFilter.ts';
+import { jobsFilter } from '#lib/stores/adminJobsFilter.ts';
 
 const ALL = ['/ratings', '/watchlist', '/admin', '/browse', '/search'];
 const clearedFor = (to: string) => sectionsToClearFor(to).map((s) => s.prefix);

@@ -3,10 +3,10 @@ import { render, screen, fireEvent } from '@testing-library/svelte';
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import LoginPage from '../routes/login/+page.svelte';
-import { fakeJwt } from './fixtures/jwt';
+import { fakeJwt } from './fixtures/jwt.ts';
 
 // Mock the auth store
-vi.mock('$lib/stores/auth', async () => {
+vi.mock('#lib/stores/auth.ts', async () => {
 	const { writable } = await import('svelte/store');
 	return { token: writable(null) };
 });

@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import BackupsCard from '../lib/components/BackupsCard.svelte';
-import type { BackupMetadata } from '../lib/types/api';
-import { jsonResponse } from './fixtures/response';
+import BackupsCard from '#lib/components/BackupsCard.svelte';
+import type { BackupMetadata } from '#lib/types/api.ts';
+import { jsonResponse } from './fixtures/response.ts';
 
-vi.mock('$lib/stores/auth', async () => {
+vi.mock('#lib/stores/auth.ts', async () => {
 	const { writable } = await import('svelte/store');
 	return { token: writable('fake-token') };
 });
@@ -33,11 +33,11 @@ describe('BackupsCard', () => {
 	const originalFetch = globalThis.fetch;
 
 	beforeEach(async () => {
-		const { optimisticJobs } = await import('../lib/stores/jobs');
+		const { optimisticJobs } = await import('#lib/stores/jobs.ts');
 		optimisticJobs.set([]);
 		// Reset the shared global toast slot — BackupsCard now fires its
 		// "queued" toast through push() rather than a local <Toast>.
-		const { activeToast } = await import('../lib/stores/toast');
+		const { activeToast } = await import('#lib/stores/toast.ts');
 		activeToast.set(null);
 	});
 
@@ -60,8 +60,8 @@ describe('BackupsCard', () => {
 		});
 		globalThis.fetch = fetchMock as typeof fetch;
 
-		const { optimisticJobs } = await import('../lib/stores/jobs');
-		const { activeToast } = await import('../lib/stores/toast');
+		const { optimisticJobs } = await import('#lib/stores/jobs.ts');
+		const { activeToast } = await import('#lib/stores/toast.ts');
 
 		render(BackupsCard);
 		await vi.waitFor(() => expect(screen.getByText('Create backup')).toBeInTheDocument());
@@ -143,7 +143,7 @@ describe('BackupsCard', () => {
 		globalThis.fetch = fetchMock as typeof fetch;
 
 		const { get } = await import('svelte/store');
-		const { jobsRefresh } = await import('../lib/stores/jobs');
+		const { jobsRefresh } = await import('#lib/stores/jobs.ts');
 		const baseline = get(jobsRefresh);
 
 		render(BackupsCard);
@@ -300,7 +300,7 @@ describe('BackupsCard', () => {
 		// Initial onMount fetch.
 		await vi.waitFor(() => expect(getCount).toBe(1));
 
-		const { bumpBackupSaved } = await import('../lib/stores/jobs');
+		const { bumpBackupSaved } = await import('#lib/stores/jobs.ts');
 		bumpBackupSaved();
 
 		// The bump triggers a second GET; the new dump's filename appears.

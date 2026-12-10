@@ -1,15 +1,15 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import EChart from '$lib/components/EChart.svelte';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import { getThemedChartColorPalette, STATUS_COLORS } from '$lib/utils/chartColors';
-	import { alignmentPoints, weightedLinearFit, spearman } from '$lib/utils/ratingStats';
-	import { chartTooltipStyle } from '$lib/utils/chartTheme';
-	import { buildDetailHref } from '$lib/utils/navigation';
-	import { formatDecimalDigits, formatScoreWithStep, resolveTitle, escapeHtml } from '$lib/utils/formatString';
-	import { userSettings } from '$lib/stores/userSettings';
-	import * as cls from '$lib/styles/classes';
-	import type { RatingScoreItem } from '$lib/types/api';
+	import EChart from '#lib/components/EChart.svelte';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import { getThemedChartColorPalette, STATUS_COLORS } from '#lib/utils/chartColors.ts';
+	import { alignmentPoints, weightedLinearFit, spearman } from '#lib/utils/ratingStats.ts';
+	import { chartTooltipStyle } from '#lib/utils/chartTheme.ts';
+	import { buildDetailHref } from '#lib/utils/navigation.ts';
+	import { formatDecimalDigits, formatScoreWithStep, resolveTitle, escapeHtml } from '#lib/utils/formatString.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import type { RatingScoreItem } from '#lib/types/api.ts';
 
 	interface Props {
 		items: RatingScoreItem[];

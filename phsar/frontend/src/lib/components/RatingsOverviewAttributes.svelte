@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { ChevronDown, ChevronUp } from 'lucide-svelte';
-	import type { AnimeMediaItem, RatingOut } from '$lib/types/api';
-	import AttributeRadar from '$lib/components/AttributeRadar.svelte';
-	import AttributeBadges from '$lib/components/AttributeBadges.svelte';
-	import AttributeDetailBars from '$lib/components/AttributeDetailBars.svelte';
+	import type { AnimeMediaItem, RatingOut } from '#lib/types/api.ts';
+	import AttributeRadar from '#lib/components/AttributeRadar.svelte';
+	import AttributeBadges from '#lib/components/AttributeBadges.svelte';
+	import AttributeDetailBars from '#lib/components/AttributeDetailBars.svelte';
 
 	interface Props {
 		ratings: RatingOut[];

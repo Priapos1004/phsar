@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { ArrowLeft } from 'lucide-svelte';
-	import * as cls from '$lib/styles/classes';
+	import * as cls from '#lib/styles/classes.ts';
 	import type { Snippet } from 'svelte';
-	import { searchHref, type DetailHrefOptions } from '$lib/utils/navigation';
-	import { hrefWithFocus } from '$lib/utils/scrollFocus';
+	import { searchHref, type DetailHrefOptions } from '#lib/utils/navigation.ts';
+	import { hrefWithFocus } from '#lib/utils/scrollFocus.ts';
 
 	interface Props {
 		/** Where the page was opened from: `detailOrigin(url)` on a detail page, or a

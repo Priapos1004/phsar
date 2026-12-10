@@ -2,31 +2,31 @@
 	import { onMount, getContext } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError } from '$lib/api';
-	import { buildDetailHref } from '$lib/utils/navigation';
-	import { isRatingField, resolveTitle } from '$lib/utils/formatString';
-	import { sortMediaChanges, staticFieldCount } from '$lib/utils/mediaChangeSort';
-	import { refreshFailures } from '$lib/utils/jobSummary';
-	import { userSettings } from '$lib/stores/userSettings';
-	import { Input } from '$lib/components/ui/input';
-	import * as Card from '$lib/components/ui/card';
-	import JobDetailHeader from '$lib/components/admin/JobDetailHeader.svelte';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import JobDetailCounters from '$lib/components/admin/JobDetailCounters.svelte';
-	import MediaChangeCard from '$lib/components/admin/MediaChangeCard.svelte';
-	import AnimeUmbrellaCard from '$lib/components/admin/AnimeUmbrellaCard.svelte';
-	import Notice from '$lib/components/Notice.svelte';
-	import RecommenderDriftTable from '$lib/components/admin/RecommenderDriftTable.svelte';
-	import RecommenderPriorsTable from '$lib/components/admin/RecommenderPriorsTable.svelte';
-	import RecommenderWatchThrough from '$lib/components/admin/RecommenderWatchThrough.svelte';
-	import * as cls from '$lib/styles/classes';
+	import { api, ApiError } from '#lib/api.ts';
+	import { buildDetailHref } from '#lib/utils/navigation.ts';
+	import { isRatingField, resolveTitle } from '#lib/utils/formatString.ts';
+	import { sortMediaChanges, staticFieldCount } from '#lib/utils/mediaChangeSort.ts';
+	import { refreshFailures } from '#lib/utils/jobSummary.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import JobDetailHeader from '#lib/components/admin/JobDetailHeader.svelte';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import JobDetailCounters from '#lib/components/admin/JobDetailCounters.svelte';
+	import MediaChangeCard from '#lib/components/admin/MediaChangeCard.svelte';
+	import AnimeUmbrellaCard from '#lib/components/admin/AnimeUmbrellaCard.svelte';
+	import Notice from '#lib/components/Notice.svelte';
+	import RecommenderDriftTable from '#lib/components/admin/RecommenderDriftTable.svelte';
+	import RecommenderPriorsTable from '#lib/components/admin/RecommenderPriorsTable.svelte';
+	import RecommenderWatchThrough from '#lib/components/admin/RecommenderWatchThrough.svelte';
+	import * as cls from '#lib/styles/classes.ts';
 	import type {
 		AdminJobResponse,
 		RecommenderRefreshSummary,
 		UpdateSweepResultSummary,
 		UpdateSweepMediaChange,
 		UpdateSweepStep1Failure,
-	} from '$lib/types/api';
+	} from '#lib/types/api.ts';
 
 	const getUserRole = getContext<() => string | null>('userRole');
 

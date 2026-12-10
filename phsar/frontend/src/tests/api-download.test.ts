@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseContentDispositionFilename } from '$lib/api';
+import { parseContentDispositionFilename } from '#lib/api.ts';
 
 describe('parseContentDispositionFilename', () => {
 	it('returns undefined when header is null', () => {

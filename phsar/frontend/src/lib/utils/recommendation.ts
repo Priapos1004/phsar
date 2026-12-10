@@ -1,6 +1,6 @@
-import type { NotRanked, Recommendation, RecommendationFamily, RecommendationLine, RecommendationTiming } from '$lib/types/api';
-import { formatCompactNumber } from '$lib/utils/formatString';
-import { priorityLabel } from '$lib/utils/watchlist';
+import type { NotRanked, Recommendation, RecommendationFamily, RecommendationLine, RecommendationTiming } from '#lib/types/api.ts';
+import { formatCompactNumber } from '#lib/utils/formatString.ts';
+import { priorityLabel } from '#lib/utils/watchlist.ts';
 
 /**
  * How a ranked tile says why (docs/features/recommender.md, "Verdicts, the hot tier and

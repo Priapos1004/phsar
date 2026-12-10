@@ -3,9 +3,9 @@
  * part of the card and the job page a test reaches without a DOM.
  */
 import { describe, it, expect } from 'vitest';
-import type { RecommenderDriftGroup, RecommenderDriftStat, RecommenderNight } from '$lib/types/api';
-import { driftCell, driftOption, gapClass } from '$lib/utils/recommenderAudit';
-import { TONE_CLASS } from '$lib/utils/recommendation';
+import type { RecommenderDriftGroup, RecommenderDriftStat, RecommenderNight } from '#lib/types/api.ts';
+import { driftCell, driftOption, gapClass } from '#lib/utils/recommenderAudit.ts';
+import { TONE_CLASS } from '#lib/utils/recommendation.ts';
 
 const group = (users: number, turnover: RecommenderDriftStat | null, rbo: RecommenderDriftStat | null = null): RecommenderDriftGroup => ({
 	users,

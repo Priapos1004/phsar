@@ -2,8 +2,8 @@
  * A ranked tile's dot, header, row order and words (`utils/recommendation.ts`).
  */
 import { describe, it, expect } from 'vitest';
-import type { Recommendation, RecommendationLine } from '$lib/types/api';
-import { FAMILY_COLOUR, dotBackground, formatMultiplier, header, reasonRows, wedges } from '$lib/utils/recommendation';
+import type { Recommendation, RecommendationLine } from '#lib/types/api.ts';
+import { FAMILY_COLOUR, dotBackground, formatMultiplier, header, reasonRows, wedges } from '#lib/utils/recommendation.ts';
 
 const L = {
 	watchlist: { concept: 'watchlist', family: 'list', multiplier: 3.87, timing: null, priority: 3, list_name: 'Isekai', listed_ago: 10 },

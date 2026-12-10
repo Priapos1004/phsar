@@ -1,5 +1,5 @@
-import type { NameLanguage, UpdateSweepMediaChange } from '$lib/types/api';
-import { isRatingField, resolveTitle } from '$lib/utils/formatString';
+import type { NameLanguage, UpdateSweepMediaChange } from '#lib/types/api.ts';
+import { isRatingField, resolveTitle } from '#lib/utils/formatString.ts';
 
 // Ordering for the job-detail "Media changes" list: surface the most
 // substantial edits first instead of the raw sweep-due order. A medal

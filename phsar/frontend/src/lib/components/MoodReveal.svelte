@@ -9,8 +9,8 @@
 	// peak, which keeps it under WCAG 2.3.1's three a second; a signature flickers only its own
 	// small shapes. The canvas side is `utils/moodReveal.ts`.
 	import { onDestroy, tick } from 'svelte';
-	import { reducedMotion, moodLook, type MoodLook } from '$lib/utils/discoverMoods';
-	import { BEAT, runReveal, softness } from '$lib/utils/moodReveal';
+	import { reducedMotion, moodLook, type MoodLook } from '#lib/utils/discoverMoods.ts';
+	import { BEAT, runReveal, softness } from '#lib/utils/moodReveal.ts';
 
 	const SKIP_FADE_MS = 160;
 	// Where the glyph burst flies, in vmin from the centre: evenly round, off the axes.

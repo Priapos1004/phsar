@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/svelte';
-import AttributeDetailBars from '$lib/components/AttributeDetailBars.svelte';
-import { QUALITY_COLORS } from '$lib/utils/chartColors';
-import type { RatingOut } from '$lib/types/api';
+import AttributeDetailBars from '#lib/components/AttributeDetailBars.svelte';
+import { QUALITY_COLORS } from '#lib/utils/chartColors.ts';
+import type { RatingOut } from '#lib/types/api.ts';
 
 // Only the attribute keys are read off a rating, so a bare object stands in for one.
 const rating = (attrs: Record<string, string>) => attrs as unknown as RatingOut;

@@ -1,18 +1,18 @@
 <script lang="ts">
 	// A search past the search page's `SEARCH_LIMIT`: the same search — its token, or none
 	// for the default one — up to the endpoint's own limit, as poster tiles. A sort change stays here.
-	import { hugLines } from '$lib/utils/hugLines';
+	import { hugLines } from '#lib/utils/hugLines.ts';
 	import { getContext } from 'svelte';
 	import { page } from '$app/state';
-	import Notice from '$lib/components/Notice.svelte';
-	import ExpressionText from '$lib/components/ExpressionText.svelte';
-	import SeeAllResults from '$lib/components/SeeAllResults.svelte';
-	import { searchRows, settledSearch, verifiedToken } from '$lib/stores/browseRows';
-	import { ensureRatingCoverage } from '$lib/stores/ratingCoverage';
-	import { defaultSearchView } from '$lib/stores/userSettings';
-	import type { AnimeSearchResult, MediaSearchResult } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
-	import { buildDetailHref, navigateToSearch } from '$lib/utils/navigation';
+	import Notice from '#lib/components/Notice.svelte';
+	import ExpressionText from '#lib/components/ExpressionText.svelte';
+	import SeeAllResults from '#lib/components/SeeAllResults.svelte';
+	import { searchRows, settledSearch, verifiedToken } from '#lib/stores/browseRows.ts';
+	import { ensureRatingCoverage } from '#lib/stores/ratingCoverage.ts';
+	import { defaultSearchView } from '#lib/stores/userSettings.ts';
+	import type { AnimeSearchResult, MediaSearchResult } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import { buildDetailHref, navigateToSearch } from '#lib/utils/navigation.ts';
 	import {
 		GUEST_STRIPPED_NOTICE,
 		defaultSearch,
@@ -27,7 +27,7 @@
 		type SortDir,
 		type SortKey,
 		type ViewType,
-	} from '$lib/utils/search';
+	} from '#lib/utils/search.ts';
 
 
 	const getUserRole = getContext<() => string | null>('userRole');

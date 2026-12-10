@@ -1,5 +1,5 @@
-import { RATING_ATTRIBUTE_OPTIONS, getRatingAttr, isAttrRated } from '$lib/types/api';
-import type { RatingScoreItem } from '$lib/types/api';
+import { RATING_ATTRIBUTE_OPTIONS, getRatingAttr, isAttrRated } from '#lib/types/api.ts';
+import type { RatingScoreItem } from '#lib/types/api.ts';
 
 /** Context of the media being rated — drives exclusion + tiebreak. */
 export interface NeighborContext {

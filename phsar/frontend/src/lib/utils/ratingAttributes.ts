@@ -1,6 +1,6 @@
-import { RATING_ATTRIBUTE_OPTIONS, getRatingAttr, isAttrRated } from '$lib/types/api';
-import type { AnimeMediaItem, RatingOut, RatingScoreItem } from '$lib/types/api';
-import { MAIN_RELATIONS } from '$lib/utils/relations';
+import { RATING_ATTRIBUTE_OPTIONS, getRatingAttr, isAttrRated } from '#lib/types/api.ts';
+import type { AnimeMediaItem, RatingOut, RatingScoreItem } from '#lib/types/api.ts';
+import { MAIN_RELATIONS } from '#lib/utils/relations.ts';
 
 /**
  * Build the label/value badges for a rating's filled attributes (the filter+map

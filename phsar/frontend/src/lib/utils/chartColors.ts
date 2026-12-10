@@ -3,7 +3,7 @@
  * ECharts requires raw color strings (not CSS var() references),
  * so these are maintained as JS constants alongside the CSS definitions.
  */
-import { getActiveTheme } from '$lib/themes';
+import { getActiveTheme } from '#lib/themes.ts';
 
 export const CHART_COLORS = {
 	chart1: 'oklch(0.558 0.288 302.321)', // primary purple

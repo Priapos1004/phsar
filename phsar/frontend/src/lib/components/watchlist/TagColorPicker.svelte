@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { buildColorWheel } from '$lib/utils/color';
+	import { buildColorWheel } from '#lib/utils/color.ts';
 
 	// Deterministic + static, so build the wheel once for every picker instance.
 	const WHEEL = buildColorWheel();
@@ -9,12 +9,12 @@
 
 <script lang="ts">
 	import { Check, Plus } from 'lucide-svelte';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { Button } from '$lib/components/ui/button';
-	import { Input } from '$lib/components/ui/input';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import { normalizeHex, contrastText } from '$lib/utils/color';
-	import { RESERVED_DEFAULT_TAG_COLOR } from '$lib/utils/watchlist';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import { normalizeHex, contrastText } from '#lib/utils/color.ts';
+	import { RESERVED_DEFAULT_TAG_COLOR } from '#lib/utils/watchlist.ts';
 
 	interface Props {
 		value: string;

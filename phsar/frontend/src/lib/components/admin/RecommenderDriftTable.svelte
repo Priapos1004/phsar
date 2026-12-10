@@ -1,9 +1,9 @@
 <script lang="ts">
 	// One night's drift, on that refresh's job page: the Overview card trends the same figures.
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import { DRIFT_GROUPS, DRIFT_METRICS, UNKNOWN_TIP, driftCell, worstTip } from '$lib/utils/recommenderAudit';
-	import type { RecommenderDrift } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import { DRIFT_GROUPS, DRIFT_METRICS, UNKNOWN_TIP, driftCell, worstTip } from '#lib/utils/recommenderAudit.ts';
+	import type { RecommenderDrift } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	let { drift }: { drift: RecommenderDrift } = $props();
 

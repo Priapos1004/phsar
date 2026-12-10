@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import MediaDetailPage from '../routes/media/+page.svelte';
-import type { MediaDetail } from '$lib/types/api';
+import type { MediaDetail } from '#lib/types/api.ts';
 
 // Only override the app's 'userRole' context; delegate every other key
 // (e.g. bits-ui's Tooltip provider context) to the real getContext, and keep
@@ -81,7 +81,7 @@ const mockMediaDetail: MediaDetail = {
 };
 
 // Mock API
-vi.mock('$lib/api', () => {
+vi.mock('#lib/api.ts', () => {
 	const ApiError = class extends Error {
 		status: number;
 		detail: string;
@@ -105,11 +105,11 @@ vi.mock('$lib/api', () => {
 
 describe('Media Detail Page', () => {
 	beforeEach(async () => {
-		const { api } = await import('$lib/api');
+		const { api } = await import('#lib/api.ts');
 		vi.mocked(api.get).mockImplementation(async (path: string) => {
 			if (path.startsWith('/media/')) return mockMediaDetail;
 			if (path.startsWith('/ratings/media/')) {
-				const { ApiError } = await import('$lib/api');
+				const { ApiError } = await import('#lib/api.ts');
 				throw new ApiError(404, 'Rating not found');
 			}
 			return null;

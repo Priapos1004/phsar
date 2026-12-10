@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { userSettings } from '$lib/stores/userSettings';
+	import { userSettings } from '#lib/stores/userSettings.ts';
 	import type { Snippet } from 'svelte';
 
 	interface Props {

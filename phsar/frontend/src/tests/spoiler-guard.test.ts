@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import { userSettings } from '$lib/stores/userSettings';
+import { userSettings } from '#lib/stores/userSettings.ts';
 import SpoilerGuardTest from './SpoilerGuardTest.svelte';
 
 // Helper to set spoiler level before render

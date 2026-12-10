@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import SearchBar from '$lib/components/SearchBar.svelte';
-import { token } from '$lib/stores/auth';
-import { clearFilterOptions } from '$lib/stores/filterOptions';
-import type { GenreFilter, MediaSearchFilters } from '$lib/utils/search';
-import { jsonResponse } from './fixtures/response';
+import SearchBar from '#lib/components/SearchBar.svelte';
+import { token } from '#lib/stores/auth.ts';
+import { clearFilterOptions } from '#lib/stores/filterOptions.ts';
+import type { GenreFilter, MediaSearchFilters } from '#lib/utils/search.ts';
+import { jsonResponse } from './fixtures/response.ts';
 
 const OPTIONS = {
 	genre_name: ['Action', 'Comedy', 'Drama'],

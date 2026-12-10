@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/svelte';
-import BrowseCarousel from '$lib/components/BrowseCarousel.svelte';
-import { api } from '$lib/api';
-import { carouselResults, clearBrowseRows, clearSectionRows } from '$lib/stores/browseRows';
-import { NO_REFINEMENT } from '$lib/stores/browseRefinements';
-import type { AnimeSearchResult, BrowseCarousel as Carousel } from '$lib/types/api';
+import BrowseCarousel from '#lib/components/BrowseCarousel.svelte';
+import { api } from '#lib/api.ts';
+import { carouselResults, clearBrowseRows, clearSectionRows } from '#lib/stores/browseRows.ts';
+import { NO_REFINEMENT } from '#lib/stores/browseRefinements.ts';
+import type { AnimeSearchResult, BrowseCarousel as Carousel } from '#lib/types/api.ts';
 
 const continuations: Carousel = {
 	key: 'announced-continuations',

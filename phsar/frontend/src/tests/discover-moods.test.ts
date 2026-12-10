@@ -3,7 +3,7 @@
  * the pointer after the whole turns asked for; and long labels split to fit.
  */
 import { describe, it, expect } from 'vitest';
-import { labelLines, landingRotation } from '$lib/utils/discoverMoods';
+import { labelLines, landingRotation } from '#lib/utils/discoverMoods.ts';
 
 // The segment under the pointer once the wheel has turned by `rotation`.
 const underPointer = (rotation: number, count: number) =>

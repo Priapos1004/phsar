@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { NO_FILTERS, sanitizeFilters } from '$lib/stores/galaxyView';
-import type { MediaSearchFilters } from '$lib/utils/search';
+import { NO_FILTERS, sanitizeFilters } from '#lib/stores/galaxyView.ts';
+import type { MediaSearchFilters } from '#lib/utils/search.ts';
 
 describe('sanitizeFilters', () => {
 	it('keeps a filter set the sheet wrote', () => {

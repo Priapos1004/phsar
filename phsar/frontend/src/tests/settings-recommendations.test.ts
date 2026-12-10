@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/svelte';
 import { page } from '$app/state';
-import { api } from '$lib/api';
-import { userSettings } from '$lib/stores/userSettings';
-import RecommendationSettings from '../lib/components/RecommendationSettings.svelte';
+import { api } from '#lib/api.ts';
+import { userSettings } from '#lib/stores/userSettings.ts';
+import RecommendationSettings from '#lib/components/RecommendationSettings.svelte';
 import SettingsPage from '../routes/settings/+page.svelte';
-import type { HistoryStart, HistoryStartRating, UserSettings } from '../lib/types/api';
+import type { HistoryStart, HistoryStartRating, UserSettings } from '#lib/types/api.ts';
 
 const SETTINGS: UserSettings = {
 	theme: 'default', name_language: 'english', default_search_view: 'anime', rating_step: '0.5',

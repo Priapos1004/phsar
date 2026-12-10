@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { getCurrentSeason } from '$lib/utils/getSeason';
-	import { userSettings } from '$lib/stores/userSettings';
-	import { themeArt } from '$lib/themes';
+	import { getCurrentSeason } from '#lib/utils/getSeason.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import { themeArt } from '#lib/themes.ts';
 
 	const currentSeason = getCurrentSeason();
 	let themeKey = $derived($userSettings?.theme ?? 'default');

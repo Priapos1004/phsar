@@ -1,16 +1,16 @@
 <script lang="ts">
-	import * as Card from '$lib/components/ui/card';
-	import { Separator } from '$lib/components/ui/separator';
-	import * as cls from '$lib/styles/classes';
-	import RatingsOverviewStats from '$lib/components/RatingsOverviewStats.svelte';
-	import RatingsOverviewTimeline from '$lib/components/RatingsOverviewTimeline.svelte';
-	import RatingsOverviewNotes from '$lib/components/RatingsOverviewNotes.svelte';
-	import RatingsOverviewAttributes from '$lib/components/RatingsOverviewAttributes.svelte';
-	import { resolveTitle } from '$lib/utils/formatString';
-	import { episodesWatchedOf, meanScore } from '$lib/utils/ratingStats';
-	import { userSettings } from '$lib/stores/userSettings';
-	import { hasAnyAttribute } from '$lib/utils/ratingAttributes';
-	import type { AnimeMediaItem, RatingOut } from '$lib/types/api';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Separator } from '#lib/components/ui/separator/index.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import RatingsOverviewStats from '#lib/components/RatingsOverviewStats.svelte';
+	import RatingsOverviewTimeline from '#lib/components/RatingsOverviewTimeline.svelte';
+	import RatingsOverviewNotes from '#lib/components/RatingsOverviewNotes.svelte';
+	import RatingsOverviewAttributes from '#lib/components/RatingsOverviewAttributes.svelte';
+	import { resolveTitle } from '#lib/utils/formatString.ts';
+	import { episodesWatchedOf, meanScore } from '#lib/utils/ratingStats.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import { hasAnyAttribute } from '#lib/utils/ratingAttributes.ts';
+	import type { AnimeMediaItem, RatingOut } from '#lib/types/api.ts';
 
 	interface Props {
 		ratings: RatingOut[];

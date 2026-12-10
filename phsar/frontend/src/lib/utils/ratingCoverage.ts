@@ -1,4 +1,4 @@
-import type { AnimeRatingCoverage } from '$lib/types/api';
+import type { AnimeRatingCoverage } from '#lib/types/api.ts';
 
 /** The looks the coverage marking has (docs/features/ratings.md); `coverageTier` picks one
  *  from a rated state. */

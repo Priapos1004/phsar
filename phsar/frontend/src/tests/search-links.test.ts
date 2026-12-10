@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import SearchLinks from '$lib/components/SearchLinks.svelte';
+import SearchLinks from '#lib/components/SearchLinks.svelte';
 
 describe('SearchLinks', () => {
 	it('renders the label and a clickable button per value', () => {

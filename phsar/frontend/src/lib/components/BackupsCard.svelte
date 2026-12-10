@@ -1,15 +1,15 @@
 <script lang="ts">
     import { onDestroy, onMount } from 'svelte';
-    import { api, ApiError } from '$lib/api';
-    import { Button } from '$lib/components/ui/button';
-    import * as Card from '$lib/components/ui/card';
-    import Tooltip from '$lib/components/Tooltip.svelte';
-    import Notice from '$lib/components/Notice.svelte';
-    import TypeToConfirmDialog from '$lib/components/TypeToConfirmDialog.svelte';
-    import * as Select from '$lib/components/ui/select';
-    import { Input } from '$lib/components/ui/input';
-    import { Badge } from '$lib/components/ui/badge';
-    import { compareByRestorability } from '$lib/utils/backupStatus';
+    import { api, ApiError } from '#lib/api.ts';
+    import { Button } from '#lib/components/ui/button/index.ts';
+    import * as Card from '#lib/components/ui/card/index.ts';
+    import Tooltip from '#lib/components/Tooltip.svelte';
+    import Notice from '#lib/components/Notice.svelte';
+    import TypeToConfirmDialog from '#lib/components/TypeToConfirmDialog.svelte';
+    import * as Select from '#lib/components/ui/select/index.ts';
+    import { Input } from '#lib/components/ui/input/index.ts';
+    import { Badge } from '#lib/components/ui/badge/index.ts';
+    import { compareByRestorability } from '#lib/utils/backupStatus.ts';
     import {
         ArrowUpDown,
         Check,
@@ -24,11 +24,11 @@
         Upload,
         X,
     } from 'lucide-svelte';
-    import { pushToast } from '$lib/stores/toast';
-    import { formatBytes, formatShortDateTime } from '$lib/utils/formatString';
-    import { addOptimisticJob, backupSaved, bumpJobsRefresh, onBump } from '$lib/stores/jobs';
-    import * as cls from '$lib/styles/classes';
-    import type { BackupListResponse, BackupMetadata, BackupSource } from '$lib/types/api';
+    import { pushToast } from '#lib/stores/toast.ts';
+    import { formatBytes, formatShortDateTime } from '#lib/utils/formatString.ts';
+    import { addOptimisticJob, backupSaved, bumpJobsRefresh, onBump } from '#lib/stores/jobs.ts';
+    import * as cls from '#lib/styles/classes.ts';
+    import type { BackupListResponse, BackupMetadata, BackupSource } from '#lib/types/api.ts';
 
     type SortOption = 'newest' | 'oldest' | 'largest' | 'status';
 

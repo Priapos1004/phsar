@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The anime/media grain pill, one component so every grain switch looks the same. A
 	// `PillToggle` with its options fixed.
-	import PillToggle from '$lib/components/PillToggle.svelte';
+	import PillToggle from '#lib/components/PillToggle.svelte';
 
 	interface Props {
 		grain: 'anime' | 'media';

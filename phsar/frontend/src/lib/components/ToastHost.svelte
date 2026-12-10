@@ -1,6 +1,6 @@
 <script lang="ts">
-    import { activeToast } from '$lib/stores/toast';
-    import Toast from './Toast.svelte';
+    import { activeToast } from '#lib/stores/toast.ts';
+    import Toast from '#lib/components/Toast.svelte';
 
     // Mounted once in the root layout so any component (notably the global
     // JobBell) can fire a toast via pushToast() without owning its own banner.

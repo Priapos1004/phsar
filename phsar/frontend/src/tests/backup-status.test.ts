@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { compareByRestorability, DUMP_STATUS_ORDER } from '$lib/utils/backupStatus';
-import type { BackupMetadata, BackupStatus } from '$lib/types/api';
+import { compareByRestorability, DUMP_STATUS_ORDER } from '#lib/utils/backupStatus.ts';
+import type { BackupMetadata, BackupStatus } from '#lib/types/api.ts';
 
 function dump(status: BackupStatus, over: Partial<BackupMetadata> = {}): BackupMetadata {
 	return {

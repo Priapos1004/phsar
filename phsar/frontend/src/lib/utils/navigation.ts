@@ -1,12 +1,12 @@
 import { goto } from '$app/navigation';
 import { get } from 'svelte/store';
-import { isDefaultSearch, type MediaSearchFilters } from '$lib/utils/search';
-import { defaultSearchView } from '$lib/stores/userSettings';
-import { api, ApiError } from '$lib/api';
-import type { BrowsePageKey, SearchTokenResponse } from '$lib/types/api';
-import { token } from '$lib/stores/auth';
-import { captureReturnTarget } from '$lib/utils/resumeSession';
-import { FOCUS_PARAM } from '$lib/utils/scrollFocus';
+import { isDefaultSearch, type MediaSearchFilters } from '#lib/utils/search.ts';
+import { defaultSearchView } from '#lib/stores/userSettings.ts';
+import { api, ApiError } from '#lib/api.ts';
+import type { BrowsePageKey, SearchTokenResponse } from '#lib/types/api.ts';
+import { token } from '#lib/stores/auth.ts';
+import { captureReturnTarget } from '#lib/utils/resumeSession.ts';
+import { FOCUS_PARAM } from '#lib/utils/scrollFocus.ts';
 
 /** Whole-row click → navigate, shared by the ratings + watchlist tables. Preserves
  * native new-tab (modifier / middle click) and lets a real `<a>` inside the row handle

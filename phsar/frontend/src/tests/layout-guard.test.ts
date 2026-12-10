@@ -8,9 +8,9 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
-import { token } from '$lib/stores/auth';
-import { load } from '../routes/+layout';
-import { fakeJwt, nowSeconds } from './fixtures/jwt';
+import { token } from '#lib/stores/auth.ts';
+import { load } from '../routes/+layout.ts';
+import { fakeJwt, nowSeconds } from './fixtures/jwt.ts';
 
 const tokenWithExp = (expSeconds: number) =>
 	fakeJwt({ sub: 'someone', role: 'user', exp: expSeconds });
@@ -82,7 +82,7 @@ describe('root layout navigation guard', () => {
 		expect(JSON.parse(sessionStorage.getItem('phsar.resume')!).owner).toBe('someone');
 	});
 
-	// Pins `+layout.ts`'s side-effect `import '$lib/utils/filterLifecycle'`, whose
+	// Pins `+layout.ts`'s side-effect `import '#lib/utils/filterLifecycle.ts'`, whose
 	// only job is to evaluate the filter stores so they are registered by the time
 	// this load stashes. Nothing else in this file imports them, so dropping that
 	// import — an organize-imports would, it binds no symbol — empties the stash

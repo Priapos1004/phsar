@@ -10,20 +10,20 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api.ts', () => ({
 	api: { get: vi.fn() },
 	ApiError: class ApiError extends Error {},
 }));
 
-import { api } from '$lib/api';
+import { api } from '#lib/api.ts';
 import {
 	ensureRatingScores,
 	invalidateRatingScores,
 	clearRatingScores,
-} from '$lib/stores/ratingScores';
+} from '#lib/stores/ratingScores.ts';
 // clearRatingScores is an alias of invalidateRatingScores, so the refetch test
 // below covers both; it's used here only to reset state between tests.
-import { ensureFilterOptions, clearFilterOptions } from '$lib/stores/filterOptions';
+import { ensureFilterOptions, clearFilterOptions } from '#lib/stores/filterOptions.ts';
 
 const get = api.get as unknown as ReturnType<typeof vi.fn>;
 

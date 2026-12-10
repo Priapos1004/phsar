@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import * as Card from '$lib/components/ui/card';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import TagBarLabel from '$lib/components/TagBarLabel.svelte';
-	import { searchBySource, searchByStudio } from '$lib/utils/navigation';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import TagBarLabel from '#lib/components/TagBarLabel.svelte';
+	import { searchBySource, searchByStudio } from '#lib/utils/navigation.ts';
 	import { Film, Layers, Clock, Star, TrendingUp } from 'lucide-svelte';
-	import type { TagCount, WatchlistSummary } from '$lib/utils/watchlistStats';
-	import { getThemedChartColorPalette } from '$lib/utils/chartColors';
-	import { formatDurationCompact } from '$lib/utils/formatString';
-	import { mainSideLabel } from '$lib/utils/relations';
-	import { ensureGenresLoaded } from '$lib/stores/genres';
-	import * as cls from '$lib/styles/classes';
+	import type { TagCount, WatchlistSummary } from '#lib/utils/watchlistStats.ts';
+	import { getThemedChartColorPalette } from '#lib/utils/chartColors.ts';
+	import { formatDurationCompact } from '#lib/utils/formatString.ts';
+	import { mainSideLabel } from '#lib/utils/relations.ts';
+	import { ensureGenresLoaded } from '#lib/stores/genres.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	// Presentational — the /watchlist page owns the /ratings/scores fetch and computes the
 	// summary once (so grid <-> stats toggling doesn't refetch/recompute). This tab just

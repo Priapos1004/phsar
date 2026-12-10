@@ -1,7 +1,7 @@
 <script lang="ts">
-	import * as TooltipPrimitive from '$lib/components/ui/tooltip';
-	import { cn } from '$lib/utils';
-	import { hugLines } from '$lib/utils/hugLines';
+	import * as TooltipPrimitive from '#lib/components/ui/tooltip/index.ts';
+	import { cn } from '#lib/utils.ts';
+	import { hugLines } from '#lib/utils/hugLines.ts';
 	import type { Snippet } from 'svelte';
 
 	type Side = 'top' | 'right' | 'bottom' | 'left';

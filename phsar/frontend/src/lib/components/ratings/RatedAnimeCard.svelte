@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { Badge } from '$lib/components/ui/badge';
-	import { scoreColor } from '$lib/utils/chartColors';
-	import { formatDecimalDigits, resolveTitle } from '$lib/utils/formatString';
-	import { buildDetailHref } from '$lib/utils/navigation';
-	import * as cls from '$lib/styles/classes';
-	import { mainSideLabel } from '$lib/utils/relations';
-	import { type AnimeRatingRow } from '$lib/utils/ratingStats';
-	import { ratingCoverage } from '$lib/stores/ratingCoverage';
-	import { ratingsGridTier, COVERAGE_STYLE } from '$lib/utils/ratingCoverage';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { scoreColor } from '#lib/utils/chartColors.ts';
+	import { formatDecimalDigits, resolveTitle } from '#lib/utils/formatString.ts';
+	import { buildDetailHref } from '#lib/utils/navigation.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import { mainSideLabel } from '#lib/utils/relations.ts';
+	import { type AnimeRatingRow } from '#lib/utils/ratingStats.ts';
+	import { ratingCoverage } from '#lib/stores/ratingCoverage.ts';
+	import { ratingsGridTier, COVERAGE_STYLE } from '#lib/utils/ratingCoverage.ts';
 
 	interface Props {
 		row: AnimeRatingRow;

@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import SplitCandidatesCard from '../lib/components/SplitCandidatesCard.svelte';
-import { jsonResponse } from './fixtures/response';
-import type { SplitCandidateListItem } from '../lib/types/api';
+import SplitCandidatesCard from '#lib/components/SplitCandidatesCard.svelte';
+import { jsonResponse } from './fixtures/response.ts';
+import type { SplitCandidateListItem } from '#lib/types/api.ts';
 
-vi.mock('$lib/stores/auth', async () => {
+vi.mock('#lib/stores/auth.ts', async () => {
 	const { writable } = await import('svelte/store');
 	return { token: writable('fake-token') };
 });

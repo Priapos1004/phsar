@@ -3,20 +3,20 @@
 	// than the search card's full set, so a row shows several at once. The coverage marking
 	// follows `RatedAnimeCard`. At the media grain the cover, bookmark and band are
 	// `MediaInfo`'s: behind the spoiler guard, and rated or not.
-	import RecommendationDot from '$lib/components/RecommendationDot.svelte';
-	import SpoilerGuard from '$lib/components/SpoilerGuard.svelte';
-	import WatchlistBookmarkIcon from '$lib/components/WatchlistBookmarkIcon.svelte';
-	import { Badge } from '$lib/components/ui/badge';
-	import { ratingCoverage } from '$lib/stores/ratingCoverage';
-	import { visibleMediaSet } from '$lib/stores/spoilerVisibility';
-	import { userSettings } from '$lib/stores/userSettings';
-	import { watchlistAnimeColors, watchlistTags } from '$lib/stores/watchlist';
-	import * as cls from '$lib/styles/classes';
+	import RecommendationDot from '#lib/components/RecommendationDot.svelte';
+	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
+	import WatchlistBookmarkIcon from '#lib/components/WatchlistBookmarkIcon.svelte';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { ratingCoverage } from '#lib/stores/ratingCoverage.ts';
+	import { visibleMediaSet } from '#lib/stores/spoilerVisibility.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import { watchlistAnimeColors, watchlistTags } from '#lib/stores/watchlist.ts';
+	import * as cls from '#lib/styles/classes.ts';
 	import { Star } from 'lucide-svelte';
-	import type { AnimeSearchResult, MediaSearchResult } from '$lib/types/api';
-	import { formatMediaType, resolveTitle } from '$lib/utils/formatString';
-	import { isAnimeResult, sortLine, unusualAnnouncedType, type SortKey } from '$lib/utils/search';
-	import { COVERAGE_STYLE } from '$lib/utils/ratingCoverage';
+	import type { AnimeSearchResult, MediaSearchResult } from '#lib/types/api.ts';
+	import { formatMediaType, resolveTitle } from '#lib/utils/formatString.ts';
+	import { isAnimeResult, sortLine, unusualAnnouncedType, type SortKey } from '#lib/utils/search.ts';
+	import { COVERAGE_STYLE } from '#lib/utils/ratingCoverage.ts';
 
 	interface Props {
 		row: AnimeSearchResult | MediaSearchResult;

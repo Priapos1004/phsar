@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { Slider } from '$lib/components/ui/slider';
-	import { clampAndSnapScore } from '$lib/utils/formatString';
+	import { Slider } from '#lib/components/ui/slider/index.ts';
+	import { clampAndSnapScore } from '#lib/utils/formatString.ts';
 
 	interface Props {
 		// The raw 0–10 score. Bindable — both the numeric input (on blur) and the slider

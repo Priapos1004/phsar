@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import type { MediaSearchFilters } from '$lib/utils/search';
+	import type { MediaSearchFilters } from '#lib/utils/search.ts';
 
 	const NO_SEARCH: MediaSearchFilters = { query: '', search_type: 'title' };
 </script>
@@ -13,12 +13,12 @@
 	import { getContext } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { SlidersHorizontal, Search } from 'lucide-svelte';
-	import FilterSheet from '$lib/components/FilterSheet.svelte';
-	import PillToggle from '$lib/components/PillToggle.svelte';
-	import { Input } from '$lib/components/ui/input';
-	import { Button } from '$lib/components/ui/button';
-	import { SEARCH_MODE_LABELS, filterChips, withQuery, type SearchType, type ViewType } from '$lib/utils/search';
-	import * as cls from '$lib/styles/classes';
+	import FilterSheet from '#lib/components/FilterSheet.svelte';
+	import PillToggle from '#lib/components/PillToggle.svelte';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { SEARCH_MODE_LABELS, filterChips, withQuery, type SearchType, type ViewType } from '#lib/utils/search.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
 		viewType?: ViewType;

@@ -1,4 +1,4 @@
-import type { WatchlistItem } from '$lib/types/api';
+import type { WatchlistItem } from '#lib/types/api.ts';
 
 /** The clock every suite computing a season horizon fixes, so "next season" is Fall 2026
  *  and no horizon depends on when the suite runs. */

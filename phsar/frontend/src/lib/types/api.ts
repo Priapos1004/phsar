@@ -1,6 +1,6 @@
 /** TypeScript types mirroring backend Pydantic schemas */
-import type { ThemeKey } from '$lib/themes';
-import type { MediaSearchFilters, RatedState } from '$lib/utils/search';
+import type { ThemeKey } from '#lib/themes.ts';
+import type { MediaSearchFilters, RatedState } from '#lib/utils/search.ts';
 
 // Auth
 export interface TokenResponse {

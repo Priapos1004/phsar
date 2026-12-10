@@ -3,8 +3,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
-import RecommendationDot from '$lib/components/RecommendationDot.svelte';
-import type { Recommendation } from '$lib/types/api';
+import RecommendationDot from '#lib/components/RecommendationDot.svelte';
+import type { Recommendation } from '#lib/types/api.ts';
 
 const ranked: Recommendation = {
 	verdict: 'ranked',

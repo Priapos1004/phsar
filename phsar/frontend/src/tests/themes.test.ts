@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { inYearlyRange, SEASONAL_PICS, THEMES, themeArt } from '$lib/themes';
+import { inYearlyRange, SEASONAL_PICS, THEMES, themeArt } from '#lib/themes.ts';
 
 const on = (month: number, day: number) => new Date(2026, month - 1, day);
 

@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, ApiError } from '$lib/api';
-	import { Button } from '$lib/components/ui/button';
-	import * as Card from '$lib/components/ui/card';
-	import * as Select from '$lib/components/ui/select';
-	import { Label } from '$lib/components/ui/label';
-	import { Badge } from '$lib/components/ui/badge';
-	import Tooltip from '$lib/components/Tooltip.svelte';
+	import { api, ApiError } from '#lib/api.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Select from '#lib/components/ui/select/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import Tooltip from '#lib/components/Tooltip.svelte';
 	import { Copy, Trash2, Plus, ArrowUpDown } from 'lucide-svelte';
-	import { pushToast } from '$lib/stores/toast';
-	import { formatShortDate } from '$lib/utils/formatString';
-	import type { RegistrationTokenListItem } from '$lib/types/api';
+	import { pushToast } from '#lib/stores/toast.ts';
+	import { formatShortDate } from '#lib/utils/formatString.ts';
+	import type { RegistrationTokenListItem } from '#lib/types/api.ts';
 
 	type SortOption = 'status' | 'newest' | 'expiring_soon' | 'recently_used';
 

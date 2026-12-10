@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { paddedAxisMin } from '$lib/utils/chartTheme';
+import { paddedAxisMin } from '#lib/utils/chartTheme.ts';
 
 describe('paddedAxisMin', () => {
 	it('pads below the observed minimum so a narrow span fills the axis', () => {

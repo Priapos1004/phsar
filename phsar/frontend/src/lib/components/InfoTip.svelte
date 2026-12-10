@@ -1,9 +1,9 @@
 <script lang="ts">
 	// An ⓘ beside a header or a setting whose meaning the page doesn't spell out — the
 	// explanation a chip or a select can't carry itself (rules/frontend.md, "Tooltips").
-	import Tooltip from '$lib/components/Tooltip.svelte';
+	import Tooltip from '#lib/components/Tooltip.svelte';
 	import { Info } from 'lucide-svelte';
-	import * as cls from '$lib/styles/classes';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
 		/** The icon's accessible name — what the tooltip explains. */

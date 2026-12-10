@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { API_URL } from '$lib/config';
-	import { token } from '$lib/stores/auth';
-	import { maintenanceRefresh } from '$lib/stores/maintenance';
-	import { bumpCatalogueChanged, onBump } from '$lib/stores/jobs';
-	import Notice from './Notice.svelte';
-	import type { MaintenanceStatus } from '$lib/types/api';
+	import { API_URL } from '#lib/config.ts';
+	import { token } from '#lib/stores/auth.ts';
+	import { maintenanceRefresh } from '#lib/stores/maintenance.ts';
+	import { bumpCatalogueChanged, onBump } from '#lib/stores/jobs.ts';
+	import Notice from '#lib/components/Notice.svelte';
+	import type { MaintenanceStatus } from '#lib/types/api.ts';
 
 	// 30s instead of 60s: short maintenance windows (the seasonal sweep
 	// can be just a few seconds) would otherwise slip between two polls

@@ -1,20 +1,20 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { consumeFocus, revealFocused } from '$lib/utils/scrollFocus';
-	import { ApiError } from '$lib/api';
-	import { ensureRatingScores } from '$lib/stores/ratingScores';
-	import { ensureRatingCoverage } from '$lib/stores/ratingCoverage';
-	import { userSettings } from '$lib/stores/userSettings';
-	import type { RatingScoreItem } from '$lib/types/api';
-	import type { RatingsTabKey } from '$lib/components/ratings/types';
-	import TabNav, { activeTab } from '$lib/components/TabNav.svelte';
-	import RatingsListTab from '$lib/components/ratings/RatingsListTab.svelte';
-	import RatingsStatsTab from '$lib/components/ratings/RatingsStatsTab.svelte';
-	import Notice from '$lib/components/Notice.svelte';
-	import { loginUrlReturningTo } from '$lib/utils/returnTo';
-	import { Button } from '$lib/components/ui/button';
-	import * as cls from '$lib/styles/classes';
+	import { consumeFocus, revealFocused } from '#lib/utils/scrollFocus.ts';
+	import { ApiError } from '#lib/api.ts';
+	import { ensureRatingScores } from '#lib/stores/ratingScores.ts';
+	import { ensureRatingCoverage } from '#lib/stores/ratingCoverage.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import type { RatingScoreItem } from '#lib/types/api.ts';
+	import type { RatingsTabKey } from '#lib/components/ratings/types.ts';
+	import TabNav, { activeTab } from '#lib/components/TabNav.svelte';
+	import RatingsListTab from '#lib/components/ratings/RatingsListTab.svelte';
+	import RatingsStatsTab from '#lib/components/ratings/RatingsStatsTab.svelte';
+	import Notice from '#lib/components/Notice.svelte';
+	import { loginUrlReturningTo } from '#lib/utils/returnTo.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	const TABS: { key: RatingsTabKey; label: string }[] = [
 		{ key: 'ratings', label: 'Ratings' },

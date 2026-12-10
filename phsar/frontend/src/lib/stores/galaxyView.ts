@@ -1,4 +1,4 @@
-import type { GalaxyColour } from '$lib/utils/galaxy';
+import type { GalaxyColour } from '#lib/utils/galaxy.ts';
 import {
 	LIST_FILTERS,
 	MAX_GENRE_GROUPS,
@@ -13,8 +13,8 @@ import {
 	type RangeKey,
 	type RangeParam,
 	type RatedState
-} from '$lib/utils/search';
-import { MATCH_MODE_KEYS, createPersistedFilter, pickKey, pickStrings } from './persistedFilter';
+} from '#lib/utils/search.ts';
+import { MATCH_MODE_KEYS, createPersistedFilter, pickKey, pickStrings } from '#lib/stores/persistedFilter.ts';
 
 /** The galaxy map's colouring, the filters lighting it up, and whether it names its groups. */
 interface GalaxyView {

@@ -1,10 +1,10 @@
 <script lang="ts">
-	import EChart from '$lib/components/EChart.svelte';
-	import { RATING_ATTRIBUTE_OPTIONS, getRatingAttr } from '$lib/types/api';
-	import { getThemedChartColorPalette } from '$lib/utils/chartColors';
-	import { chartTooltipStyle } from '$lib/utils/chartTheme';
-	import { optionLabel } from '$lib/utils/ratingAttributes';
-	import type { RatingOut, RatingScoreItem } from '$lib/types/api';
+	import EChart from '#lib/components/EChart.svelte';
+	import { RATING_ATTRIBUTE_OPTIONS, getRatingAttr } from '#lib/types/api.ts';
+	import { getThemedChartColorPalette } from '#lib/utils/chartColors.ts';
+	import { chartTooltipStyle } from '#lib/utils/chartTheme.ts';
+	import { optionLabel } from '#lib/utils/ratingAttributes.ts';
+	import type { RatingOut, RatingScoreItem } from '#lib/types/api.ts';
 
 	interface Props {
 		// Accepts either shape — only the 11 attribute keys are read (via getRatingAttr),

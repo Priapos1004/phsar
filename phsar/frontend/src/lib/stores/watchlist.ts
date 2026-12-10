@@ -1,7 +1,7 @@
 import { writable, derived } from 'svelte/store';
-import { api } from '$lib/api';
-import { dropPersonalRows } from '$lib/stores/browseRows';
-import type { WatchlistMediaTag, WatchlistMediaTags } from '$lib/types/api';
+import { api } from '#lib/api.ts';
+import { dropPersonalRows } from '#lib/stores/browseRows.ts';
+import type { WatchlistMediaTag, WatchlistMediaTags } from '#lib/types/api.ts';
 
 // media UUID → the tag it's watchlisted under. Drives the bookmark icon state
 // (present/absent) AND the tag color the bookmark renders in, everywhere a media

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { ChevronDown, ChevronUp } from 'lucide-svelte';
-	import { formatDecimalDigits } from '$lib/utils/formatString';
+	import { formatDecimalDigits } from '#lib/utils/formatString.ts';
 
 	interface NoteItem {
 		title: string;

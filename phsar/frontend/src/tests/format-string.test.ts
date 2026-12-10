@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { formatNumber, formatDuration, formatDurationCompact, formatDecimalDigits, clampAndSnapScore, roundScore, formatScore, formatScoreWithStep, escapeHtml, formatAirDate, formatAiringStatus, airingStatusParts, resolveTitle } from '$lib/utils/formatString';
+import { formatNumber, formatDuration, formatDurationCompact, formatDecimalDigits, clampAndSnapScore, roundScore, formatScore, formatScoreWithStep, escapeHtml, formatAirDate, formatAiringStatus, airingStatusParts, resolveTitle } from '#lib/utils/formatString.ts';
 
 describe('formatNumber', () => {
 	it('formats integers with commas', () => {

@@ -8,7 +8,7 @@
  * looks like the real site right up to the redirect.
  */
 import { describe, it, expect } from 'vitest';
-import { describeReturn, loginUrlReturningTo, safeReturnPath } from '$lib/utils/returnTo';
+import { describeReturn, loginUrlReturningTo, safeReturnPath } from '#lib/utils/returnTo.ts';
 
 const ORIGIN = 'https://phsar.test';
 

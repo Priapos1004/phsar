@@ -1,16 +1,16 @@
 <script lang="ts">
     import { goto } from '$app/navigation';
     import { page } from '$app/state';
-    import { token } from '$lib/stores/auth';
+    import { token } from '#lib/stores/auth.ts';
     import { fly } from 'svelte/transition';
-    import { api, ApiError } from '$lib/api';
-    import type { TokenResponse } from '$lib/types/api';
-    import { describeReturn, safeReturnPath, urlWithNext } from '$lib/utils/returnTo';
-    import { landAfterAuth } from '$lib/utils/resumeSession';
-    import { Button } from '$lib/components/ui/button';
-    import { Input } from '$lib/components/ui/input';
-    import { Label } from '$lib/components/ui/label';
-    import * as Card from '$lib/components/ui/card';
+    import { api, ApiError } from '#lib/api.ts';
+    import type { TokenResponse } from '#lib/types/api.ts';
+    import { describeReturn, safeReturnPath, urlWithNext } from '#lib/utils/returnTo.ts';
+    import { landAfterAuth } from '#lib/utils/resumeSession.ts';
+    import { Button } from '#lib/components/ui/button/index.ts';
+    import { Input } from '#lib/components/ui/input/index.ts';
+    import { Label } from '#lib/components/ui/label/index.ts';
+    import * as Card from '#lib/components/ui/card/index.ts';
 
     let username = $state('');
     let password = $state('');

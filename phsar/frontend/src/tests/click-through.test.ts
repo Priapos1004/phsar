@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { swallowClickThrough } from '$lib/utils/clickThrough';
+import { swallowClickThrough } from '#lib/utils/clickThrough.ts';
 
 // Covers the listener logic only. Whether a tap really dispatches the ghost click at
 // the element under the closed dropdown is a layout fact jsdom can't reproduce —

@@ -1,5 +1,5 @@
 import { derived, writable } from 'svelte/store';
-import type { UserSettings } from '$lib/types/api';
+import type { UserSettings } from '#lib/types/api.ts';
 
 export const userSettings = writable<UserSettings | null>(null);
 

@@ -1,8 +1,8 @@
 <script lang="ts">
 	// The attribute selects of a rating — one grid for the rating form and the bulk dialog,
 	// so a layout fix reaches both.
-	import AttributeSelect from '$lib/components/AttributeSelect.svelte';
-	import { RATING_ATTRIBUTE_OPTIONS } from '$lib/types/api';
+	import AttributeSelect from '#lib/components/AttributeSelect.svelte';
+	import { RATING_ATTRIBUTE_OPTIONS } from '#lib/types/api.ts';
 
 	interface Props {
 		attributes: Record<string, string | null>;

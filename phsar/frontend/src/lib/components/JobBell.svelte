@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { getContext, onDestroy } from 'svelte';
 	import { Bell, ChevronRight, Database, RefreshCw, Settings, CheckCircle2, XCircle, Loader2 } from 'lucide-svelte';
-	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
-	import { api, ApiError } from '$lib/api';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+	import { api, ApiError } from '#lib/api.ts';
 	import {
 		bumpBackupSaved,
 		bumpCatalogueChanged,
@@ -11,12 +11,12 @@
 		onBump,
 		optimisticJobs,
 		reconcileOptimisticJobs,
-	} from '$lib/stores/jobs';
-	import { BELL_CURATION_SEEN_KEY, BELL_LOGIN_KEY, BELL_SEEN_KEY } from '$lib/stores/bell-session';
-	import { pushToast, type ToastVariant } from '$lib/stores/toast';
-	import { formatBytes, formatJobKind, JOB_SUCCESS_HREF, percentOf } from '$lib/utils/formatString';
-	import type { BackupResultSummary, CurationPendingCounts, Job, JobStatus } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
+	} from '#lib/stores/jobs.ts';
+	import { BELL_CURATION_SEEN_KEY, BELL_LOGIN_KEY, BELL_SEEN_KEY } from '#lib/stores/bell-session.ts';
+	import { pushToast, type ToastVariant } from '#lib/stores/toast.ts';
+	import { formatBytes, formatJobKind, JOB_SUCCESS_HREF, percentOf } from '#lib/utils/formatString.ts';
+	import type { BackupResultSummary, CurationPendingCounts, Job, JobStatus } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	const getUserRole = getContext<() => string | null>('userRole');
 	let isAdmin = $derived(getUserRole?.() === 'admin');

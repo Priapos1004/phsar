@@ -1,18 +1,18 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { api, ApiError } from '$lib/api';
-	import { Button } from '$lib/components/ui/button';
-	import * as Card from '$lib/components/ui/card';
-	import * as Select from '$lib/components/ui/select';
-	import SearchInput from '$lib/components/SearchInput.svelte';
-	import Tooltip from '$lib/components/Tooltip.svelte';
+	import { api, ApiError } from '#lib/api.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Select from '#lib/components/ui/select/index.ts';
+	import SearchInput from '#lib/components/SearchInput.svelte';
+	import Tooltip from '#lib/components/Tooltip.svelte';
 	import { Check, CheckCircle2, RefreshCw, X } from 'lucide-svelte';
-	import { fetchAnimeSearchResults } from '$lib/utils/search';
-	import { resolveTitle, formatShortDate } from '$lib/utils/formatString';
-	import { buildDetailHref } from '$lib/utils/navigation';
-	import { userSettings } from '$lib/stores/userSettings';
-	import type { AnimeSearchResult, FinishedAnimeItem } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
+	import { fetchAnimeSearchResults } from '#lib/utils/search.ts';
+	import { resolveTitle, formatShortDate } from '#lib/utils/formatString.ts';
+	import { buildDetailHref } from '#lib/utils/navigation.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import type { AnimeSearchResult, FinishedAnimeItem } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	let finished = $state<FinishedAnimeItem[]>([]);
 	// `loading` flips off after the first fetch and stays off; later fetches only

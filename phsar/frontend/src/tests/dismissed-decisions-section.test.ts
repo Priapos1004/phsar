@@ -11,11 +11,11 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
-import DismissedDecisionsSection from '$lib/components/admin/DismissedDecisionsSection.svelte';
-import { api } from '$lib/api';
+import DismissedDecisionsSection from '#lib/components/admin/DismissedDecisionsSection.svelte';
+import { api } from '#lib/api.ts';
 import { createRawSnippet } from 'svelte';
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api.ts', () => ({
 	api: { get: vi.fn(), post: vi.fn() },
 	ApiError: class extends Error {
 		status: number;

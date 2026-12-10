@@ -1,4 +1,4 @@
-import type { AdminJobKindStats } from '$lib/types/api';
+import type { AdminJobKindStats } from '#lib/types/api.ts';
 
 export interface JobHealthWindowGroup {
 	days: number;

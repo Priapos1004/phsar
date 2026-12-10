@@ -1,7 +1,7 @@
 // The readiness rules, case by case. docs/features/readiness.md carries the same table
 // in prose; this is the executable copy, and the one that fails when a rule moves.
 import { describe, it, expect } from 'vitest';
-import { watchlistItem as item, NOW } from './fixtures/watchlistItem';
+import { watchlistItem as item, NOW } from './fixtures/watchlistItem.ts';
 import {
 	animeStatus,
 	isAvailable,
@@ -9,10 +9,10 @@ import {
 	mediaClass,
 	statusByAnime,
 	STANDALONE_SECONDS,
-} from '$lib/utils/watchlistReady';
-import { filterByReadiness, filterByTags } from '$lib/utils/watchlistStats';
-import { nextSeasonKey, seasonKey } from '$lib/utils/getSeason';
-import type { WatchlistItem } from '$lib/types/api';
+} from '#lib/utils/watchlistReady.ts';
+import { filterByReadiness, filterByTags } from '#lib/utils/watchlistStats.ts';
+import { nextSeasonKey, seasonKey } from '#lib/utils/getSeason.ts';
+import type { WatchlistItem } from '#lib/types/api.ts';
 import readinessCases from './fixtures/readiness-cases.json';
 
 const aired = (o = {}) => item({ airing_status: 'Finished Airing', ...o });

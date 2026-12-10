@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { watchlistItem as item, NOW } from './fixtures/watchlistItem';
-import { buildWatchlistView, filterByPriority, filterByTags, filterByWatchtime, sortRows, toAnimeRows, toMediaRows, toPriorityBands, watchlistSummary, watchtimeBucket, WATCHTIME_CUTS, watchtimeDisplay, type WatchtimeKey } from '$lib/utils/watchlistStats';
-import { watchtimeTint, WATCHTIME_FILTERS } from '$lib/utils/watchlist';
-import { DEFAULT_WATCHLIST_FILTER, type WatchlistFilterState } from '$lib/stores/watchlistFilter';
+import { watchlistItem as item, NOW } from './fixtures/watchlistItem.ts';
+import { buildWatchlistView, filterByPriority, filterByTags, filterByWatchtime, sortRows, toAnimeRows, toMediaRows, toPriorityBands, watchlistSummary, watchtimeBucket, WATCHTIME_CUTS, watchtimeDisplay, type WatchtimeKey } from '#lib/utils/watchlistStats.ts';
+import { watchtimeTint, WATCHTIME_FILTERS } from '#lib/utils/watchlist.ts';
+import { DEFAULT_WATCHLIST_FILTER, type WatchlistFilterState } from '#lib/stores/watchlistFilter.ts';
 
 const NO_STATUSES = new Map<string, never>();
 const LANG = 'english' as const;

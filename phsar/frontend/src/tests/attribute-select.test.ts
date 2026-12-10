@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import AttributeSelect from '$lib/components/AttributeSelect.svelte';
+import AttributeSelect from '#lib/components/AttributeSelect.svelte';
 
 describe('AttributeSelect', () => {
 	// Guards where focus lands when the ✕ leaves; the why is on AttributeSelect's ✕.

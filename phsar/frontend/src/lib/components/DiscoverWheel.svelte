@@ -7,8 +7,8 @@
 	// lit by a rim of glowing arcs in the moods' colours. The rotor turns as one HTML box
 	// around its own SVG, so the browser composites a drawn layer instead of repainting the
 	// gradients and the glow every frame, as a transform on an SVG group makes it.
-	import type { DiscoverMood } from '$lib/types/api';
-	import { labelLines, landingRotation, reducedMotion, moodLook } from '$lib/utils/discoverMoods';
+	import type { DiscoverMood } from '#lib/types/api.ts';
+	import { labelLines, landingRotation, reducedMotion, moodLook } from '#lib/utils/discoverMoods.ts';
 
 	interface Props {
 		moods: DiscoverMood[];

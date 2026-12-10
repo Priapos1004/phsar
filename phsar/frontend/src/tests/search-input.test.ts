@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import SearchInput from '../lib/components/SearchInput.svelte';
+import SearchInput from '#lib/components/SearchInput.svelte';
 
 describe('SearchInput', () => {
 	it('empties the box on ✕ and hands focus to it, as the ✕ leaves', async () => {

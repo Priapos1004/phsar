@@ -371,7 +371,6 @@ phsar/
 │   │   │       ├── backupStatus.ts
 │   │   │       ├── chartTheme.ts
 │   │   │       ├── clickThrough.ts
-│   │   │       ├── cn.ts
 │   │   │       ├── color.ts
 │   │   │       ├── discoverMoods.ts
 │   │   │       ├── download.ts
@@ -380,7 +379,6 @@ phsar/
 │   │   │       ├── galaxy.ts
 │   │   │       ├── getSeason.ts
 │   │   │       ├── hugLines.ts
-│   │   │       ├── index.ts
 │   │   │       ├── jobBadges.ts
 │   │   │       ├── jobHealth.ts
 │   │   │       ├── jobSummary.ts
@@ -477,6 +475,7 @@ phsar/
 │   │       ├── galaxy.test.ts
 │   │       ├── genre-badges.test.ts
 │   │       ├── hug-lines.test.ts
+│   │       ├── import-specifiers.test.ts
 │   │       ├── job-bell.test.ts
 │   │       ├── job-detail-counters.test.ts
 │   │       ├── job-health.test.ts

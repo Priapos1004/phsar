@@ -1,6 +1,6 @@
-import { api } from '$lib/api';
-import type { FilterOptions } from '$lib/types/api';
-import { catalogueChanged, onBump } from './jobs';
+import { api } from '#lib/api.ts';
+import type { FilterOptions } from '#lib/types/api.ts';
+import { catalogueChanged, onBump } from '#lib/stores/jobs.ts';
 
 /** The endpoint's two variants. Typed rather than `string` because the key set
  *  is what makes this cache correct — a typo would silently allocate a third

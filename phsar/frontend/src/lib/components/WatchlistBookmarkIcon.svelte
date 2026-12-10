@@ -6,7 +6,7 @@
 	// The gradient uses a CSS mask of the bookmark silhouette, so there are no SVG
 	// gradient-id collisions across the many bookmarks on a page.
 	import { Bookmark } from 'lucide-svelte';
-	import { tagGradient } from '$lib/utils/watchlist';
+	import { tagGradient } from '#lib/utils/watchlist.ts';
 
 	interface Props {
 		colors: string[];

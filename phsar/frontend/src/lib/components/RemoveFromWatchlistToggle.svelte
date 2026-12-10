@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Checkbox } from '$lib/components/ui/checkbox';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
 
 	// Shared auto-checked "also remove from watchlist" attention block, used by RatingCard
 	// (new-rating form + rewatch dialog) and BulkRateDialog. Yellow styling flags that

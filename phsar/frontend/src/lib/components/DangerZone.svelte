@@ -1,13 +1,13 @@
 <script lang="ts">
     import { goto } from '$app/navigation';
-    import { clearResume } from '$lib/utils/resumeSession';
-    import { api, ApiError } from '$lib/api';
-    import { token } from '$lib/stores/auth';
-    import { userSettings } from '$lib/stores/userSettings';
-    import * as Card from '$lib/components/ui/card';
-    import * as Dialog from '$lib/components/ui/dialog';
-    import { Button } from '$lib/components/ui/button';
-    import TypeToConfirmDialog from '$lib/components/TypeToConfirmDialog.svelte';
+    import { clearResume } from '#lib/utils/resumeSession.ts';
+    import { api, ApiError } from '#lib/api.ts';
+    import { token } from '#lib/stores/auth.ts';
+    import { userSettings } from '#lib/stores/userSettings.ts';
+    import * as Card from '#lib/components/ui/card/index.ts';
+    import * as Dialog from '#lib/components/ui/dialog/index.ts';
+    import { Button } from '#lib/components/ui/button/index.ts';
+    import TypeToConfirmDialog from '#lib/components/TypeToConfirmDialog.svelte';
     import { Lock, Unlock, Trash2 } from 'lucide-svelte';
 
     interface Props {

@@ -12,11 +12,16 @@ paths: "phsar/frontend/**"
 - Style with **theme tokens** (`bg-card`, `text-primary`, `ring-ring`), never hardcoded
   Tailwind colors — themes override tokens, so a literal color silently ignores the
   user's chosen theme.
-- API calls go through the centralized client in `$lib/api.ts`; response types live in
-  `$lib/types/api.ts`. Two deliberate exceptions use raw `fetch`, both commented in
+- API calls go through the centralized client in `lib/api.ts`; response types live in
+  `lib/types/api.ts`. Two deliberate exceptions use raw `fetch`, both commented in
   place: `MaintenanceBanner` (routing through `api.ts` would trip its own 503 handler
   and log the user out) and `shareImage.ts` (fetches cover bytes from MAL's CDN, not
   from this API).
+- **Every import names its file**, extension included: `#lib/api.ts`,
+  `#lib/components/ui/button/index.ts`. Anything under `lib/` is imported through
+  `#lib/…` (the `imports` field in `package.json`) from anywhere; only the files of one
+  shadcn `ui/` component import each other relatively. `import-specifiers.test.ts` holds
+  this, the `.js` imports `shadcn-svelte add` writes included.
 
 ## An animated `color-mix()` can vanish from the production bundle
 

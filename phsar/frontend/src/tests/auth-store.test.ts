@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
-import { token } from '$lib/stores/auth';
-import { BELL_LOGIN_KEY, BELL_SEEN_KEY } from '$lib/stores/bell-session';
+import { token } from '#lib/stores/auth.ts';
+import { BELL_LOGIN_KEY, BELL_SEEN_KEY } from '#lib/stores/bell-session.ts';
 
 describe('auth store', () => {
 	beforeEach(() => {

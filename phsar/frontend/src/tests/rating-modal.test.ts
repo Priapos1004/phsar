@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import RatingCard from '$lib/components/RatingCard.svelte';
-import { api } from '$lib/api';
-import { UNKNOWN_EPISODES_CAP } from '$lib/utils/ratingLimits';
-import type { RatingOut, WatchlistMediaTag } from '$lib/types/api';
-import { watchlistTags } from '$lib/stores/watchlist';
+import RatingCard from '#lib/components/RatingCard.svelte';
+import { api } from '#lib/api.ts';
+import { UNKNOWN_EPISODES_CAP } from '#lib/utils/ratingLimits.ts';
+import type { RatingOut, WatchlistMediaTag } from '#lib/types/api.ts';
+import { watchlistTags } from '#lib/stores/watchlist.ts';
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api.ts', () => ({
 	api: {
 		get: vi.fn(),
 		post: vi.fn(),

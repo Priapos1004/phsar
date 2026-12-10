@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeVisibleMediaUuids } from '$lib/utils/spoilerFrontier';
+import { computeVisibleMediaUuids } from '#lib/utils/spoilerFrontier.ts';
 
 function media(uuid: string, relation_type: string, year: number | null = null, season: string | null = null) {
 	return { uuid, relation_type, anime_season_year: year, anime_season_name: season };

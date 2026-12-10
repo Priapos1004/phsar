@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { ArrowUp, ArrowDown } from 'lucide-svelte';
-	import { Badge } from '$lib/components/ui/badge';
-	import { scoreColor } from '$lib/utils/chartColors';
-	import { formatDecimalDigits, formatShortDate, resolveTitle } from '$lib/utils/formatString';
-	import { buildDetailHref, rowClickNavigate } from '$lib/utils/navigation';
-	import * as cls from '$lib/styles/classes';
-	import { mainSideLabel } from '$lib/utils/relations';
-	import { type AnimeRatingRow, type SortKey } from '$lib/utils/ratingStats';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { scoreColor } from '#lib/utils/chartColors.ts';
+	import { formatDecimalDigits, formatShortDate, resolveTitle } from '#lib/utils/formatString.ts';
+	import { buildDetailHref, rowClickNavigate } from '#lib/utils/navigation.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import { mainSideLabel } from '#lib/utils/relations.ts';
+	import { type AnimeRatingRow, type SortKey } from '#lib/utils/ratingStats.ts';
 
 	interface Props {
 		rows: AnimeRatingRow[];

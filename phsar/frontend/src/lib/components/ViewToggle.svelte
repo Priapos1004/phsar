@@ -3,7 +3,7 @@
 	// reaches both, as GrainToggle is for anime/media. Below 360px the icons drop, so the pills
 	// and the grain toggle keep one line.
 	import { LayoutGrid, Table as TableIcon } from 'lucide-svelte';
-	import * as cls from '$lib/styles/classes';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
 		view: 'grid' | 'table';

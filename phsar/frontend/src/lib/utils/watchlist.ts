@@ -1,8 +1,8 @@
 // Shared watchlist constants, used by the dialogs, the overview grid, and the Tags tab.
-import { buildColorWheel } from './color';
-import * as cls from '$lib/styles/classes';
-import type { ReadyFilterKey, ReadyStatus } from './watchlistReady';
-import type { WatchtimeKey } from './watchlistStats';
+import { buildColorWheel } from '#lib/utils/color.ts';
+import * as cls from '#lib/styles/classes.ts';
+import type { ReadyFilterKey, ReadyStatus } from '#lib/utils/watchlistReady.ts';
+import type { WatchtimeKey } from '#lib/utils/watchlistStats.ts';
 
 export const PRIORITY_OPTIONS = [
 	{ value: 1, label: 'High' },

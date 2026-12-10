@@ -2,10 +2,10 @@
 	/** The type-to-confirm dialog (rules/frontend.md, "A destructive action's confirm is tiered
 	 *  by what it costs to undo"). */
 	import { getContext, type Snippet } from 'svelte';
-	import { Button } from '$lib/components/ui/button';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { Input } from '$lib/components/ui/input';
-	import { Label } from '$lib/components/ui/label';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
 
 	interface Props {
 		open: boolean;

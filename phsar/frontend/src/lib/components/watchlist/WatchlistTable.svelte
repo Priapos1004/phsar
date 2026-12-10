@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { ArrowUp, ArrowDown, StickyNote } from 'lucide-svelte';
-	import { formatShortDate } from '$lib/utils/formatString';
-	import { rowClickNavigate } from '$lib/utils/navigation';
-	import { priorityLabel, PRIORITY_ACCENT, tagGradient, joinNoteTexts, READY_BADGE } from '$lib/utils/watchlist';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import * as cls from '$lib/styles/classes';
-	import { watchtimeDisplay, type WatchlistRow, type WatchlistSortKey } from '$lib/utils/watchlistStats';
+	import { formatShortDate } from '#lib/utils/formatString.ts';
+	import { rowClickNavigate } from '#lib/utils/navigation.ts';
+	import { priorityLabel, PRIORITY_ACCENT, tagGradient, joinNoteTexts, READY_BADGE } from '#lib/utils/watchlist.ts';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import * as cls from '#lib/styles/classes.ts';
+	import { watchtimeDisplay, type WatchlistRow, type WatchlistSortKey } from '#lib/utils/watchlistStats.ts';
 
 	interface Props {
 		rows: WatchlistRow[];

@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 import { get } from 'svelte/store';
-import BulkWatchlistDialog from '$lib/components/BulkWatchlistDialog.svelte';
-import { api } from '$lib/api';
-import { tags } from '$lib/stores/tags';
-import type { WatchlistAnimeEntries, WatchlistOut } from '$lib/types/api';
-import { WATCHLIST_TAG, watchlistOut } from './fixtures/watchlistOut';
+import BulkWatchlistDialog from '#lib/components/BulkWatchlistDialog.svelte';
+import { api } from '#lib/api.ts';
+import { tags } from '#lib/stores/tags.ts';
+import type { WatchlistAnimeEntries, WatchlistOut } from '#lib/types/api.ts';
+import { WATCHLIST_TAG, watchlistOut } from './fixtures/watchlistOut.ts';
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api.ts', () => ({
 	api: { get: vi.fn(), put: vi.fn(), post: vi.fn(), del: vi.fn() },
 	ApiError: class extends Error {
 		status: number;
@@ -20,11 +20,11 @@ vi.mock('$lib/api', () => ({
 	},
 }));
 
-vi.mock('$lib/stores/watchlist', () => ({
+vi.mock('#lib/stores/watchlist.ts', () => ({
 	refreshWatchlist: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('$lib/stores/toast', () => ({ pushToast: vi.fn() }));
+vi.mock('#lib/stores/toast.ts', () => ({ pushToast: vi.fn() }));
 
 const ANIME = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const M1 = 'm1111111-1111-1111-1111-111111111111';

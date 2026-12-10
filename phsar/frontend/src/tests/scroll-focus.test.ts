@@ -7,7 +7,7 @@ import {
 	pageCovering,
 	revealFocused,
 	splitCarouselFocus,
-} from '$lib/utils/scrollFocus';
+} from '#lib/utils/scrollFocus.ts';
 
 describe('hrefWithFocus', () => {
 	it('opens a query string on a bare path', () => {

@@ -1,11 +1,11 @@
 <script lang="ts">
-	import SearchBar from '$lib/components/SearchBar.svelte';
-	import GrainToggle from '$lib/components/GrainToggle.svelte';
-	import Notice from '$lib/components/Notice.svelte';
-	import SortControl from '$lib/components/SortControl.svelte';
-	import InfoTip from '$lib/components/InfoTip.svelte';
-	import ExpressionText from '$lib/components/ExpressionText.svelte';
-	import { hugLines } from '$lib/utils/hugLines';
+	import SearchBar from '#lib/components/SearchBar.svelte';
+	import GrainToggle from '#lib/components/GrainToggle.svelte';
+	import Notice from '#lib/components/Notice.svelte';
+	import SortControl from '#lib/components/SortControl.svelte';
+	import InfoTip from '#lib/components/InfoTip.svelte';
+	import ExpressionText from '#lib/components/ExpressionText.svelte';
+	import { hugLines } from '#lib/utils/hugLines.ts';
 	import { AlertTriangle, X } from 'lucide-svelte';
 	import { page } from '$app/state';
 	import {
@@ -21,18 +21,18 @@
 		type SortDir,
 		type SortKey,
 		type ViewType,
-	} from '$lib/utils/search';
+	} from '#lib/utils/search.ts';
 	import { getContext } from 'svelte';
-	import { searchRows, verifiedToken } from '$lib/stores/browseRows';
-	import { ensureRatingCoverage } from '$lib/stores/ratingCoverage';
-	import { navigateToSearch, searchHref } from '$lib/utils/navigation';
-	import { formatDuration, formatSeason, formatSeasonRange, resolveTitle } from '$lib/utils/formatString';
-	import { defaultSearchView, userSettings } from '$lib/stores/userSettings';
-	import type { MediaSearchResult, AnimeSearchResult } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
-	import MediaInfo from '$lib/components/MediaInfo.svelte';
-	import SkeletonCard from '$lib/components/SkeletonMediaInfo.svelte';
-	import { consumeFocus, pageCovering, revealFocused } from '$lib/utils/scrollFocus';
+	import { searchRows, verifiedToken } from '#lib/stores/browseRows.ts';
+	import { ensureRatingCoverage } from '#lib/stores/ratingCoverage.ts';
+	import { navigateToSearch, searchHref } from '#lib/utils/navigation.ts';
+	import { formatDuration, formatSeason, formatSeasonRange, resolveTitle } from '#lib/utils/formatString.ts';
+	import { defaultSearchView, userSettings } from '#lib/stores/userSettings.ts';
+	import type { MediaSearchResult, AnimeSearchResult } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import MediaInfo from '#lib/components/MediaInfo.svelte';
+	import SkeletonCard from '#lib/components/SkeletonMediaInfo.svelte';
+	import { consumeFocus, pageCovering, revealFocused } from '#lib/utils/scrollFocus.ts';
 
 	let nameLanguage = $derived($userSettings?.name_language ?? 'english');
 

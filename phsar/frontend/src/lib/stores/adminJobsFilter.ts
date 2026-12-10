@@ -1,7 +1,7 @@
-import { JOB_KIND_LABELS } from '$lib/utils/formatString';
-import { STATUS_BADGE } from '$lib/utils/jobBadges';
-import type { JobKind, JobStatus } from '$lib/types/api';
-import { createPersistedFilter } from './persistedFilter';
+import { JOB_KIND_LABELS } from '#lib/utils/formatString.ts';
+import { STATUS_BADGE } from '#lib/utils/jobBadges.ts';
+import type { JobKind, JobStatus } from '#lib/types/api.ts';
+import { createPersistedFilter } from '#lib/stores/persistedFilter.ts';
 
 interface JobsFilter {
 	kind: '' | JobKind;

@@ -4,9 +4,9 @@
 // future. Separating them takes two questions, and both are per-user, because both read
 // which media you watchlisted and what you have rated. See docs/features/readiness.md
 // for the full case table; this file is the executable form of it.
-import { MAIN_RELATIONS } from '$lib/utils/relations';
-import { nextSeasonKey, seasonKey } from '$lib/utils/getSeason';
-import type { WatchlistItem } from '$lib/types/api';
+import { MAIN_RELATIONS } from '#lib/utils/relations.ts';
+import { nextSeasonKey, seasonKey } from '#lib/utils/getSeason.ts';
+import type { WatchlistItem } from '#lib/types/api.ts';
 
 /** Where a media sits relative to now. Only `airing` and `soon` force a wait; only
  *  `aired` can be watched. `later` and `tba` are far enough out to be irrelevant to

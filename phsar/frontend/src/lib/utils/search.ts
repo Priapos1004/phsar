@@ -1,5 +1,5 @@
-import { api } from '$lib/api';
-import { WATCH_STATUS_OPTIONS, type AnimeSearchResult, type FilterOptions, type MediaSearchResult } from '$lib/types/api';
+import { api } from '#lib/api.ts';
+import { WATCH_STATUS_OPTIONS, type AnimeSearchResult, type FilterOptions, type MediaSearchResult } from '#lib/types/api.ts';
 import {
 	formatDecimalDigits,
 	formatDurationCompact,
@@ -9,7 +9,7 @@ import {
 	formatScore,
 	formatScoreWithStep,
 	watchStatusLabel,
-} from '$lib/utils/formatString';
+} from '#lib/utils/formatString.ts';
 
 export type ViewType = 'anime' | 'media';
 export type SearchType = 'title' | 'description' | 'rating_notes';

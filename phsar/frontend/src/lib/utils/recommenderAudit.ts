@@ -1,8 +1,8 @@
 import type { EChartsOption } from 'echarts';
-import type { RecommendationFamily, RecommenderDriftGroup, RecommenderNight } from '$lib/types/api';
-import { chartTooltipStyle } from '$lib/utils/chartTheme';
-import { formatMonthDay } from '$lib/utils/formatString';
-import { TONE_CLASS } from '$lib/utils/recommendation';
+import type { RecommendationFamily, RecommenderDriftGroup, RecommenderNight } from '#lib/types/api.ts';
+import { chartTooltipStyle } from '#lib/utils/chartTheme.ts';
+import { formatMonthDay } from '#lib/utils/formatString.ts';
+import { TONE_CLASS } from '#lib/utils/recommendation.ts';
 
 /**
  * The nightly refresh's audit as the admin reads it (docs/features/recommender.md, "The audit"):

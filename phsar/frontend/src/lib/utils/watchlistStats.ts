@@ -2,13 +2,13 @@
 // but the overview can show them at MEDIA grain (one card per entry) or ANIME grain (one
 // card per anime, aggregating its watchlisted media — gradient bookmark when it spans
 // tags). Both grains normalize to a `WatchlistRow` so one grid/card/table serves both.
-import { buildDetailHref } from '$lib/utils/navigation';
-import { formatDurationCompact, formatRelationType, resolveTitle } from '$lib/utils/formatString';
-import { priorityLabel, watchtimeTint } from '$lib/utils/watchlist';
-import { MAIN_RELATIONS, mainSideLabel } from '$lib/utils/relations';
-import { SEASON_ORDER } from '$lib/utils/getSeason';
-import { isAvailable, isReady, matchesFilter, statusByAnime, type ReadyFilterKey, type ReadyStatus } from '$lib/utils/watchlistReady';
-import type { WatchlistItem } from '$lib/types/api';
+import { buildDetailHref } from '#lib/utils/navigation.ts';
+import { formatDurationCompact, formatRelationType, resolveTitle } from '#lib/utils/formatString.ts';
+import { priorityLabel, watchtimeTint } from '#lib/utils/watchlist.ts';
+import { MAIN_RELATIONS, mainSideLabel } from '#lib/utils/relations.ts';
+import { SEASON_ORDER } from '#lib/utils/getSeason.ts';
+import { isAvailable, isReady, matchesFilter, statusByAnime, type ReadyFilterKey, type ReadyStatus } from '#lib/utils/watchlistReady.ts';
+import type { WatchlistItem } from '#lib/types/api.ts';
 
 export type WatchlistView = 'grid' | 'table';
 export type WatchlistGrain = 'anime' | 'media';

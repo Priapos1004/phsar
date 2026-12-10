@@ -5,7 +5,7 @@
      * timeouts. Fire `pushToast()` instead; the single host renders it.
      */
     import { fly } from 'svelte/transition';
-    import type { ToastVariant } from '$lib/stores/toast';
+    import type { ToastVariant } from '#lib/stores/toast.ts';
 
     interface Props {
         message: string;

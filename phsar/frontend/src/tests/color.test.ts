@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { hslToHex, normalizeHex, contrastText, buildColorWheel } from '$lib/utils/color';
-import { defaultNewTagColor } from '$lib/utils/watchlist';
+import { hslToHex, normalizeHex, contrastText, buildColorWheel } from '#lib/utils/color.ts';
+import { defaultNewTagColor } from '#lib/utils/watchlist.ts';
 
 describe('hslToHex', () => {
 	it('converts the primaries + achromatics', () => {

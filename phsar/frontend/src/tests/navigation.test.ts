@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
-import BackLink from '$lib/components/BackLink.svelte';
-import MediaInfo from '$lib/components/MediaInfo.svelte';
+import BackLink from '#lib/components/BackLink.svelte';
+import MediaInfo from '#lib/components/MediaInfo.svelte';
 import { goto } from '$app/navigation';
 import {
 	absoluteDetailUrl,
@@ -10,12 +10,12 @@ import {
 	navigateToSearch,
 	searchBySource,
 	searchByStudio,
-} from '$lib/utils/navigation';
-import { api } from '$lib/api';
+} from '#lib/utils/navigation.ts';
+import { api } from '#lib/api.ts';
 
 // `goto` is globally mocked in setup.ts; mock the API so navigateToSearch's
 // token POST doesn't hit the network.
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api.ts', () => ({
 	api: { post: vi.fn().mockResolvedValue({ token: 'tok' }) },
 	ApiError: class ApiError extends Error {},
 }));

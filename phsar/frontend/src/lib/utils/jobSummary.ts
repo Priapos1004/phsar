@@ -5,7 +5,7 @@
  * `payloadSummary` alone branches across every job kind and 3 `update_sweep` schema
  * eras, which drifts silently while it can only be exercised by clicking. */
 
-import { formatBytes } from '$lib/utils/formatString';
+import { formatBytes } from '#lib/utils/formatString.ts';
 import type {
 	AdminJobResponse,
 	BackupResultSummary,
@@ -13,7 +13,7 @@ import type {
 	RecommenderRefreshFailure,
 	RecommenderRefreshSummary,
 	RestoreResultSummary,
-} from '$lib/types/api';
+} from '#lib/types/api.ts';
 
 /** JSONB lookups land as `unknown` per the JobResultSummary index signature;
  * this narrows safely so the formatters don't crash on legacy/malformed rows. */

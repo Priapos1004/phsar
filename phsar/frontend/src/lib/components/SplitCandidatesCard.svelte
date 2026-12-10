@@ -1,21 +1,21 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { api, ApiError } from '$lib/api';
-    import { Button } from '$lib/components/ui/button';
-    import * as Card from '$lib/components/ui/card';
-    import { Badge } from '$lib/components/ui/badge';
-    import Tooltip from '$lib/components/Tooltip.svelte';
-    import DismissedDecisionsSection from '$lib/components/admin/DismissedDecisionsSection.svelte';
+    import { api, ApiError } from '#lib/api.ts';
+    import { Button } from '#lib/components/ui/button/index.ts';
+    import * as Card from '#lib/components/ui/card/index.ts';
+    import { Badge } from '#lib/components/ui/badge/index.ts';
+    import Tooltip from '#lib/components/Tooltip.svelte';
+    import DismissedDecisionsSection from '#lib/components/admin/DismissedDecisionsSection.svelte';
     import { Split, X, RefreshCw, Search, ChevronRight, ChevronDown } from 'lucide-svelte';
-    import { bumpCatalogueChanged, bumpCurationRefresh } from '$lib/stores/jobs';
-    import { buildDetailHref } from '$lib/utils/navigation';
-    import { formatRelationType, resolveTitle } from '$lib/utils/formatString';
-    import { userSettings } from '$lib/stores/userSettings';
+    import { bumpCatalogueChanged, bumpCurationRefresh } from '#lib/stores/jobs.ts';
+    import { buildDetailHref } from '#lib/utils/navigation.ts';
+    import { formatRelationType, resolveTitle } from '#lib/utils/formatString.ts';
+    import { userSettings } from '#lib/stores/userSettings.ts';
     import type {
         SplitBackfillResult,
         SplitCandidateListItem,
         SplitResult,
-    } from '$lib/types/api';
+    } from '#lib/types/api.ts';
 
     let nameLanguage = $derived($userSettings?.name_language ?? 'english');
 

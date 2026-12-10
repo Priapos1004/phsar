@@ -1,10 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render } from '@testing-library/svelte';
-import { COVERAGE_STYLE, coverageTier, type CoverageTier } from '$lib/utils/ratingCoverage';
-import { ratedStates, clearRatingCoverage } from '$lib/stores/ratingCoverage';
-import RatedAnimeCard from '$lib/components/ratings/RatedAnimeCard.svelte';
-import MediaInfo from '$lib/components/MediaInfo.svelte';
-import type { AnimeRatingRow } from '$lib/utils/ratingStats';
+import { COVERAGE_STYLE, coverageTier, type CoverageTier } from '#lib/utils/ratingCoverage.ts';
+import { ratedStates, clearRatingCoverage } from '#lib/stores/ratingCoverage.ts';
+import RatedAnimeCard from '#lib/components/ratings/RatedAnimeCard.svelte';
+import MediaInfo from '#lib/components/MediaInfo.svelte';
+import type { AnimeRatingRow } from '#lib/utils/ratingStats.ts';
 
 const TIERS: CoverageTier[] = ['some', 'main', 'all'];
 const METALS = ['main', 'all'] as const;

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import { decimalPlaces } from '$lib/utils/formatString';
+	import { decimalPlaces } from '#lib/utils/formatString.ts';
 
 	/** A slider's track, in slider units (log₂(v + 1) on a log scale). Its ends sit ON the
 	 * step grid, floored and ceiled from the bounds: bits-ui snaps a thumb to the grid, and an
@@ -64,7 +64,7 @@
 	// bits-ui also fires `onValueChange` when it snaps a value onto the step grid on its
 	// own, with nobody touching the slider; writing on that turns a snap into a filter
 	// the user never set. The live readout during a drag reads the local position instead.
-	import { Slider } from '$lib/components/ui/slider';
+	import { Slider } from '#lib/components/ui/slider/index.ts';
 
 	type Range = [number | undefined, number | undefined];
 

@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
-import CompletionStatusCard from '$lib/components/admin/CompletionStatusCard.svelte';
-import { api } from '$lib/api';
-import { fetchAnimeSearchResults } from '$lib/utils/search';
-import type { FinishedAnimeItem } from '$lib/types/api';
+import CompletionStatusCard from '#lib/components/admin/CompletionStatusCard.svelte';
+import { api } from '#lib/api.ts';
+import { fetchAnimeSearchResults } from '#lib/utils/search.ts';
+import type { FinishedAnimeItem } from '#lib/types/api.ts';
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api.ts', () => ({
 	api: { get: vi.fn(), post: vi.fn(), del: vi.fn() },
 	ApiError: class extends Error {
 		status: number;
@@ -18,7 +18,7 @@ vi.mock('$lib/api', () => ({
 	},
 }));
 
-vi.mock('$lib/utils/search', () => ({ fetchAnimeSearchResults: vi.fn() }));
+vi.mock('#lib/utils/search.ts', () => ({ fetchAnimeSearchResults: vi.fn() }));
 
 const ANIME_UUID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 

@@ -1,10 +1,10 @@
 <script lang="ts">
-	import WatchlistFilterBar from './WatchlistFilterBar.svelte';
-	import WatchlistPriorityGrid from './WatchlistPriorityGrid.svelte';
-	import WatchlistTable from './WatchlistTable.svelte';
-	import { watchlistFilter } from '$lib/stores/watchlistFilter';
-	import { buildWatchlistView, type WatchlistSortKey } from '$lib/utils/watchlistStats';
-	import type { WatchlistItem } from '$lib/types/api';
+	import WatchlistFilterBar from '#lib/components/watchlist/WatchlistFilterBar.svelte';
+	import WatchlistPriorityGrid from '#lib/components/watchlist/WatchlistPriorityGrid.svelte';
+	import WatchlistTable from '#lib/components/watchlist/WatchlistTable.svelte';
+	import { watchlistFilter } from '#lib/stores/watchlistFilter.ts';
+	import { buildWatchlistView, type WatchlistSortKey } from '#lib/utils/watchlistStats.ts';
+	import type { WatchlistItem } from '#lib/types/api.ts';
 
 	interface Props {
 		items: WatchlistItem[];

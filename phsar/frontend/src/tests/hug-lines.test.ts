@@ -1,7 +1,7 @@
 // jsdom lays nothing out, so the measurements are stubbed: this pins `hugLines`' arithmetic,
 // not what a browser renders.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { hugLines } from '$lib/utils/hugLines';
+import { hugLines } from '#lib/utils/hugLines.ts';
 
 afterEach(() => vi.restoreAllMocks());
 

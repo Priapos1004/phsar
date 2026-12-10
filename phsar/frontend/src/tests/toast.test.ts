@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
-import { activeToast, pushToast } from '../lib/stores/toast';
+import { activeToast, pushToast } from '#lib/stores/toast.ts';
 
 describe('toast store', () => {
 	beforeEach(() => {

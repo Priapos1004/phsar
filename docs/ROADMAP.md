@@ -643,12 +643,16 @@ length target.
 | **v0.16.4** | ✓ Responsive pass | Every page on a phone and at the widest layout; an In / Not in toggle on the watchlist's Lists filter; tooltips that open on a tap, and ⓘ explanations on the watchlist filters and settings; search results kept across a detail detour; the sweep card's nightly load against its cap; Future Shock's reveal is a UFO that beams its title down; genre filter groups (Any/All, Without, OR or AND between groups), which keep a Discover mood's rows from repeating each other. |
 | **v0.16.5** | ✓ Galaxy | Browse's parked Galaxy tab (Feature 5b): a 2D map of the catalogue. Search moves to multilingual-e5-small, which finds Japanese and translated queries far better. Search and the map filter by your own score and your top N%. The weekly sweep cycle narrows to three years. |
 | **v0.16.6** | ✓ Recommended | Shit You Might Dig, first on Home: a per-user ranking of what to start next, each tile saying why. Search sorts by it (For you) and filters to what it recommends (Recommended only). Settings gets a Recommendations tab: where your rating history starts, and whether hot anime are recommended. The admin Overview shows its nightly audit: drift, watch-through and the priors. |
-| **v0.16.7** | Guest accounts | A rework of the guest account logic. |
-| **v0.16.8** | Get-started page | The onboarding page (Feature 10). |
+| **v0.16.7** | Security & toolchain refresh | SvelteKit 3 with Vite 8 and Node 26, closing the open Kit advisories; lib modules through `#lib`, every import naming its file; a frontend image without `node_modules`; a patched backend image on a hashed Python lock, argon2 without passlib; our own database image; actions pinned by SHA, lockfiles and images scanned. |
+| **v0.16.8** | Small fixes | UI bug fixes before the guest rework. |
+| **v0.16.9** | Guest accounts | A rework of the guest account logic. |
+| **v0.16.10** | Get-started page | The onboarding page (Feature 10). |
 | **v0.17.0** | Advanced analytics (v2) | Heavy/precomputed analytics that go beyond v0.14.12's client-side stats: embedding/taste clustering (HDBSCAN), production-company deep-dives, monthly pre-computed reports, and a true watch-history time series from the `watch_event` table (actual watch moments + rewatches, vs v0.14.12's `created_at` proxy). The standard graphs (score histogram, genre distribution, watch-time) already shipped client-side in **v0.14.12**. |
 | **v0.18.0+** | Advanced recommendations, achievements, advanced analytics | HDBSCAN clustering, pattern prediction, "love it or hate it", achievements system with titles. Iterative. |
 
 Parked, unscheduled: personalisation (per-carousel refinement toggles; pinning a search to Browse as a custom carousel) and streaming availability (a country and the user's services in settings; an "available for me" refinement).
+
+Planned, unscheduled: Python 3.14 with the ML stack (every pin whose bump re-embeds the catalogue or refits the galaxy map), as a version of its own followed by the `remeasure-embeddings` skill.
 
 ### Key Dependencies
 - v0.10.0 (media pages) depends on v0.9.0 (ratings backend)

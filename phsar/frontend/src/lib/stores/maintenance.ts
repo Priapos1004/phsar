@@ -1,4 +1,4 @@
-import { createBumpStore } from './_bumpStore';
+import { createBumpStore } from '#lib/stores/_bumpStore.ts';
 
 /**
  * api.ts bumps this whenever it gets a 503-with-{maintenance:true} so the

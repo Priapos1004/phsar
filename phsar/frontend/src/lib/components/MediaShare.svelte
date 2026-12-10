@@ -2,12 +2,12 @@
 	/** The media hero's share action — the media-grain twin of AnimeShare (see there for why
 	 *  this is a wrapper rather than page-level wiring). */
 	import { page } from '$app/state';
-	import ShareButton from '$lib/components/ShareButton.svelte';
-	import ShareDialog from '$lib/components/ShareDialog.svelte';
-	import { resolveTitle } from '$lib/utils/formatString';
-	import { absoluteDetailUrl } from '$lib/utils/navigation';
-	import { mediaInfoCard, mediaRatingCard } from '$lib/utils/shareContent';
-	import type { MediaDetail, NameLanguage, RatingOut } from '$lib/types/api';
+	import ShareButton from '#lib/components/ShareButton.svelte';
+	import ShareDialog from '#lib/components/ShareDialog.svelte';
+	import { resolveTitle } from '#lib/utils/formatString.ts';
+	import { absoluteDetailUrl } from '#lib/utils/navigation.ts';
+	import { mediaInfoCard, mediaRatingCard } from '#lib/utils/shareContent.ts';
+	import type { MediaDetail, NameLanguage, RatingOut } from '#lib/types/api.ts';
 
 	interface Props {
 		media: MediaDetail;

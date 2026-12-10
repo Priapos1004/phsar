@@ -5,9 +5,9 @@
  * The colours are literals on purpose, like `COVERAGE_STYLE`: the map is night sky on the
  * dark page surface under every theme, and its hues are picked for contrast against it.
  */
-import type { GalaxySector, GalaxyStar } from '$lib/types/api';
-import { getThemedChartColorPalette } from '$lib/utils/chartColors';
-import { COVERAGE_STYLE, type CoverageTier } from '$lib/utils/ratingCoverage';
+import type { GalaxySector, GalaxyStar } from '#lib/types/api.ts';
+import { getThemedChartColorPalette } from '#lib/utils/chartColors.ts';
+import { COVERAGE_STYLE, type CoverageTier } from '#lib/utils/ratingCoverage.ts';
 
 /** What colours the stars: `mine` is My progress, `own` My scores. */
 export type GalaxyColour = 'sector' | 'score' | 'mine' | 'own';

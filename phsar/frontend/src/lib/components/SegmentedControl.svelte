@@ -5,7 +5,7 @@
 	// `value` is the option to highlight and may be a DERIVED value distinct from what
 	// onSelect writes (e.g. the moving-average window clamps to the dataset), so the
 	// caller owns both the source of truth and the write — this component is presentational.
-	import * as cls from '$lib/styles/classes';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Option {
 		value: T;

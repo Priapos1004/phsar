@@ -1,26 +1,26 @@
 <script lang="ts">
     import { onMount, getContext } from 'svelte';
     import { page } from '$app/state';
-    import { api, ApiError } from '$lib/api';
-    import { Button } from '$lib/components/ui/button';
-    import * as Card from '$lib/components/ui/card';
-    import * as Select from '$lib/components/ui/select';
-    import { Label } from '$lib/components/ui/label';
-    import { Separator } from '$lib/components/ui/separator';
+    import { api, ApiError } from '#lib/api.ts';
+    import { Button } from '#lib/components/ui/button/index.ts';
+    import * as Card from '#lib/components/ui/card/index.ts';
+    import * as Select from '#lib/components/ui/select/index.ts';
+    import { Label } from '#lib/components/ui/label/index.ts';
+    import { Separator } from '#lib/components/ui/separator/index.ts';
     import { Download } from 'lucide-svelte';
-    import { userSettings } from '$lib/stores/userSettings';
+    import { userSettings } from '#lib/stores/userSettings.ts';
     import { get } from 'svelte/store';
-    import DangerZone from '$lib/components/DangerZone.svelte';
-    import ScrollRow from '$lib/components/ScrollRow.svelte';
-    import InfoTip from '$lib/components/InfoTip.svelte';
-    import RecommendationSettings from '$lib/components/RecommendationSettings.svelte';
-    import TabNav, { activeTab } from '$lib/components/TabNav.svelte';
-    import { dropPersonalRows } from '$lib/stores/browseRows';
-    import { pushToast } from '$lib/stores/toast';
-    import { THEMES, isValidTheme, themeArt } from '$lib/themes';
-    import * as cls from '$lib/styles/classes';
-    import type { ThemeKey } from '$lib/themes';
-    import type { UserSettings, UserSettingsUpdate } from '$lib/types/api';
+    import DangerZone from '#lib/components/DangerZone.svelte';
+    import ScrollRow from '#lib/components/ScrollRow.svelte';
+    import InfoTip from '#lib/components/InfoTip.svelte';
+    import RecommendationSettings from '#lib/components/RecommendationSettings.svelte';
+    import TabNav, { activeTab } from '#lib/components/TabNav.svelte';
+    import { dropPersonalRows } from '#lib/stores/browseRows.ts';
+    import { pushToast } from '#lib/stores/toast.ts';
+    import { THEMES, isValidTheme, themeArt } from '#lib/themes.ts';
+    import * as cls from '#lib/styles/classes.ts';
+    import type { ThemeKey } from '#lib/themes.ts';
+    import type { UserSettings, UserSettingsUpdate } from '#lib/types/api.ts';
 
     const themeEntries = Object.entries(THEMES) as [ThemeKey, typeof THEMES[ThemeKey]][];
 

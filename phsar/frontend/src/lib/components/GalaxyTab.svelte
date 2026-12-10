@@ -13,30 +13,30 @@
 	import { getContext, onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { ArrowLeft, SlidersHorizontal, X } from 'lucide-svelte';
-	import { api, ApiError } from '$lib/api';
-	import FilterSheet from '$lib/components/FilterSheet.svelte';
-	import GalaxyMap from '$lib/components/GalaxyMap.svelte';
-	import { Input } from '$lib/components/ui/input';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import TypeToConfirmDialog from '$lib/components/TypeToConfirmDialog.svelte';
-	import { ensureGenresLoaded, genreDescriptions } from '$lib/stores/genres';
-	import { galaxyView } from '$lib/stores/galaxyView';
-	import { ensureRatingCoverage, ratedScores, ratedStates, ratedTopPercents, ratingCoverage } from '$lib/stores/ratingCoverage';
-	import { addOptimisticJob, bumpJobsRefresh } from '$lib/stores/jobs';
-	import { pushToast } from '$lib/stores/toast';
-	import { userSettings } from '$lib/stores/userSettings';
-	import { watchlistAnimePriority } from '$lib/stores/watchlist';
-	import * as cls from '$lib/styles/classes';
-	import type { GalaxyMap as GalaxyMapData, GalaxyNeighbour, GalaxyShared, GalaxyStar } from '$lib/types/api';
-	import { formatScoreWithStep, formatShortDate, resolveTitle } from '$lib/utils/formatString';
+	import { api, ApiError } from '#lib/api.ts';
+	import FilterSheet from '#lib/components/FilterSheet.svelte';
+	import GalaxyMap from '#lib/components/GalaxyMap.svelte';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import TypeToConfirmDialog from '#lib/components/TypeToConfirmDialog.svelte';
+	import { ensureGenresLoaded, genreDescriptions } from '#lib/stores/genres.ts';
+	import { galaxyView } from '#lib/stores/galaxyView.ts';
+	import { ensureRatingCoverage, ratedScores, ratedStates, ratedTopPercents, ratingCoverage } from '#lib/stores/ratingCoverage.ts';
+	import { addOptimisticJob, bumpJobsRefresh } from '#lib/stores/jobs.ts';
+	import { pushToast } from '#lib/stores/toast.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import { watchlistAnimePriority } from '#lib/stores/watchlist.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import type { GalaxyMap as GalaxyMapData, GalaxyNeighbour, GalaxyShared, GalaxyStar } from '#lib/types/api.ts';
+	import { formatScoreWithStep, formatShortDate, resolveTitle } from '#lib/utils/formatString.ts';
 	import {
 		NO_VALUE, SCORE_RAMP, blankColour, dailyPicks, groupSizes, groupStats, mineColour, personal, starFigures,
 		malScore, sameGroup, soleRegions, type GalaxyColour, type GroupRef, type Pick, type PickReason
-	} from '$lib/utils/galaxy';
-	import { COVERAGE_STYLE } from '$lib/utils/ratingCoverage';
-	import { buildDetailHref } from '$lib/utils/navigation';
-	import { consumeFocus } from '$lib/utils/scrollFocus';
-	import { fetchAnimeSearchResults, fetchMatchingAnimeUuids, filterChips } from '$lib/utils/search';
+	} from '#lib/utils/galaxy.ts';
+	import { COVERAGE_STYLE } from '#lib/utils/ratingCoverage.ts';
+	import { buildDetailHref } from '#lib/utils/navigation.ts';
+	import { consumeFocus } from '#lib/utils/scrollFocus.ts';
+	import { fetchAnimeSearchResults, fetchMatchingAnimeUuids, filterChips } from '#lib/utils/search.ts';
 
 	const getUserRole = getContext<() => string | null>('userRole');
 	let isGuest = $derived(getUserRole?.() === 'restricted_user');
