@@ -22,8 +22,9 @@ their whole past in a few sittings, so those days carry no order.
 
 **An event is a media started or finished** (`media_events`): its start, the first status its
 [watch-status log](ratings.md#watch-events-and-rewatch) holds, and its first completion when that
-came later. The start carries the episodes logged before the finish, the finish the rest of its
-watch time; rewatches stay out. One anime's media on one day are one event.
+came later, and each rewatch after it. The start carries the episodes logged before the finish,
+the finish the rest of its watch time, a rewatch the whole of it. One anime's media on one day are
+one event.
 
 **A day is implausible** when at least `IMPORT_MIN_ANIME` anime had an event on it and
 their watch time exceeds `WATCH_HOURS_PER_DAY` per day since the previous day with one. Time
@@ -58,7 +59,8 @@ and is one of:
 **A past moment reads each media as it stood then**: its latest status in the log before that
 moment, so a show paused then and finished since was a continuation then.
 
-Finished, unlisted anime are not ranked: complete rewatches are too hard to predict yet.
+Finished, unlisted anime are not ranked: complete rewatches are too hard to predict yet. A rewatch
+of one is still a run, weighed nowhere, so every clock of runs since a value was picked sees it.
 
 **Readiness gates them.** A candidate takes the [readiness](readiness.md) verdict: over what
 the user listed of it, on every list, once some of that has aired; otherwise over its whole
@@ -227,14 +229,13 @@ entries listed then, each as found, so one listed and removed earlier is absent.
 
 Each user's ranking is stored whole (`recommendations`) — every candidate's rank, verdict,
 tier, heading and lines — beside the key of everything it was computed from
-(`recommendation_state`): the user's ratings' and watchlist log events' count, latest change
-and the sum of their media's anime ids (a merge or split moves media between anime without
-touching those rows; the watch-status log moves only with a rating, but for a rewatch, which the
-ranking leaves out), the map's stars — a refit replaces every one — the recommender settings,
-`recommender_compute.version()` and the UTC date. A watchlist note edit touches none of them; a
-rating's note edit moves its latest change, so the ranking recomputes, resuming at now. The key
-hashes them in two halves: the user's own (the counts, the latest changes and the settings),
-then the rest.
+(`recommendation_state`): the user's ratings', watch-status and watchlist log events' count,
+latest change and the sum of their media's anime ids (a merge or split moves media between anime
+without touching those rows; a rewatch moves only the watch-status log), the map's stars — a
+refit replaces every one — the recommender settings, `recommender_compute.version()` and the UTC
+date. A watchlist note edit touches none of them; a rating's note edit moves its latest change,
+so the ranking recomputes, resuming at now. The key hashes them in two halves: the user's own
+(the counts, the latest changes and the settings), then the rest.
 
 **Home's recommendation row is a search over the ranking**, seeded as a carousel
 ([browse](browse.md)): its Recommended anime outside the hot tier, in order, the first `ROW`
@@ -306,11 +307,13 @@ with no earlier own half to compare against counts as unknown.
 The [binge rate](#the-ranking) is checked against `BINGE_PRIOR`'s mean the same way, unweighted.
 
 **Watch-through** reads the exposure log. A natural pick's window runs from the user's previous
-natural event to the pick's own first, the time it was chosen in; a run made only of shows
-finished there and started before it resumes them and is no pick. The pick counts as the row's
+natural event to the pick's own first, the time it was chosen in. The pick counts as the row's
 when one of its anime's stretches reaches into that window, at the best place among them and under
-that stretch's heading. Picks count from the user's first stretch on. The summary counts the picks
-and the ones offered, by place on the row (`POSITIONS`) and by heading family.
+that stretch's heading. A run made only of shows finished there and started before it resumes
+them and is no pick. One made only of rewatches is a pick only when the row could have offered
+it: its anime listed then, or with story left (`offerable`). Picks count from the user's first
+stretch on. The summary counts the picks and the ones offered, by place on the row (`POSITIONS`)
+and by heading family.
 
 ---
 

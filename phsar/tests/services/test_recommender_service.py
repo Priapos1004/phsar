@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.daos.recommendation_dao import ROW
 from app.daos.search_filters import SEASON_KEY
 from app.daos.user_dao import UserDAO
+from app.daos.watch_event_dao import WatchEventDAO
 from app.exceptions import DatabaseRestoredError, RecommenderRefreshStoppedError
 from app.models.anime import Anime
 from app.models.galaxy import GalaxyFit, GalaxyGroup, GalaxyStar
@@ -108,21 +109,23 @@ async def test_the_ranking_recomputes_once_per_change_of_its_inputs(world, monke
     db.add(rated)
     await db.flush()
     assert await fresh() == 2 and moved()
+    await WatchEventDAO().append_rewatch(db, user.id, media[0].id, None)  # a rewatch writes no rating
+    assert await fresh() == 3 and moved()
     db.add(Watchlist(user_id=user.id, media_id=media[1].id, tag_id=tag.id, priority=2))
     await db.flush()
-    assert await fresh() == 3 and moved()
-    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=False))
     assert await fresh() == 4 and moved()
-    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(history_start_rating_id=rated.id))
+    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=False))
     assert await fresh() == 5 and moved()
+    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(history_start_rating_id=rated.id))
+    assert await fresh() == 6 and moved()
     # A merge moves a rated and a listed media to another anime without touching their rows.
     await db.execute(update(Media).where(Media.id.in_([media[0].id, media[1].id])).values(anime_id=anime[2].id))
-    assert await fresh() == 6 and not moved()
-    await _on_map(db, anime[1])
     assert await fresh() == 7 and not moved()
-    monkeypatch.setattr(recommender_service, "utc_today", lambda: date(2099, 1, 1))
+    await _on_map(db, anime[1])
     assert await fresh() == 8 and not moved()
-    assert await fresh() == 8
+    monkeypatch.setattr(recommender_service, "utc_today", lambda: date(2099, 1, 1))
+    assert await fresh() == 9 and not moved()
+    assert await fresh() == 9
 
 
 async def test_the_next_ranking_resumes_from_the_past_the_last_one_kept(world):

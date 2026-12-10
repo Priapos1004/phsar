@@ -135,7 +135,7 @@ def watch_through(led: rc.Ledger, cat: rc.Catalogue, stretches: Sequence[Stretch
     start = min((s.opened for s in stretches), default=math.inf)
     picks: list[Pick] = []
     for run in led.runs:
-        if run.t < start or run.resumed:
+        if run.t < start or run.kind == "finish" or (run.kind == "rewatch" and not rc.offerable(cat, led, run)):
             continue
         since = max((e.end for e in led.natural[:run.first]), default=-math.inf)
         on = [s for s in by_anime.get(int(cat.anime_id[run.row]), ()) if s.opened <= run.t and s.seen >= since]

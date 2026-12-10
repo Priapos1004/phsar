@@ -53,6 +53,7 @@ from app.models.recommendation import (
 from app.models.tag import Tag
 from app.models.user_settings import NameLanguage, UserSettings
 from app.models.users import Users
+from app.models.watch_event import WatchEvent
 from app.models.watchlist import Watchlist
 from app.models.watchlist_event import WatchlistEvent
 from app.services.recommender_compute import FAMILY, Line, MediaRow, StarRow, Tile
@@ -113,7 +114,7 @@ def for_you_key(*, per_anime: bool) -> tuple:
 
 
 # `inputs`' columns the catalogue moves, the anime-id sums with a merge or a split: `recommender_service._key`.
-CATALOGUE_INPUTS = ("ratings_anime", "log_anime", "stars_n", "stars_newest")
+CATALOGUE_INPUTS = ("ratings_anime", "log_anime", "watched_anime", "stars_n", "stars_newest")
 
 
 def _changes(model, user_id: int, name: str):
@@ -209,13 +210,15 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
         by name: `history_start`, the media whose rating the user's own order starts at (one
         rating per media), and `recommend_hot`."""
         ratings, log = _changes(Ratings, user_id, "ratings"), _changes(WatchlistEvent, user_id, "log")
+        watched = _changes(WatchEvent, user_id, "watched")  # a rewatch moves only this
         stars = select(func.count().label("stars_n"), func.max(GalaxyStar.id).label("stars_newest")).subquery()
         # One-row aggregates beside the settings row: the join is deliberately on nothing.
         stmt = (
             select(
-                *ratings.c, *log.c, *stars.c, Ratings.media_id.label("history_start"), UserSettings.recommend_hot,
+                *ratings.c, *log.c, *watched.c, *stars.c, Ratings.media_id.label("history_start"),
+                UserSettings.recommend_hot,
             )
-            .select_from(UserSettings).join(ratings, true()).join(log, true()).join(stars, true())
+            .select_from(UserSettings).join(ratings, true()).join(log, true()).join(watched, true()).join(stars, true())
             .outerjoin(Ratings, Ratings.id == UserSettings.history_start_rating_id)
             .where(UserSettings.user_id == user_id)
         )

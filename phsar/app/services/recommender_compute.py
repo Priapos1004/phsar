@@ -32,7 +32,7 @@ STANDALONE_SECONDS = 20 * 3600
 MEDIAN_EPISODES = {"TV": 13, "ONA": 12, "Movie": 1, "Special": 1, "OVA": 1, "TVSpecial": 1}
 MEDIAN_DURATION = {"TV": 1420, "Movie": 5160, "ONA": 641, "Special": 660, "OVA": 1500, "TVSpecial": 1441}
 
-VERSION = 8
+VERSION = 9
 EPOCH = date(1970, 1, 1)
 DAY = 86400.0
 
@@ -272,7 +272,7 @@ class Event(NamedTuple):
     hours: float
     media: tuple[int, ...]  # catalogue positions
     end: float  # its last media's time
-    resumed: bool = False  # every media in it finished there and was started before
+    kind: str = ""  # its media's one kind of event (`media_events`), "" when they differ
 
 
 class Run(NamedTuple):
@@ -283,7 +283,7 @@ class Run(NamedTuple):
     hours: float
     first: int  # its first and last event in `Ledger.natural`
     last: int
-    resumed: bool = False  # only finishes of media started before it: the audit's no pick
+    kind: str = ""  # its events' one kind, "" when they differ
 
 
 class Listed(NamedTuple):
@@ -304,8 +304,8 @@ class Ledger(NamedTuple):
     position: np.ndarray  # catalogue position of each rated media
     t: np.ndarray  # its start: its first status
     rating: np.ndarray
-    # Every status a rated media reached up to its first completion, in time order: the index
-    # of the media in `position`, when, and the `WatchStatus` value.
+    # Every status a rated media reached, its rewatches included, in time order: the index of
+    # the media in `position`, when, and the `WatchStatus` value.
     log_media: np.ndarray
     log_t: np.ndarray
     log_status: np.ndarray
@@ -317,37 +317,31 @@ class Ledger(NamedTuple):
     franchise: dict[int, tuple[bool, int | None]]  # per star: `franchise_signals`
 
 
-def watched_log(r: RatingRow) -> tuple[tuple[float, str, int | None], ...]:
-    """Its log up to its first completion: rewatches stay out of the ranking."""
-    for i, (_, status, _) in enumerate(r.log):
-        if status == "completed":
-            return r.log[:i + 1]
-    return r.log
-
-
 def media_events(ratings: list[RatingRow], episodes: np.ndarray, duration: np.ndarray) -> tuple[np.ndarray, ...]:
-    """The rated media's events in time order, as (rating index, time, hours, finish), their hours
-    from `watch_hours` over each rating's media `episodes` and `duration`:
-    docs/features/recommender.md, "The natural history", gives the rule."""
-    logs = [watched_log(r) for r in ratings]
-    finished = [log[-1][1] == "completed" and log[-1][0] > log[0][0] for log in logs]
+    """The rated media's events in time order, as (rating index, time, hours, kind: "start",
+    "finish" or "rewatch"), their hours from `watch_hours` over each rating's media `episodes` and
+    `duration`: docs/features/recommender.md, "The natural history", gives the rule."""
     total = watch_hours(
         np.array([np.nan if r.episodes_watched is None else r.episodes_watched for r in ratings], dtype=float),
         episodes, duration,
-    )
-    # The episodes logged before a finish, none when unknown: never the media's whole count.
-    logged = np.array([(log[-2][2] or 0) if f else 0 for log, f in zip(logs, finished, strict=True)], dtype=float)
+    ).tolist()
+    # Where each log first reads completed: at 0 it was completed when rated, with no start apart.
+    completed = [next((j for j, (_, status, _) in enumerate(r.log) if status == "completed"), None) for r in ratings]
+    # The episodes logged before a later first completion, none when unknown: never the media's whole count.
+    logged = np.array([(r.log[c - 1][2] or 0) if c else 0 for r, c in zip(ratings, completed, strict=True)], dtype=float)
     before = np.minimum(watch_hours(logged, episodes, duration), total).tolist()
-    rows: list[tuple[float, int, float, bool]] = []
-    for i, (log, f) in enumerate(zip(logs, finished, strict=True)):
-        if f:
-            rows += [(log[0][0], i, before[i], False), (log[-1][0], i, float(total[i]) - before[i], True)]
+    rows: list[tuple[float, int, float, str]] = []
+    for i, (r, c) in enumerate(zip(ratings, completed, strict=True)):
+        if c:
+            rows += [(r.start, i, before[i], "start"), (r.log[c][0], i, total[i] - before[i], "finish")]
         else:
-            rows.append((log[0][0], i, float(total[i]), False))
+            rows.append((r.start, i, total[i], "start"))
+        if c is not None:
+            rows += [(at, i, total[i], "rewatch") for at, _, _ in r.log[c + 1:]]
     rows.sort()
     return (
         np.array([i for _, i, _, _ in rows], dtype=np.int64), np.array([t for t, *_ in rows], dtype=float),
-        np.array([h for _, _, h, _ in rows], dtype=float), np.array([f for *_, f in rows], dtype=bool),
+        np.array([h for _, _, h, _ in rows], dtype=float), np.array([k for *_, k in rows], dtype=str),
     )
 
 
@@ -424,7 +418,7 @@ def ledger(
     history, the list reads as empty."""
     rated = [r for r in ratings if r.media_id in cat.position_of]
     position = np.array([cat.position_of[r.media_id] for r in rated], dtype=np.int64)
-    of, t, hours, finish = media_events(rated, cat.raw_episodes[position], cat.raw_duration[position])
+    of, t, hours, kind = media_events(rated, cat.raw_episodes[position], cat.raw_duration[position])
     row_of = cat.media_row[position[of]].tolist()
     day_of = np.floor(t / DAY).astype(np.int64).tolist()
     keep, start = natural_events(t, hours, row_of, override)
@@ -434,11 +428,11 @@ def ledger(
     events = sorted(
         Event(t=float(t[ix].min()), row=row, hours=float(hours[ix].sum()),
               media=tuple(dict.fromkeys(position[of[ix]].tolist())), end=float(t[ix].max()),
-              resumed=bool(finish[ix].all()))
+              kind=one.pop() if len(one := set(kind[ix].tolist())) == 1 else "")
         for (row, _), ix in grouped.items()
     )
     # The log's own order breaks a tie: two statuses written in one transaction share its time.
-    log = sorted((at, i, j, status) for i, r in enumerate(rated) for j, (at, status, _) in enumerate(watched_log(r)))
+    log = sorted((at, i, j, status) for i, r in enumerate(rated) for j, (at, status, _) in enumerate(r.log))
     listed = [
         Listed(cat.position_of[x.media_id], x.priority, x.since, math.inf if x.until is None else x.until,
                x.tag, x.since if x.age_from is None else x.age_from)
@@ -447,9 +441,11 @@ def ledger(
     runs: list[Run] = []
     for i, e in enumerate(events):
         if runs and runs[-1].row == e.row:
-            runs[-1] = runs[-1]._replace(hours=runs[-1].hours + e.hours, last=i, resumed=runs[-1].resumed and e.resumed)
+            runs[-1] = runs[-1]._replace(
+                hours=runs[-1].hours + e.hours, last=i, kind=runs[-1].kind if runs[-1].kind == e.kind else "",
+            )
         else:
-            runs.append(Run(e.row, e.t, e.hours, i, i, e.resumed))
+            runs.append(Run(e.row, e.t, e.hours, i, i, e.kind))
     return Ledger(
         position=position, t=np.array([r.start for r in rated], dtype=float),
         rating=np.array([r.rating for r in rated], dtype=float),
@@ -1027,6 +1023,13 @@ def _continues(cat: Catalogue, led: Ledger, T: float, row: int) -> bool:
     _, rated, status, _ = _as_of(led, T, inclusive=True)
     *_, continuation = _standing(cat, _day(T), rated, status, row, 1)
     return bool(continuation[0])
+
+
+def offerable(cat: Catalogue, led: Ledger, run: Run) -> bool:
+    """Whether the row could have offered `run`'s anime when it was picked: listed then, or with
+    story left."""
+    listed = any(cat.media_row[x.position] == run.row for x in _active(led.listed, led.listed_from, run.t))
+    return listed or _continues(cat, led, run.t, run.row)
 
 
 def binge_rate(cat: Catalogue, led: Ledger) -> tuple[int, int, float]:

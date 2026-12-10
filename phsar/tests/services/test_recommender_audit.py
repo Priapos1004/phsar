@@ -111,10 +111,10 @@ def test_drift_splits_quiet_from_active_users_and_counts_the_unknown():
 
 
 def _picks(*runs):
-    """A ledger of natural picks, one event each, (anime, at) or (anime, at, resumed), and a
-    catalogue whose rows are the anime ids."""
-    natural = [rc.Event(at, anime, 1.0, (), at, *resumed) for anime, at, *resumed in runs]
-    led = SimpleNamespace(natural=natural, runs=[rc.Run(e.row, e.t, 1.0, i, i, e.resumed) for i, e in enumerate(natural)])
+    """A ledger of natural picks, one event each, (anime, at) or (anime, at, kind), and a catalogue
+    whose rows are the anime ids."""
+    natural = [rc.Event(at, anime, 1.0, (), at, *kind) for anime, at, *kind in runs]
+    led = SimpleNamespace(natural=natural, runs=[rc.Run(e.row, e.t, 1.0, i, i, e.kind) for i, e in enumerate(natural)])
     return led, SimpleNamespace(anime_id=np.arange(10))
 
 
@@ -136,9 +136,18 @@ def test_a_paused_show_is_picked_when_it_was_started_and_its_resumption_is_no_pi
     """Anime 1 rated on hold at 100 and on the row from 104: started before the row showed it.
     Anime 2 at 150, then anime 1 finished at 200, a resumption: no pick, though the row showed it
     then."""
-    led, cat = _picks((1, 100), (2, 150), (1, 200, True))
+    led, cat = _picks((1, 100), (2, 150), (1, 200, "finish"))
     stretches = [ra.Stretch(*s) for s in [(3, 5, "genre", 50, 60), (1, 1, "genre", 104, 300)]]
     assert ra.watch_through(led, cat, stretches) == [None, None]
+
+
+def test_a_rewatch_is_a_pick_only_when_the_row_could_have_offered_it(monkeypatch):
+    """Anime 1 and 2 rewatched alone, both on the row: anime 1 listed then, anime 2 finished and
+    unlisted, which no row offers."""
+    monkeypatch.setattr(rc, "offerable", lambda cat, led, run: int(cat.anime_id[run.row]) == 1)
+    led, cat = _picks((1, 100, "rewatch"), (2, 150, "rewatch"))
+    stretches = [ra.Stretch(*s) for s in [(1, 3, "watchlist", 50, 120), (2, 4, "genre", 50, 160)]]
+    assert ra.watch_through(led, cat, stretches) == [(3, "watchlist")]
 
 
 def test_watch_through_counts_the_picks_offered_by_place_and_family():

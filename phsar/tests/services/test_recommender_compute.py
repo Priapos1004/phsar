@@ -119,21 +119,49 @@ def test_a_start_chosen_on_an_import_day_counts_that_day_from_the_chosen_rating_
 
 
 def test_a_pause_and_its_completion_are_one_pick_dated_at_the_pause():
-    """Paused at 5 of 12 episodes, finished three days later with nothing between: two events, the
-    start carrying the 5 episodes and the finish the other 7, and one run dated at the start. A
-    rewatch adds nothing."""
+    """Paused at 5 of 12 episodes, finished three days later and rewatched after six more, nothing
+    between: the start carries the 5 episodes, the finish the other 7, the rewatch all 12, and the
+    three are one run dated at the start."""
     cat = _franchise_catalogue()
     led = _ledger(cat, [_logged(40, (T0, "on_hold", 5), (T0 + 3 * DAY, "completed", 12), (T0 + 9 * DAY, "completed", 12))])
-    assert [(e.t, e.hours, e.resumed) for e in led.natural] == [
-        (T0, pytest.approx(2.0), False), (T0 + 3 * DAY, pytest.approx(2.8), True),
+    assert [(e.t, e.hours, e.kind) for e in led.natural] == [
+        (T0, pytest.approx(2.0), "start"), (T0 + 3 * DAY, pytest.approx(2.8), "finish"),
+        (T0 + 9 * DAY, pytest.approx(4.8), "rewatch"),
     ]
-    assert [(int(cat.anime_id[r.row]), r.t, r.resumed) for r in led.runs] == [(4, T0, False)]
+    assert [(int(cat.anime_id[r.row]), r.t, r.kind) for r in led.runs] == [(4, T0, "")]
+
+
+def test_a_rewatch_before_the_next_season_dates_that_pick_at_the_rewatch():
+    """S1 watched, another anime, then S1 rewatched and S2 started the next day: the rewatch and S2
+    are one run, dated at the rewatch. Without S2 the rewatch is a run of its own, of rewatches only."""
+    cat = _franchise_catalogue()
+    first, rewatched, between = (T0, "completed", None), (T0 + 20 * DAY, "completed", None), _rating(10, T0 + 10 * DAY)
+    led = _ledger(cat, [_logged(20, first, rewatched), between, _rating(21, T0 + 21 * DAY)])
+    assert [(int(cat.anime_id[r.row]), r.t, r.kind) for r in led.runs] == [
+        (2, T0, "start"), (1, T0 + 10 * DAY, "start"), (2, T0 + 20 * DAY, ""),
+    ]
+    assert _ledger(cat, [_logged(20, first, rewatched), between]).runs[-1].kind == "rewatch"
+
+
+def test_the_row_could_offer_a_rewatch_only_when_listed_or_with_story_left():
+    """Anime 4, finished, rewatched after another anime: offerable only while listed. Anime 2's S1
+    rewatched with S2 unwatched: story left, offerable unlisted."""
+    cat = _franchise_catalogue()
+
+    def rewatch_run(media_id, listings=()):
+        led = _ledger(cat, [_logged(media_id, (T0, "completed", None), (T0 + 20 * DAY, "completed", None)),
+                            _rating(10, T0 + 10 * DAY)], listings)
+        return rc.offerable(cat, led, led.runs[-1])
+
+    assert not rewatch_run(40)
+    assert rewatch_run(40, [rc.ListingRow(40, 1, T0 + 15 * DAY, None)])
+    assert rewatch_run(20)
 
 
 def test_another_anime_between_a_pause_and_its_completion_makes_three_picks():
     cat = _franchise_catalogue()
     led = _ledger(cat, [_logged(40, (T0, "on_hold", 5), (T0 + 3 * DAY, "completed", 12)), _rating(10, T0 + DAY)])
-    assert [(int(cat.anime_id[r.row]), r.resumed) for r in led.runs] == [(4, False), (1, False), (4, True)]
+    assert [(int(cat.anime_id[r.row]), r.kind) for r in led.runs] == [(4, "start"), (1, "start"), (4, "finish")]
 
 
 def test_a_past_moment_reads_each_media_as_it_stood_then():
