@@ -109,7 +109,7 @@ async def test_relisting_at_another_priority_becomes_one_change_dated_by_the_rel
     await _list(db, user, media, tag, priority=2)
     await _age(db, 30)
     await _unlist(db, user, media)
-    await _age(db, 2)
+    await _age(db, 0.5)
     await _list(db, user, media, tag, priority=1)
     assert await _log(db, user, media) == [("added", 2, tag.id), ("changed", 1, tag.id)]
     latest = await db.scalar(select(func.max(WatchlistEvent.at)).where(WatchlistEvent.media_id == media.id))
@@ -139,7 +139,7 @@ async def test_a_relisting_after_the_window_is_its_own_event(entry):
     await _list(db, user, media, tag)
     await _age(db, 30)
     await _unlist(db, user, media)
-    await _age(db, 4)
+    await _age(db, 2)
     await _list(db, user, media, tag)
     assert await _log(db, user, media) == [("added", 3, tag.id), ("removed", 3, tag.id), ("added", 3, tag.id)]
 
@@ -199,7 +199,7 @@ async def test_a_change_folded_into_a_listing_keeps_its_time(entry, edit):
     and the recommender's entry age, both read from it, start when the entry was first listed."""
     db, user, media, tag, other = entry
     await _list(db, user, media, tag, priority=2)
-    listed = await db.scalar(select(func.now())) - timedelta(days=2)
+    listed = await db.scalar(select(func.now())) - timedelta(hours=12)
     await db.execute(update(WatchlistEvent).values(at=listed, created_at=listed))
     await _set(db, user, media, **{"raise": {"priority": 1}, "lower": {"priority": 3}, "move": {"tag_id": other.id}}[edit])
     assert [kind for kind, *_ in await _log(db, user, media)] == ["added"]

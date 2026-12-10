@@ -75,7 +75,7 @@ latest event and:
 - on a downgrade from `completed`, gives the first completion of the trailing run the new status
   at its own time and deletes the completions after it. A downgrade says the media was never
   finished, so it can't have been rewatched;
-- swaps on hold and dropped in place within three days of the latest event, as a correction;
+- swaps on hold and dropped in place within a day of the latest event, as a correction;
   later it logs a new event;
 - deletes a rewritten event that lands on the status before it, which takes the episodes.
 

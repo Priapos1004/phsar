@@ -163,7 +163,7 @@ async def test_a_downgrade_after_a_pause_to_the_other_status_keeps_both(rated):
 async def test_on_hold_and_dropped_swapped_soon_after_rewrite_the_event(rated):
     db, user, media = rated
     await _rate(db, user, media, ON_HOLD, 5)
-    await _age(db, 2)
+    await _age(db, 0.5)
     await _rate(db, user, media, DROPPED, 6)
     assert await _log(db, user, media) == [(DROPPED, 6)]
 
@@ -171,7 +171,7 @@ async def test_on_hold_and_dropped_swapped_soon_after_rewrite_the_event(rated):
 async def test_on_hold_and_dropped_swapped_later_are_two_events(rated):
     db, user, media = rated
     await _rate(db, user, media, ON_HOLD, 5)
-    await _age(db, 4)
+    await _age(db, 2)
     await _rate(db, user, media, DROPPED, 6)
     assert await _log(db, user, media) == [(ON_HOLD, 5), (DROPPED, 6)]
 
@@ -181,7 +181,7 @@ async def test_a_swap_undone_soon_after_leaves_the_status_before(rated):
     await _rate(db, user, media, ON_HOLD, 5)
     await _age(db, 10)
     await _rate(db, user, media, DROPPED, 6)
-    await _age(db, 1)
+    await _age(db, 0.5)
     await _rate(db, user, media, ON_HOLD, 7)
     assert await _log(db, user, media) == [(ON_HOLD, 7)]
 

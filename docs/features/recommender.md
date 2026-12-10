@@ -206,7 +206,7 @@ entry's state after the event, and for a removal the state it removed. A row tri
 path can skip it; the service turns it into the listing stretches the watchlist factors read
 (`listings_from_log`).
 
-**It merges churn.** A write within three days of the entry's last event folds into that
+**It merges churn.** A write within a day of the entry's last event folds into that
 event — dated at the write, as the change from the state before it, unless it stays an add,
 which keeps its listing's date — or deletes it when the
 entry is back where it was. A toggle or a priority changed and changed back leaves nothing, and
