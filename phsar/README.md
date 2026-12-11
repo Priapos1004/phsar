@@ -14,10 +14,13 @@ phsar/
 ├── Dockerfile
 ├── docker/
 │   └── entrypoint.sh     # applies alembic migrations before starting uvicorn
+├── db/
+│   └── Dockerfile        # the production database: PostgreSQL + pgvector
 ├── app/
 │   ├── core/
 │   │   ├── config.py
 │   │   ├── db.py
+│   │   ├── db_extensions.py
 │   │   ├── dependencies.py
 │   │   ├── job_versions.py
 │   │   ├── logging_config.py
@@ -571,6 +574,8 @@ phsar/
     ├── _helpers.py
     ├── conftest.py
     ├── test_database_guard.py
+    ├── test_db_extensions.py
+    ├── test_image_builds.py
     ├── test_migrations.py
     ├── test_readme_schema.py
     ├── test_requirements_locks.py

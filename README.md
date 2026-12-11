@@ -36,16 +36,17 @@ anything else, so name the torch lock whenever you name the runtime one
 
 ## Setup local database (recommended way)
 
-First, use [docker](https://www.docker.com/get-started/) to create a database without the need to install [postgresql](https://www.postgresql.org):
+First, use [docker](https://www.docker.com/get-started/) to create a database without the need to install [postgresql](https://www.postgresql.org). From the repository root, build the image production runs, then start it:
 
 ```
+docker build -t phsar-db phsar/db
 docker run --name anime-postgres \
   -e POSTGRES_USER=animeuser \
   -e POSTGRES_PASSWORD=animepass \
   -e POSTGRES_DB=anime_db \
   -v pgdata:/var/lib/postgresql/data \
   -p 5432:5432 \
-  -d pgvector/pgvector:pg17
+  -d phsar-db
 ```
 
 *Change `animeuser` and `animepass`*

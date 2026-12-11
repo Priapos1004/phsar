@@ -19,7 +19,7 @@ name: phsar
 
 services:
   db:
-    image: pgvector/pgvector:pg17
+    build: ./phsar/db
     environment:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -28,8 +28,10 @@ services:
       - pgdata:/var/lib/postgresql/data
     # No ports: exposed — db is internal-only on the docker network.
     # Same posture as production.
+    # Over TCP, as the backend connects: the image's first-start initialisation runs a
+    # server on the socket only, which a socket check would already call ready.
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "${DB_USER}", "-d", "${DB_NAME}"]
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "${DB_USER}", "-d", "${DB_NAME}"]
       interval: 10s
       timeout: 5s
       retries: 5

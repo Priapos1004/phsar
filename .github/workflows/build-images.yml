@@ -1,6 +1,6 @@
 name: Build & Push Images
 
-# Builds backend + frontend images on any tag matching v* (including previews
+# Builds every image in the matrix below on any tag matching v* (including previews
 # like v0.13.0-rc1) and pushes them to ghcr.io. Coolify pulls the tagged image
 # instead of building on the VM — the 2 vCPU / 4 GB VM can't survive a bun
 # SvelteKit build (OOM kill at exit code 137 after ~40 min of swap thrash).
@@ -39,6 +39,10 @@ jobs:
             context: ./phsar/frontend
             dockerfile: ./phsar/frontend/Dockerfile
             image: phsar-frontend
+          - name: db
+            context: ./phsar/db
+            dockerfile: ./phsar/db/Dockerfile
+            image: phsar-db
     steps:
       - name: Resolve version and lowercase owner
         id: ver
@@ -61,7 +65,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # Build args not declared in a given Dockerfile produce a harmless
-      # BuildKit warning — passing both here keeps the matrix symmetric.
+      # BuildKit warning — passing them all here keeps the matrix symmetric.
       # PUBLIC_API_BASE_URL is read at runtime from the container env, so it
       # is not passed here; set it on the Coolify service instead.
       - uses: docker/build-push-action@v6
@@ -86,3 +90,7 @@ jobs:
           # build instead of accumulating layer blobs.
           cache-from: type=registry,ref=ghcr.io/${{ steps.ver.outputs.owner }}/${{ matrix.image }}:buildcache
           cache-to: type=registry,ref=ghcr.io/${{ steps.ver.outputs.owner }}/${{ matrix.image }}:buildcache,mode=max
+          # A `runtime` stage that runs `apt-get upgrade` has to rebuild every time, or a cached
+          # layer ships last release's packages again; one that runs nothing rebuilds for free,
+          # so every image's last stage carries the name.
+          no-cache-filters: runtime

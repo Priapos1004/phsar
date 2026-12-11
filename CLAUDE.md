@@ -116,11 +116,12 @@ Backend and frontend must run simultaneously in separate terminals.
 
 ### Database (Docker)
 ```bash
-# Start PostgreSQL with pgvector (use credentials matching your .env)
+# Build production's database image, then start it (use credentials matching your .env)
+docker build -t phsar-db phsar/db
 docker run --name anime-postgres \
   -e POSTGRES_USER=<DB_USER> -e POSTGRES_PASSWORD=<DB_PASSWORD> \
   -e POSTGRES_DB=<DB_NAME> -v pgdata:/var/lib/postgresql/data \
-  -p 5432:5432 -d pgvector/pgvector:pg17
+  -p 5432:5432 -d phsar-db
 
 # Reset database
 rm phsar/alembic/versions/*.py
@@ -180,7 +181,9 @@ shapes covered by `rules/database.md`: **1:1 sidecars** for operational state
 `rating_search`), and **caches** (`user_visible_media`, `recommendations`).
 
 **`core/`** — cross-cutting infrastructure: `config.py` (env), `db.py` (engine),
-`dependencies.py` (JWT user dep + `require_roles()` + the cron-bearer factory),
+`db_extensions.py` (each extension brought up to its library's version, ahead of
+every migration run), `dependencies.py` (JWT user dep + `require_roles()` + the
+cron-bearer factory),
 `security.py`, `job_versions.py` (the `result_summary` version registry, and which
 of its keys the Jobs Log list projects away),
 `logging_config.py`, `maintenance.py` + `maintenance_middleware.py`.
@@ -260,13 +263,14 @@ Self-hosted on a Coolify-managed VM. Images are built in GitHub Actions and pull
 
 - **`phsar/Dockerfile`** — multi-stage backend. CPU-only torch via `requirements-torch.txt`; sentence-transformers model baked into `/opt/st-cache`; runs as non-root `phsar` (UID 1000); `/backups` created and chowned at build time so a bind-mounted host dir matches. `docker/entrypoint.sh` applies Alembic migrations before exec'ing uvicorn.
 - **`phsar/frontend/Dockerfile`** — a Node builder running bun, and a runtime of the adapter-node build and `package.json`, with no `node_modules`.
+- **`phsar/db/Dockerfile`** — the production database: the official PostgreSQL image plus PGDG's pgvector at a pinned version.
 - **`docker-compose.yml`** (repo root) — all three containers; local parity smoke-testing only, not day-to-day dev.
 
 ### Deployment flow
 
-Tag any commit with `v*` (stable `v0.13.0` or preview `v0.13.0-rc1`) and push. `build-images.yml` builds both images in parallel and pushes to `ghcr.io/priapos1004/phsar-{backend,frontend}:<tag>`. In Coolify, point each service at the new image tag and redeploy.
+Tag any commit with `v*` (stable `v0.13.0` or preview `v0.13.0-rc1`) and push. `build-images.yml` builds each image in its matrix in parallel and pushes it to `ghcr.io/priapos1004/phsar-<name>:<tag>`. In Coolify, point each service at the new image tag and redeploy, the database first. Every build applies Debian's and PGDG's latest fixes, so moving the database each release keeps it patched; its data stays in its volume, so a redeploy is a restart, not a restore. A restart under a running backend fails each pooled connection once, which the backend's redeploy right after replaces.
 
-Move both images to the same tag whenever a release changes an API **response shape** rather than only adding to it. The frontend is typed against the backend's DTOs with no version negotiation between them, so a mixed pair breaks the affected page outright instead of degrading. An addition is safe in one direction only — a frontend reading a new field breaks against the old backend — so deploy the backend first.
+Move the backend and frontend to the same tag whenever a release changes an API **response shape** rather than only adding to it. The frontend is typed against the backend's DTOs with no version negotiation between them, so a mixed pair breaks the affected page outright instead of degrading. An addition is safe in one direction only — a frontend reading a new field breaks against the old backend — so deploy the backend before the frontend.
 
 ### Backups — operations
 
@@ -307,7 +311,7 @@ the price of pre-PR feedback. Cancelling is disabled on `main`, where it would l
 the branch the README badges track sitting on a cancelled status.
 
 - **Backend Lint** (`backend-lint.yml`): `ruff check .` in `phsar/`
-- **Backend Tests** (`backend-test.yml`): `mypy` then `pytest` against a pgvector service container — the type check lives in this job because it needs SQLAlchemy's and Pydantic's own types, which only this job installs. pytest builds its database by replaying the migration chain and runs **`alembic check`** against it (`.claude/rules/database.md` says what that guards). pytest runs fewer workers than the runner has vCPUs, and the job caches what it would otherwise rebuild every run
+- **Backend Tests** (`backend-test.yml`): `mypy` then `pytest` against the database image built from `phsar/db` — the type check lives in this job because it needs SQLAlchemy's and Pydantic's own types, which only this job installs. pytest builds its database by replaying the migration chain and runs **`alembic check`** against it (`.claude/rules/database.md` says what that guards). pytest runs fewer workers than the runner has vCPUs, and the job caches what it would otherwise rebuild every run
 - **Frontend Check** (`frontend-check.yml`): `bun run check` + `bun run test` + `bun run build`. The build step is not redundant with the type check — `svelte-check` reads sources, and only a real adapter-node build proves the bundle still comes out
 - **Commit Gate** (`gate.yml`): `.claude/hooks/test-gate.sh`, on `.claude/**`. Its own workflow because the suite needs no project toolchain — it drives the hook against the checked-out tree on whatever the runner ships — and because a red result here means something other than a lint failure
 - **Build & Push Images** (`build-images.yml`): builds + pushes to ghcr.io — tag push (`v*`) or manual dispatch. No cancellation: a tag build must never be superseded

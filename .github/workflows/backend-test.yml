@@ -7,12 +7,14 @@ on:
       - 'phsar/**'
       - '!phsar/frontend/**'
       # Frontend files a backend test reads — a later pattern re-includes them.
+      - 'phsar/frontend/Dockerfile'
       - 'phsar/frontend/USER_FLOWS.md'
       - 'phsar/frontend/src/lib/stores/browseRefinements.ts'
       - 'phsar/frontend/src/lib/utils/ratingLimits.ts'
       - 'phsar/frontend/src/lib/utils/search.ts'
       - 'phsar/frontend/src/tests/fixtures/readiness-cases.json'
       - '.github/workflows/backend-test.yml'
+      - '.github/workflows/build-images.yml'
   pull_request:
 
 permissions:
@@ -25,21 +27,6 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: pgvector/pgvector:pg17
-        env:
-          POSTGRES_USER: testuser
-          POSTGRES_PASSWORD: testpassword
-          POSTGRES_DB: testdb
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U testuser -d testdb"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
 
     defaults:
       run:
@@ -60,6 +47,15 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
+
+    # The image production runs, built from this commit, so a pull request tests its own
+    # phsar/db, and a pin that no longer installs fails here rather than at the release.
+    # Not a service container: those start from a registry image, before any step runs.
+    - name: Start the database
+      run: |
+        docker build -t phsar-db db
+        docker run -d -p 5432:5432 -e POSTGRES_USER="$DB_USER" \
+          -e POSTGRES_PASSWORD="$DB_PASSWORD" -e POSTGRES_DB="$DB_NAME" phsar-db
 
     - name: Set up Python
       id: python
@@ -128,6 +124,11 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y postgresql-client-17
         echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+    # Over TCP: the image's first-start initialisation runs a server on the socket only, and
+    # restarts it before the port opens.
+    - name: Wait for the database
+      run: timeout 60 sh -c 'until pg_isready -q -h "$DB_HOST" -p "$DB_PORT"; do sleep 1; done'
 
     - name: Type check
       run: mypy
