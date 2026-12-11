@@ -2,8 +2,8 @@
 # compiled from it with every transitive package pinned and hashed, so a rebuild installs
 # exactly the tree that was tested. After editing a pin, recompile requirements-torch.txt,
 # this file's lock and requirements-dev.txt, in that order (each constrains the next), each
-# with the command in its own header, run from this directory: pyproject.toml carries the
-# settings every lock shares. A test fails while a pin here and its lock disagree.
+# with the command in its own header, run from this directory: uv.toml carries the settings
+# every lock shares. A test fails while a pin here and its lock disagree.
 -c requirements-torch.txt
 numpy==2.5.3
 # [asyncio] declares greenlet, which SQLAlchemy otherwise installs only on some

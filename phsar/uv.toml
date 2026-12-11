@@ -1,0 +1,18 @@
+# Read by every `uv pip` command run from this directory: the compiles that write the
+# requirements locks, and the installs that read them. A file of its own rather than a table
+# in pyproject.toml, so the image build copies only these settings, and a lint or type-check
+# edit leaves its install layers cached.
+# Not the Python version: an install would read it too, and pick wheels for it whatever
+# Python runs the install. Each lock's compile command, in its header, names it instead.
+[pip]
+# One lock for every platform, macOS wheels included.
+universal = true
+generate-hashes = true
+# PyTorch's index serves torch's CPU build. PyPI, as the extra index, ranks first, so a
+# version both carry comes with PyPI's full list of wheels.
+index-url = "https://download.pytorch.org/whl/cpu"
+extra-index-url = ["https://pypi.org/simple"]
+# PyTorch's index also mirrors torch's dependencies, and its copies lag. This takes each
+# package's newest version across both; the default stops at the first index that carries
+# a package, and for torch that is PyPI, which has no CPU build.
+index-strategy = "unsafe-best-match"

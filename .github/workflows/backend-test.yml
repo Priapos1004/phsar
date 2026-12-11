@@ -72,16 +72,26 @@ jobs:
       uses: actions/cache@v4
       with:
         path: .venv
-        key: venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('phsar/requirements*.txt') }}
+        key: venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('phsar/requirements*.txt', 'phsar/uv.toml') }}
 
-    # The same locks and hash checks as the image. Torch's lock names PyTorch's index, which
-    # pip, given one line for all three, would search for every package.
+    # The action bundles checksums only for the uv releases it predates; this one is the
+    # x86_64 Linux build's. No cache of its own: the virtualenv's above covers the install.
+    - name: Set up uv
+      if: steps.venv.outputs.cache-hit != 'true'
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: '0.13.14'
+        checksum: 7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595
+        enable-cache: false
+
+    # The same locks, hash checks and uv.toml as the image, synced in one call as README's
+    # install says.
     - name: Install dependencies
       if: steps.venv.outputs.cache-hit != 'true'
       run: |
-        python -m venv ../.venv
-        ../.venv/bin/pip install --require-hashes -r requirements-torch.txt
-        ../.venv/bin/pip install --require-hashes -r requirements.txt -r requirements-dev.txt
+        uv venv ../.venv --python "${{ steps.python.outputs.python-path }}"
+        uv pip sync --python ../.venv --require-hashes \
+          requirements-torch.txt requirements.txt requirements-dev.txt
 
     - name: Use the virtualenv
       run: echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"

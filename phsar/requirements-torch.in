@@ -1,6 +1,7 @@
 # CPU-only torch, from PyTorch's own index (~190 MB, against ~890 MB for the default CUDA
-# build). A lock of its own because of that index: this lock alone names it, for pip, and
-# the runtime lock leaves torch out, so the two install together or this one first.
+# build). A lock of its own for the image's torch layer (the Dockerfile says why). The
+# runtime lock leaves torch out, so whatever installs it names this lock too: a sync
+# removes what it is not given, and a hash-checked install wants torch's hash.
 # No `+cpu` label on the pin: the index already guarantees the CPU build, and macOS
 # wheels there carry no label, which a labelled pin refuses to match.
 # torch runs the embedding model, so a bump follows the transformers pin's note in

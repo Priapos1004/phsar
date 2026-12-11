@@ -560,6 +560,7 @@ phsar/
 ├── requirements-torch.txt  # its lock
 ├── requirements.in         # runtime pins; its header says how to recompile
 ├── requirements.txt        # its lock
+├── uv.toml                 # uv settings every lock shares, read by compile and install
 ├── scripts/
 │   ├── audit_cross_franchise.py
 │   ├── audit_relation_backfill.py

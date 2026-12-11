@@ -42,23 +42,6 @@ extend-immutable-calls = [
     "fastapi.Security",
 ]
 
-# Read by every `uv pip` command run from this directory: the compiles that write the
-# requirements locks, and the installs that read them. Each lock's header carries only
-# the flags particular to it.
-[tool.uv.pip]
-# One lock for every platform, resolved for the image's Python, macOS wheels included.
-universal = true
-python-version = "3.12"
-generate-hashes = true
-# PyTorch's index serves torch's CPU build. PyPI, as the extra index, ranks first, so a
-# version both carry comes with PyPI's full list of wheels.
-index-url = "https://download.pytorch.org/whl/cpu"
-extra-index-url = ["https://pypi.org/simple"]
-# PyTorch's index also mirrors torch's dependencies, and its copies lag. This takes each
-# package's newest version across both; the default stops at the first index that carries
-# a package, and for torch that is PyPI, which has no CPU build.
-index-strategy = "unsafe-best-match"
-
 [tool.mypy]
 python_version = "3.12"
 files = ["app"]

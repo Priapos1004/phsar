@@ -26,11 +26,18 @@ ENV NODE_ENV=production \
     PORT=3000 \
     PUBLIC_APP_VERSION=${PUBLIC_APP_VERSION}
 
+# `upgrade` brings in the fixes Debian publishes between two base-image rebuilds. npm
+# uninstalls itself: the app never runs it, and it bundles packages of its own.
+RUN apt-get update && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm uninstall -g --no-update-notifier npm \
+    && rm -rf /root/.npm
+
 # The node image ships with a non-root "node" user at UID 1000 — reuse it
 # rather than creating a new user.
 WORKDIR /app
 
-# No node_modules, so the image carries no package a scan could flag. That rests on
+# No node_modules, so the app brings no package of its own. That rests on
 # .claude/rules/frontend.md's "Every package is a devDependency". package.json stays for
 # its `"type": "module"`, which is what lets node load the build as ESM.
 COPY --from=builder --chown=node:node /build/build ./build

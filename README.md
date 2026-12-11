@@ -20,8 +20,8 @@ source .venv/bin/activate
 
 ### Install necessary libraries in environment
 
-Run one of these in the `phsar/` folder, where `pyproject.toml` carries the settings uv
-needs to read the locks, and again whenever a lock changes:
+Run one of these in the `phsar/` folder, where `uv.toml` carries the settings uv needs
+to read the locks, and again whenever a lock changes:
 
 ```
 # the app
