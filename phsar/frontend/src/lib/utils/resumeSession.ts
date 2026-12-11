@@ -19,14 +19,13 @@
  */
 import { get } from 'svelte/store';
 import { browser } from '$app/env';
-import { match } from '$app/paths';
 import type { ReadonlyURL } from '$app/state';
 import { token } from '#lib/stores/auth.ts';
 import {
 	restoreAllPersistedFilters,
 	snapshotAllPersistedFilters,
 } from '#lib/stores/persistedFilter.ts';
-import { loginUrlReturningTo } from '#lib/utils/returnTo.ts';
+import { loginUrlReturningTo, type ResolvedNext } from '#lib/utils/returnTo.ts';
 import { subFromToken } from '#lib/utils/sessionTimeout.ts';
 
 const RESUME_KEY = 'phsar.resume';
@@ -164,11 +163,7 @@ export function captureReturnTarget(url: ReadonlyURL): string {
  * than on the last person's page. Here rather than in the auth pages because it
  * is a policy, and a third entry point must not be able to omit it by writing a
  * plainer `goto`.
- *
- * A `next` no route matches lands on `/` too: `goto` rejects such a path, which
- * would leave a user who has just signed in looking at the form.
  */
-export async function landAfterAuth(accessToken: string, next: string | null): Promise<string> {
-	if (consumeResume(subFromToken(accessToken)) === 'foreign' || !next) return '/';
-	return (await match(next)) ? next : '/';
+export function landAfterAuth(accessToken: string, next: ResolvedNext | null): string {
+	return consumeResume(subFromToken(accessToken)) === 'foreign' ? '/' : (next ?? '/');
 }

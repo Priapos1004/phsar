@@ -8,7 +8,6 @@
  * captured for someone else.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { match } from '$app/paths';
 import { get } from 'svelte/store';
 import {
 	createPersistedFilter,
@@ -24,6 +23,7 @@ import {
 	landAfterAuth,
 	stashResume,
 } from '#lib/utils/resumeSession.ts';
+import type { ResolvedNext } from '#lib/utils/returnTo.ts';
 import { fakeJwt } from './fixtures/jwt.ts';
 
 interface Demo {
@@ -210,56 +210,51 @@ describe('captureReturnTarget', () => {
 });
 
 describe('landAfterAuth', () => {
+	// What `resolveNext` would hand over; resolving is return-to.test.ts's subject.
+	const resolved = (path: string) => path as ResolvedNext;
+
 	beforeEach(() => {
 		sessionStorage.clear();
 		resetAllPersistedFilters();
 	});
 
-	it('sends the same user back to their next, filters restored', async () => {
+	it('sends the same user back to their next, filters restored', () => {
 		demo.set(FILLED);
 		expireSessionFor('sam');
 
-		expect(await landAfterAuth(fakeJwt({ sub: 'sam' }), '/watchlist')).toBe('/watchlist');
+		expect(landAfterAuth(fakeJwt({ sub: 'sam' }), resolved('/watchlist'))).toBe('/watchlist');
 		expect(get(demo)).toEqual(FILLED);
 	});
 
 	// The coupling this function exists to own: a foreign stash invalidates the
 	// route captured beside it, not just the filters.
-	it('sends a different user home, dropping the next captured for someone else', async () => {
+	it('sends a different user home, dropping the next captured for someone else', () => {
 		demo.set(FILLED);
 		expireSessionFor('sam');
 
-		expect(await landAfterAuth(fakeJwt({ sub: 'alex' }), '/watchlist')).toBe('/');
+		expect(landAfterAuth(fakeJwt({ sub: 'alex' }), resolved('/watchlist'))).toBe('/');
 		expect(get(demo)).toEqual(DEFAULTS);
 	});
 
 	// Stale keeps the route — this is what lets a shared link work the next day.
-	it('keeps the next for the same user past the TTL', async () => {
+	it('keeps the next for the same user past the TTL', () => {
 		vi.useFakeTimers();
 		expireSessionFor('sam');
 		vi.advanceTimersByTime(THREE_HOURS + 1);
 
-		expect(await landAfterAuth(fakeJwt({ sub: 'sam' }), '/watchlist')).toBe('/watchlist');
+		expect(landAfterAuth(fakeJwt({ sub: 'sam' }), resolved('/watchlist'))).toBe('/watchlist');
 	});
 
-	it('honours a next with no stash at all — the shared-link case', async () => {
-		expect(await landAfterAuth(fakeJwt({ sub: 'sam' }), '/anime?uuid=abc')).toBe('/anime?uuid=abc');
+	it('honours a next with no stash at all — the shared-link case', () => {
+		expect(landAfterAuth(fakeJwt({ sub: 'sam' }), resolved('/anime?uuid=abc'))).toBe('/anime?uuid=abc');
 	});
 
-	it.each([
-		['no next is offered', null, '/'],
-		['an undecodable token arrives', null, '/'],
-	])('falls back to home when %s', async (_label, next, expected) => {
-		expect(await landAfterAuth(fakeJwt({ sub: 'sam' }), next)).toBe(expected);
+	it('falls back to home when no next is offered', () => {
+		expect(landAfterAuth(fakeJwt({ sub: 'sam' }), null)).toBe('/');
 	});
 
-	it('sends a next no route matches home', async () => {
-		vi.mocked(match).mockResolvedValueOnce(null);
-		expect(await landAfterAuth(fakeJwt({ sub: 'sam' }), '/no-such-page')).toBe('/');
-	});
-
-	it('treats an undecodable token as a stranger', async () => {
+	it('treats an undecodable token as a stranger', () => {
 		expireSessionFor('sam');
-		expect(await landAfterAuth('not-a-jwt', '/watchlist')).toBe('/');
+		expect(landAfterAuth('not-a-jwt', resolved('/watchlist'))).toBe('/');
 	});
 });

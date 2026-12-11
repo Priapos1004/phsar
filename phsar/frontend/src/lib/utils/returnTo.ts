@@ -12,6 +12,7 @@
  * `next` is attacker-controlled — it arrives in a URL anyone can hand a user —
  * so it is untrusted input on the way in, however it was produced.
  */
+import { match } from '$app/paths';
 import type { ReadonlyURL } from '$app/state';
 
 /** The pages that ASK for credentials, as opposed to the ones that need them. */
@@ -45,9 +46,8 @@ const MAX_RETURN_PATH_LENGTH = 1800;
  * normalises `\` to `/` in the authority position, so `/\evil.com` navigates
  * off-site while passing that test.
  *
- * Whether the path names a real route is `landAfterAuth`'s question, answered by the
- * router's own table (`match`). The boundary here is the origin — a same-origin path
- * can do nothing the user could not do by typing it.
+ * Whether the path names a real route is `resolveNext`'s question. The boundary here is
+ * the origin — a same-origin path can do nothing the user could not do by typing it.
  */
 export function safeReturnPath(raw: string | null | undefined, origin: string): string | null {
 	if (!raw || raw.length > MAX_RETURN_PATH_LENGTH) return null;
@@ -58,6 +58,27 @@ export function safeReturnPath(raw: string | null | undefined, origin: string): 
 		// The hash is dropped rather than carried: no route reads one, and
 		// preserving it would hand back a fragment nothing here validated.
 		return `${resolved.pathname}${resolved.search}`;
+	} catch {
+		return null;
+	}
+}
+
+/** A `next` that `resolveNext` passed. `landAfterAuth` accepts nothing else. */
+export type ResolvedNext = string & { readonly __brand: 'ResolvedNext' };
+
+/**
+ * The `next` an auth page acts on: a safe path that names a route, or null.
+ *
+ * Everything an auth page derives from `next` reads this one answer, so a `next` no route
+ * matches counts as no `next` everywhere, instead of being promised on the card and then
+ * dropped at the landing (`goto` rejects such a path). A path the router
+ * cannot decode counts as unmatched rather than failing the page.
+ */
+export async function resolveNext(url: ReadonlyURL): Promise<ResolvedNext | null> {
+	const path = safeReturnPath(url.searchParams.get('next'), url.origin);
+	if (!path) return null;
+	try {
+		return (await match(path)) ? (path as ResolvedNext) : null;
 	} catch {
 		return null;
 	}

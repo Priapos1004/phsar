@@ -1,11 +1,11 @@
 <script lang="ts">
     import { goto } from '$app/navigation';
-    import { page } from '$app/state';
+    import type { PageProps } from './$types';
     import { token } from '#lib/stores/auth.ts';
     import { fly } from 'svelte/transition';
     import { api, ApiError } from '#lib/api.ts';
     import type { TokenResponse } from '#lib/types/api.ts';
-    import { describeReturn, safeReturnPath, urlWithNext } from '#lib/utils/returnTo.ts';
+    import { describeReturn, urlWithNext } from '#lib/utils/returnTo.ts';
     import { landAfterAuth } from '#lib/utils/resumeSession.ts';
     import { Button } from '#lib/components/ui/button/index.ts';
     import { Input } from '#lib/components/ui/input/index.ts';
@@ -19,7 +19,8 @@
     const PASSWORD_MAX = 128;
 
     // Carried here by the login page's Register link, which argues why.
-    let next = $derived(safeReturnPath(page.url.searchParams.get('next'), page.url.origin));
+    let { data }: PageProps = $props();
+    let next = $derived(data.next);
 
     let registrationToken = $state('');
     let username = $state('');
@@ -57,15 +58,15 @@
 
         loading = true;
         try {
-            const data = await api.post<TokenResponse>('/auth/register', {
+            const tokens = await api.post<TokenResponse>('/auth/register', {
                 registration_token: registrationToken,
                 username,
                 password,
             });
-            token.set(data.access_token);
+            token.set(tokens.access_token);
             // A brand-new account never matches a stash owner, so landAfterAuth is
             // also what stops it inheriting the previous user's filters.
-            goto(await landAfterAuth(data.access_token, next), { replace: true });
+            goto(landAfterAuth(tokens.access_token, next), { replace: true });
         } catch (err) {
             if (err instanceof ApiError) {
                 error = err.detail;

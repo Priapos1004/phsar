@@ -425,13 +425,15 @@ phsar/
 │   │   │   │   └── add/
 │   │   │   │       └── +page.svelte
 │   │   │   ├── login/
-│   │   │   │   └── +page.svelte
+│   │   │   │   ├── +page.svelte
+│   │   │   │   └── +page.ts
 │   │   │   ├── media/
 │   │   │   │   └── +page.svelte
 │   │   │   ├── ratings/
 │   │   │   │   └── +page.svelte
 │   │   │   ├── register/
-│   │   │   │   └── +page.svelte
+│   │   │   │   ├── +page.svelte
+│   │   │   │   └── +page.ts
 │   │   │   ├── search/
 │   │   │   │   ├── +page.svelte
 │   │   │   │   └── all/
@@ -470,6 +472,7 @@ phsar/
 │   │       ├── dev-dependencies.test.ts
 │   │       ├── discover-moods.test.ts
 │   │       ├── dismissed-decisions-section.test.ts
+│   │       ├── env.test.ts
 │   │       ├── filter-lifecycle.test.ts
 │   │       ├── format-string.test.ts
 │   │       ├── galaxy-view.test.ts

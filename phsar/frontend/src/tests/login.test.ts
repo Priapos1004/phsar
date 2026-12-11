@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import { goto } from '$app/navigation';
-import { page, type ReadonlyURL } from '$app/state';
 import LoginPage from '../routes/login/+page.svelte';
 import { fakeJwt } from './fixtures/jwt.ts';
+import type { ResolvedNext } from '#lib/utils/returnTo.ts';
 
 // Mock the auth store
 vi.mock('#lib/stores/auth.ts', async () => {
@@ -13,20 +13,18 @@ vi.mock('#lib/stores/auth.ts', async () => {
 
 const tokenFor = (sub: string) => fakeJwt({ sub, role: 'user' });
 
-/** Point the mocked `page` at a /login URL, optionally carrying a `next`. */
-function atLoginUrl(next?: string) {
-	const url = new URL('http://localhost:5173/login');
-	if (next) url.searchParams.set('next', next);
-	(page as { url: ReadonlyURL }).url = url;
+/** Render the page as its load leaves it: `next` already resolved, or null. */
+function renderLogin(next: string | null = null) {
+	return render(LoginPage, { props: { params: {}, data: { next: next as ResolvedNext | null } } });
 }
 
 /** Fill the form and submit, with the server answering `sub`'s token. */
-async function signIn(sub = 'sam') {
+async function signIn(sub = 'sam', next: string | null = null) {
 	globalThis.fetch = vi.fn().mockResolvedValueOnce({
 		ok: true,
 		json: () => Promise.resolve({ access_token: tokenFor(sub) }),
 	});
-	render(LoginPage);
+	renderLogin(next);
 	await fireEvent.input(screen.getByLabelText('Username'), { target: { value: sub } });
 	await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'secret' } });
 	await fireEvent.click(screen.getByRole('button', { name: 'Login' }));
@@ -38,7 +36,6 @@ describe('Login page', () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();
 		sessionStorage.clear();
-		atLoginUrl();
 	});
 
 	afterEach(() => {
@@ -46,7 +43,7 @@ describe('Login page', () => {
 	});
 
 	it('renders login form with username, password, and submit button', () => {
-		render(LoginPage);
+		renderLogin();
 
 		expect(screen.getByLabelText('Username')).toBeInTheDocument();
 		expect(screen.getByLabelText('Password')).toBeInTheDocument();
@@ -54,19 +51,19 @@ describe('Login page', () => {
 	});
 
 	it('renders heading', () => {
-		render(LoginPage);
+		renderLogin();
 		expect(screen.getByRole('heading', { name: 'Login' })).toBeInTheDocument();
 	});
 
 	it('username input accepts text', async () => {
-		render(LoginPage);
+		renderLogin();
 		const input = screen.getByLabelText('Username') as HTMLInputElement;
 		await fireEvent.input(input, { target: { value: 'testuser' } });
 		expect(input.value).toBe('testuser');
 	});
 
 	it('password input is type password', () => {
-		render(LoginPage);
+		renderLogin();
 		const input = screen.getByLabelText('Password') as HTMLInputElement;
 		expect(input.type).toBe('password');
 	});
@@ -77,7 +74,7 @@ describe('Login page', () => {
 			json: () => Promise.resolve({ detail: 'Invalid credentials' }),
 		});
 
-		render(LoginPage);
+		renderLogin();
 		const usernameInput = screen.getByLabelText('Username');
 		const passwordInput = screen.getByLabelText('Password');
 		const submitBtn = screen.getByRole('button', { name: 'Login' });
@@ -95,7 +92,7 @@ describe('Login page', () => {
 	it('shows generic error on network failure', async () => {
 		globalThis.fetch = vi.fn().mockRejectedValueOnce(new Error('Network error'));
 
-		render(LoginPage);
+		renderLogin();
 		await fireEvent.input(screen.getByLabelText('Username'), { target: { value: 'user' } });
 		await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'pass' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Login' }));
@@ -111,7 +108,7 @@ describe('Login page', () => {
 			json: () => Promise.resolve({ access_token: 'jwt-token' }),
 		});
 
-		render(LoginPage);
+		renderLogin();
 		await fireEvent.input(screen.getByLabelText('Username'), { target: { value: 'admin' } });
 		await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'secret' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Login' }));
@@ -134,7 +131,6 @@ describe('Login page — returning to where the user was', () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();
 		sessionStorage.clear();
-		atLoginUrl();
 	});
 
 	afterEach(() => {
@@ -149,47 +145,35 @@ describe('Login page — returning to where the user was', () => {
 	});
 
 	it('returns to a valid next', async () => {
-		atLoginUrl('/anime?uuid=abc&from=watchlist');
-		await signIn();
+		await signIn('sam', '/anime?uuid=abc&from=watchlist');
 		await vi.waitFor(() =>
 			expect(goto).toHaveBeenCalledWith('/anime?uuid=abc&from=watchlist', { replace: true }),
 		);
 	});
 
-	// One representative off-origin value — that the page really routes `next`
-	// through the validator. return-to.test.ts owns the full rejection set.
-	it('ignores an off-origin next and goes home', async () => {
-		atLoginUrl('https://evil.example/steal');
-		await signIn();
-		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replace: true }));
-	});
-
-	// Likewise one case for the verdict coupling; resume-session.test.ts owns the
-	// foreign/stale/none matrix behind it.
+	// One case for the verdict coupling; resume-session.test.ts owns every verdict
+	// behind it.
 	it('drops next when the stash belongs to another user', async () => {
 		sessionStorage.setItem(
 			'phsar.resume',
 			JSON.stringify({ v: 1, owner: 'alex', at: Date.now(), filters: {} }),
 		);
-		atLoginUrl('/watchlist?tab=stats');
-		await signIn('sam');
+		await signIn('sam', '/watchlist?tab=stats');
 		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replace: true }));
 	});
 
 	it('names the destination so a link recipient knows why they got a form', async () => {
-		atLoginUrl('/anime?uuid=abc');
-		render(LoginPage);
+		renderLogin('/anime?uuid=abc');
 		expect(screen.getByText(/After signing in you'll be taken to the anime page/)).toBeInTheDocument();
 	});
 
 	it('says nothing when the user simply came to sign in', () => {
-		render(LoginPage);
+		renderLogin();
 		expect(screen.queryByText(/After signing in/)).not.toBeInTheDocument();
 	});
 
 	it('carries next across to the register link', () => {
-		atLoginUrl('/anime?uuid=abc');
-		render(LoginPage);
+		renderLogin('/anime?uuid=abc');
 		expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute(
 			'href',
 			`/register?next=${encodeURIComponent('/anime?uuid=abc')}`,

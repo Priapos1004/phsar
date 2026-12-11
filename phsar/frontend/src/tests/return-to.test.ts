@@ -7,10 +7,21 @@
  * typed their password to a page of someone else's choosing, from a URL that
  * looks like the real site right up to the redirect.
  */
-import { describe, it, expect } from 'vitest';
-import { describeReturn, loginUrlReturningTo, safeReturnPath } from '#lib/utils/returnTo.ts';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { match } from '$app/paths';
+import {
+	describeReturn,
+	loginUrlReturningTo,
+	resolveNext,
+	safeReturnPath,
+	urlWithNext,
+} from '#lib/utils/returnTo.ts';
+import { load as loginLoad } from '../routes/login/+page.ts';
+import { load as registerLoad } from '../routes/register/+page.ts';
 
 const ORIGIN = 'https://phsar.test';
+
+const loginWith = (next: string) => new URL(urlWithNext('/login', next), ORIGIN);
 
 describe('safeReturnPath', () => {
 	it('accepts a same-origin path and keeps its query string', () => {
@@ -93,6 +104,47 @@ describe('loginUrlReturningTo', () => {
 		const url = new URL(`${ORIGIN}/watchlist?tab=stats`);
 		const next = new URL(loginUrlReturningTo(url), ORIGIN).searchParams.get('next');
 		expect(safeReturnPath(next, ORIGIN)).toBe('/watchlist?tab=stats');
+	});
+});
+
+describe('resolveNext', () => {
+	beforeEach(() => {
+		vi.mocked(match).mockClear();
+	});
+
+	it('keeps a safe path that names a route, asking the router about that path', async () => {
+		expect(await resolveNext(loginWith('/anime?uuid=abc#x'))).toBe('/anime?uuid=abc');
+		expect(match).toHaveBeenCalledWith('/anime?uuid=abc');
+	});
+
+	it('drops a path no route matches', async () => {
+		vi.mocked(match).mockResolvedValueOnce(null);
+		expect(await resolveNext(loginWith('/quark'))).toBeNull();
+	});
+
+	it('drops a path the router cannot decode instead of failing the page', async () => {
+		vi.mocked(match).mockRejectedValueOnce(new URIError('URI malformed'));
+		expect(await resolveNext(loginWith('/%E0%A4%A'))).toBeNull();
+	});
+
+	it('drops an off-origin next before the router sees it', async () => {
+		expect(await resolveNext(loginWith('https://evil.example/steal'))).toBeNull();
+		expect(match).not.toHaveBeenCalled();
+	});
+
+	it('is null without a next', async () => {
+		expect(await resolveNext(new URL(`${ORIGIN}/login`))).toBeNull();
+	});
+});
+
+// One case per page — that its load really goes through resolveNext; the rest is above.
+describe.each([
+	['login', loginLoad],
+	['register', registerLoad],
+])('the %s page load', (_name, load) => {
+	it('hands the page the resolved next', async () => {
+		vi.mocked(match).mockResolvedValueOnce(null);
+		expect(await load({ url: loginWith('/quark') } as never)).toEqual({ next: null });
 	});
 });
 

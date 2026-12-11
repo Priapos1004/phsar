@@ -5,10 +5,11 @@ SvelteKit + Svelte 5 runes + Tailwind 4 + shadcn-svelte. Loaded on top of root [
 ## routes/
 
 One page per directory. SSR is on (adapter-node defaults, nothing opts out), but all
-*data loading* is client-side: there are no `+page.server.ts` loads and the only
-`+layout.ts` is the root navigation guard, which returns early off the browser. What a
-page *does* for a user is specified in [USER_FLOWS.md](USER_FLOWS.md); why it is built
-the way it is sits in the page itself.
+*data loading* is client-side: there are no `+page.server.ts` loads, the only
+`+layout.ts` is the root navigation guard, which returns early off the browser, and the
+auth pages' `+page.ts` only resolves their `?next=`. What a page *does* for a user is
+specified in [USER_FLOWS.md](USER_FLOWS.md); why it is built the way it is sits in the
+page itself.
 
 | Route | Worth knowing before editing |
 |---|---|

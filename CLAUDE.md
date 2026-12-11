@@ -248,7 +248,8 @@ session. Two points govern the rest:
 to `config.py` means adding it there.
 
 **Frontend, runtime** — set as container ENV in production. `phsar/frontend/src/env.ts`
-is the single list, each with what it is for and the fallback local dev runs on.
+is the single list: what each is for, the fallback local dev runs on, and the ones a
+production server refuses to start without.
 
 ## Deployment
 

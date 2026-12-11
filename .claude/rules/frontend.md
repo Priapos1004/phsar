@@ -289,10 +289,10 @@ was simply never captured.
 A deliberate departure stays bare: the next person at this browser is not owed the
 last person's page.
 
-Consuming a `next` goes through `safeReturnPath`, always — it is a URL anyone can hand
-a user, so an off-origin value is an open redirect pointed at someone who has just
-typed their password. `landAfterAuth` is the only thing that should decide where a
-successful sign-in lands; a plainer `goto` there silently drops that check.
+Consuming a `next` goes through `resolveNext`, always — it is a URL anyone can hand a
+user, so an off-origin value is an open redirect pointed at someone who has just typed
+their password. A successful sign-in lands wherever `landAfterAuth` says, never through
+a plainer `goto`.
 
 ## Restricted accounts lose the action, not the affordance
 
