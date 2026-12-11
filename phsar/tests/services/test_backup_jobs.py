@@ -15,7 +15,7 @@ test_backup_subprocess_failures.py uses, so no real Postgres install is
 required.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
@@ -322,7 +322,7 @@ async def test_worker_does_not_bracket_maintenance_for_backup(
         return BackupMetadata(
             filename="phsar-19700101-000000.dump",
             size_bytes=1024,
-            created_at=datetime(1970, 1, 1, tzinfo=timezone.utc),
+            created_at=datetime(1970, 1, 1, tzinfo=UTC),
             integrity=BackupIntegrity.ok,
             source=source,
         )
@@ -358,7 +358,7 @@ def _listed(status: BackupStatus, **over) -> BackupMetadata:
     return BackupMetadata(
         filename=over.pop("filename", "phsar-19700101-000000-cron.dump"),
         size_bytes=1,
-        created_at=datetime(1970, 1, 1, tzinfo=timezone.utc),
+        created_at=datetime(1970, 1, 1, tzinfo=UTC),
         integrity=over.pop("integrity", BackupIntegrity.ok),
         source=over.pop("source", BackupSource.cron),
         status=status,

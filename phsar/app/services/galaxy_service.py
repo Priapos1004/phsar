@@ -52,7 +52,7 @@ NEIGHBOURS = 8
 SHARED_SHOWN = 5
 SHARED_CHANCE_MAX = 0.25
 
-# Every library a fit's pickle references, pinned in requirements.txt.
+# Every library a fit's pickle references, pinned in requirements.in.
 _PICKLED = ("umap-learn", "pynndescent", "hdbscan", "scikit-learn", "scipy", "numba", "joblib", "numpy")
 
 

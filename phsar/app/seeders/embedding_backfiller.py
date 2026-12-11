@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -220,5 +220,5 @@ async def sync_vectors_and_map(db: AsyncSession) -> None:
     if await embeddings_are_stale(db):
         await reembed_all_embeddings(db)
         await galaxy_service.vectors_reembedded(db)
-    await galaxy_service.ensure_map(db, now=datetime.now(timezone.utc))
+    await galaxy_service.ensure_map(db, now=datetime.now(UTC))
     await galaxy_service.place_unplaced(db)

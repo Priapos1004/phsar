@@ -3,10 +3,13 @@ from datetime import timedelta
 
 import jwt
 import pytest
+from argon2 import PasswordHasher
 
 from app.core.config import settings
-from app.core.security import create_access_token
+from app.core.security import create_access_token, needs_rehash, verify_password
+from app.daos.user_dao import UserDAO
 from app.models.users import RoleType
+from app.services.auth_service import create_user
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +88,36 @@ async def test_login_with_wrong_password(client, create_user_with_role):
     login_resp = await login_user(client, "wrongpassuser", "wrongpass")
     assert login_resp.status_code == 401
     logger.debug(f"Wrong password login response: {login_resp.json()}")
+
+# Written by passlib's argon2 handler, the format every stored hash of an existing account is in.
+PASSLIB_HASH = "$argon2id$v=19$m=65536,t=3,p=4$4BzjXIuxttaa815rTUlJ6Q$Br+I1by5fH+RtLWqeJTQQ6Qy9RiAj6R/6seATCD4kII"
+PASSLIB_PASSWORD = "a passlib-era password"
+
+
+async def test_a_passlib_hash_still_signs_in(client, db_session):
+    await create_user(db_session, "passlibuser", PASSLIB_HASH, RoleType.User)
+
+    assert (await login_user(client, "passlibuser", PASSLIB_PASSWORD)).status_code == 200
+    assert (await login_user(client, "passlibuser", "not it")).status_code == 401
+
+
+async def test_a_hash_under_weaker_parameters_is_rewritten_at_login(client, db_session):
+    weak = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1).hash("weakpass")
+    await create_user(db_session, "weakhashuser", weak, RoleType.User)
+
+    assert (await login_user(client, "weakhashuser", "weakpass")).status_code == 200
+    user = await UserDAO().get_by_username(db_session, "weakhashuser")
+    assert user is not None
+    stored = user.hashed_password
+    assert stored != weak
+    assert verify_password("weakpass", stored)
+    assert not needs_rehash(stored)
+
+
+async def test_a_stored_hash_argon2_cannot_read_refuses_rather_than_errors(client, db_session):
+    await create_user(db_session, "badhashuser", "not-an-argon2-hash", RoleType.User)
+
+    assert (await login_user(client, "badhashuser", "anything")).status_code == 401
 
 @pytest.mark.asyncio
 async def test_validate_with_valid_token(client, create_user_with_role):

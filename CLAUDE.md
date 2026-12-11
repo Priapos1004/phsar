@@ -96,9 +96,10 @@ alembic upgrade head
 ```
 
 Dependencies are split by who installs them: the image takes `requirements.txt`
-(runtime) and `requirements-torch.txt` (the CPU torch pin, shared with the
-Dockerfile), and never `requirements-dev.txt` (test and lint tooling). Install
-commands are in [README.md](README.md).
+(runtime) and `requirements-torch.txt` (CPU torch, from PyTorch's index), and never
+`requirements-dev.txt` (test and lint tooling). Each is a lock compiled from the `.in`
+beside it; a pin is edited in the `.in` and recompiled as `requirements.in`'s header says.
+Install commands are in [README.md](README.md).
 
 Dev DB helper scripts (audit, inspect, find, delete) live under `phsar/scripts/` — see [phsar/scripts/CLAUDE.md](phsar/scripts/CLAUDE.md) for the full list. Read-only by default; mutating scripts require `--apply`.
 
@@ -314,9 +315,7 @@ the branch the README badges track sitting on a cancelled status.
 
 ## Lint and type config (pyproject.toml)
 
-Ruff runs a curated ruleset, not the defaults: `select = ["E4","E7","E9","F","I","UP","B","SIM","C4","RUF","RET","ASYNC"]`, with `RUF001`–`RUF003` and `ASYNC240` ignored. `alembic/versions` and `__init__.py` are excluded. `required-version` is pinned here too, so an out-of-range ruff fails loudly instead of linting differently.
-
-mypy's settings sit in the same file, with the reasoning beside them. Its suppression discipline is an invariant and lives in [.claude/rules/backend.md](.claude/rules/backend.md).
+Ruff's and mypy's settings are in that file, each with its reason beside it, including the version range a local ruff must fall in. mypy's suppression discipline is an invariant and lives in [.claude/rules/backend.md](.claude/rules/backend.md).
 
 ## Test Config
 

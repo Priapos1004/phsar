@@ -4,7 +4,7 @@ import logging
 import re
 from collections import deque
 from collections.abc import Mapping
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
@@ -624,7 +624,7 @@ class MalScraper:
         """(year, season) for right now — MAL v2 has no `/seasons/now`, so it's
         derived from the clock. The seasonal sweep scrapes this; the upcoming
         sweep scrapes `next_season(*current_season())`."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         return now.year, _month_to_season(now.month)
 
     async def fetch_season(self, year: int, season: str) -> list[dict]:

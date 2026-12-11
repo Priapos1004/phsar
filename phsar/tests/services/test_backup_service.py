@@ -8,7 +8,7 @@ settings.BACKUP_DIR, so no state leaks out to the real /backups volume.
 import io
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import UploadFile
@@ -439,7 +439,7 @@ async def test_retention_pins_current_dump_against_eviction(
     # window once 15 fresh dumps land. Deleting the sidecar makes
     # `list_backups` rebuild created_at from the file mtime.
     pinned_path = backup_dir / pinned.filename
-    old_ts = (datetime.now(timezone.utc) - timedelta(days=120)).timestamp()
+    old_ts = (datetime.now(UTC) - timedelta(days=120)).timestamp()
     os.utime(pinned_path, (old_ts, old_ts))
     (pinned_path.parent / f"{pinned.filename}.meta.json").unlink()
 
@@ -475,7 +475,7 @@ async def test_retention_caps_uploaded_dumps(backup_dir):
         # Touch each upload at a distinct mtime so list_backups orders them.
         # Older uploads should evict; newer ones should survive.
         mtime = (
-            datetime.now(timezone.utc) - timedelta(minutes=cap + 3 - i)
+            datetime.now(UTC) - timedelta(minutes=cap + 3 - i)
         ).timestamp()
         os.utime(path, (mtime, mtime))
         uploads.append(filename)
@@ -506,7 +506,7 @@ async def test_retention_pins_is_current_upload_against_eviction(backup_dir):
 
     # Age the pinned upload past every other upload so the natural cap
     # window would evict it.
-    old_ts = (datetime.now(timezone.utc) - timedelta(hours=1)).timestamp()
+    old_ts = (datetime.now(UTC) - timedelta(hours=1)).timestamp()
     os.utime(pinned_path, (old_ts, old_ts))
 
     backup_service._mark_current_db_restored(pinned_filename)
@@ -571,7 +571,7 @@ def test_latest_per_sunday_keeps_one_per_distinct_sunday():
     """The bug fix: several dumps on one Sunday must collapse to that Sunday's
     latest, not each consume a weekly slot. Result is the latest dump per
     distinct Sunday, capped at `weeks` most-recent Sundays."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     sun_a = _recent_sunday(now)
     sun_b = sun_a - timedelta(days=7)
 
@@ -601,7 +601,7 @@ def test_latest_per_sunday_keeps_one_per_distinct_sunday():
 async def test_retention_keeps_latest_dump_per_sunday(backup_dir):
     """End-to-end: multiple manual dumps on one old Sunday keep only the
     latest as that week's archival representative; the rest age out."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     sunday = _recent_sunday(now)
 
     early = _fabricate_dump(
@@ -634,7 +634,7 @@ async def test_retention_pre_restore_not_treated_as_archival_sunday(backup_dir):
     — pre-restores are rollback points, governed by their own relevance pool,
     not the manual/cron Sunday history. Asserts the manual weekly archive
     survives while a same-Sunday pre-restore ages out via the buffer."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     sunday = _recent_sunday(now)
 
     weekly = _fabricate_dump(
@@ -674,7 +674,7 @@ async def test_retention_keeps_pre_restore_tied_to_current(backup_dir):
     """The pre-restore snapshot whose restored_to matches the current pointer
     is the active rollback point and must survive even when old and beyond the
     recency buffer."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     current = _fabricate_dump(
         backup_dir, source=BackupSource.manual,
         created_at=now, label="current",
@@ -700,7 +700,7 @@ async def test_retention_keeps_pre_restore_tied_to_current(backup_dir):
 async def test_retention_pins_named_backup(backup_dir):
     """A non-empty name pins a dump against auto-retention; clearing it
     re-exposes the dump to eviction."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # 300 days back, nudged off Sunday: a Sunday dump is independently pinned by
     # the weekly archival policy (`_latest_per_sunday`), which would mask the
     # name pin this test is isolating and make the assertion date-dependent.
@@ -732,7 +732,7 @@ async def test_retention_named_backups_do_not_consume_recent_slots(backup_dir):
     """Named (pinned) dumps are kept ON TOP of a full rolling window — they
     must not occupy the 14 recent slots. Otherwise pinning ~14 dumps would
     fill the window and evict every fresh auto-managed nightly backup."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # 14 named dumps, all newer than the auto dump below.
     for i in range(14):
         _fabricate_dump(
@@ -916,7 +916,7 @@ async def test_get_backup_path_rejects_traversal(backup_dir):
 async def test_list_backups_stamps_previous_state_on_current(backup_dir):
     """When the current state came from a restore, list_backups stamps the
     current row with the pre-restore snapshot it superseded."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     restored = _fabricate_dump(
         backup_dir, source=BackupSource.manual,
         created_at=now, label="restored",
@@ -939,7 +939,7 @@ async def test_list_backups_does_not_self_reference_previous_state(backup_dir):
     pre-restore snapshot to the restore target itself, so its sidecar carries
     restored_to == own filename. The current row must NOT advertise itself as
     its own previous state."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     current = _fabricate_dump(
         backup_dir, source=BackupSource.manual,
         created_at=now, label="current",

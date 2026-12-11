@@ -1,6 +1,6 @@
 import logging
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -62,7 +62,7 @@ async def register(user_data: UserCreateWithToken, db: AsyncSession):
 
     new_user = await create_user(db, user_data.username, get_password_hash(user_data.password), token_obj.role)
     token_obj.was_used_for_user_id = new_user.id
-    token_obj.used_at = datetime.now(timezone.utc)
+    token_obj.used_at = datetime.now(UTC)
 
     await db.commit()
     await db.refresh(new_user)
@@ -111,7 +111,7 @@ async def create_registration_token(
     role: RoleType, created_by_user: Users, db: AsyncSession, expires_in_days: int = 7
 ):
     token_str = secrets.token_urlsafe(32)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     new_token = RegistrationToken(
         token=token_str,
         created_by_user_id=created_by_user.id,

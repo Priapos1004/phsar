@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -131,7 +131,7 @@ async def attach_search_result_to_anime(
     edges = edges or []
     existing_parent_mal_ids = {m.mal_id for m in parent_anime.media}
     saved_count = 0
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for mal_id, relation_info in related_anime_graph.items():
         if mal_id in existing_parent_mal_ids:
             continue

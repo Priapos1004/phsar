@@ -1,0 +1,12 @@
+# Test and lint tooling. Deliberately does NOT `-r requirements.in`: the lint job
+# installs this lock alone, and pulling the runtime tree would drag in
+# sentence-transformers and with it the torch wheel, turning a ~10s job into minutes.
+# It takes requirements.txt as a constraint instead, so a package the two trees share
+# gets one version and the test job can install both locks together.
+-c requirements.txt
+mypy==2.4.1
+pytest==9.2.0
+pytest-asyncio==1.5.0
+pytest-cov==7.1.0
+pytest-xdist==3.8.0
+ruff==0.17.7

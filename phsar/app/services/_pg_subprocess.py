@@ -17,14 +17,16 @@ _default_runner: SubprocessRunner = asyncio.create_subprocess_exec
 async def run_capture(
     args: list[str],
     env: dict[str, str],
-    timeout: float | None = None,
+    timeout: float | None = None,  # noqa: ASYNC109
     capture_stdout: bool = True,
 ) -> tuple[int, bytes, bytes]:
     """Run a subprocess to completion and return (returncode, stdout, stderr).
 
-    Raises asyncio.TimeoutError if timeout is exceeded; the process is killed
+    Raises TimeoutError if timeout is exceeded; the process is killed
     and reaped before the exception propagates so the caller doesn't leak a
-    zombie. Translation into domain errors (BackupIntegrityError etc.) is the
+    zombie. That is why the timeout is a parameter rather than the caller's
+    `asyncio.timeout`, whose cancellation would leave the process running.
+    Translation into domain errors (BackupIntegrityError etc.) is the
     caller's job.
     """
     proc = await _default_runner(
@@ -34,11 +36,8 @@ async def run_capture(
         stderr=asyncio.subprocess.PIPE,
     )
     try:
-        if timeout is None:
-            stdout, stderr = await proc.communicate()
-        else:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except asyncio.TimeoutError:
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except TimeoutError:
         proc.kill()
         await proc.wait()
         raise

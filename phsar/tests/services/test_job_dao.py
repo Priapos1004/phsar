@@ -5,7 +5,7 @@ clean slate and nothing leaks across runs (apart from the autoincrement gap
 that all rolled-back tests in this codebase produce).
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -68,7 +68,7 @@ async def test_claim_next_queued_skips_running(db_session):
 async def test_claim_next_queued_honors_not_before_at(db_session):
     """A queued job with not_before_at in the future is invisible to the
     claimer; the announce-then-run pattern depends on this."""
-    future = datetime.now(timezone.utc) + timedelta(minutes=20)
+    future = datetime.now(UTC) + timedelta(minutes=20)
     db_session.add(_job(not_before_at=future))
     await db_session.flush()
     assert await dao.claim_next_queued(db_session) is None
@@ -77,7 +77,7 @@ async def test_claim_next_queued_honors_not_before_at(db_session):
 @pytest.mark.asyncio
 async def test_claim_next_queued_picks_when_not_before_at_passed(db_session):
     """Once not_before_at is in the past, the job becomes claimable."""
-    past = datetime.now(timezone.utc) - timedelta(minutes=1)
+    past = datetime.now(UTC) - timedelta(minutes=1)
     job = _job(not_before_at=past)
     db_session.add(job)
     await db_session.flush()

@@ -13,22 +13,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Its own COPY layer, above requirements.txt, so a runtime-pin bump does not
-# invalidate this one. The file explains the pin itself.
+# Every install here takes a compiled lock with its hashes required, so nothing resolves
+# at build time and a file that differs from the one locked fails the build.
+# Torch has its own COPY layer, above requirements.txt, so a runtime-pin bump does not
+# invalidate this one.
 COPY requirements-torch.txt ./
-RUN pip install -r requirements-torch.txt
+RUN pip install --require-hashes -r requirements-torch.txt
 
 # Runtime only — requirements-dev.txt is deliberately never installed here.
+# pip leaves last: nothing at runtime installs a package, so the image ships without it.
 COPY requirements.txt ./
-RUN pip install -r requirements.txt
+RUN pip install --require-hashes -r requirements.txt \
+    && pip uninstall -y pip
 
 # Bake the sentence-transformers model into the image so production
-# cold starts don't stall on a ~500 MB download. The model rarely
-# changes; when it does, a deliberate image rebuild picks up the new one. The name
-# must match MODEL_NAME in vector_embedding_service.py — a test reads this line.
+# cold starts don't stall on a ~500 MB download. The name and revision must match
+# vector_embedding_service.py's — a test reads this line.
 ENV SENTENCE_TRANSFORMERS_HOME=/opt/st-cache
 RUN python -c "from sentence_transformers import SentenceTransformer; \
-    SentenceTransformer('intfloat/multilingual-e5-small')"
+    SentenceTransformer('intfloat/multilingual-e5-small', revision='614241f622f53c4eeff9890bdc4f31cfecc418b3')"
 
 # ---------- Runtime ----------
 FROM python:3.12-slim AS runtime
@@ -48,10 +51,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     APP_VERSION=${APP_VERSION} \
     BACKUP_DIR=/backups
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# `upgrade` because the base image is rebuilt on its own schedule, and the security fixes
+# Debian publishes in between reach this one only through it. The base's own pip goes too:
+# the site-packages COPY below merges rather than replaces, so it would survive the
+# builder's uninstall.
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
         postgresql-client \
         curl \
     && rm -rf /var/lib/apt/lists/* \
+    && pip uninstall -y pip \
     && groupadd --system --gid 1000 phsar \
     && useradd --system --uid 1000 --gid phsar --home /app phsar \
     && mkdir -p /backups \

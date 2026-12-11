@@ -3,7 +3,7 @@
 schedule-nightly queues the same job; this endpoint is for ad-hoc triggers.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import delete, select
 
@@ -27,7 +27,7 @@ async def test_schedule_recommender_rejects_wrong_token(cron_client):
 async def test_schedule_recommender_enqueues_one_refresh(cron_client, db_session):
     """Once: a second call while it waits is a 409."""
     await db_session.execute(delete(Job).where(Job.kind == JobKind.recommender_refresh))
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     resp = await cron_client.post(f"{URL}?delay_minutes=20", headers=GOOD_HEADER)
     assert resp.status_code == 200, resp.text
 
@@ -45,7 +45,7 @@ async def test_schedule_recommender_enqueues_one_refresh(cron_client, db_session
 async def test_schedule_recommender_runs_at_once_by_default(cron_client, db_session):
     """No banner counts down to a refresh, so it waits for nothing unless asked."""
     await db_session.execute(delete(Job).where(Job.kind == JobKind.recommender_refresh))
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     resp = await cron_client.post(URL, headers=GOOD_HEADER)
     assert resp.status_code == 200, resp.text
     assert (datetime.fromisoformat(resp.json()["scheduled_at"]) - before).total_seconds() < 60

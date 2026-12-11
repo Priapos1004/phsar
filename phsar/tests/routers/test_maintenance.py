@@ -4,7 +4,7 @@
 globals around every test, so we can flip them inline without leaking.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.core import maintenance
 
@@ -17,7 +17,7 @@ async def test_status_default_is_idle(client):
 
 
 async def test_status_reflects_module_globals(client):
-    when = datetime(2026, 5, 11, 3, 0, 0, tzinfo=timezone.utc)
+    when = datetime(2026, 5, 11, 3, 0, 0, tzinfo=UTC)
     maintenance.set_scheduled_at(when)
     maintenance.set_maintenance(True)
 

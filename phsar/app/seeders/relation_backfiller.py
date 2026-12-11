@@ -22,7 +22,7 @@ on writes.
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TypedDict
 
 from sqlalchemy import select
@@ -77,7 +77,7 @@ async def _ensure_media_edges(
     raw = await scraper.fetch_relations(media.mal_id)
     fetched = [[target, rel] for target, rel in parse_relation_edges(raw)]
     sidecar.edges = fetched
-    sidecar.last_fetched_at = datetime.now(timezone.utc)
+    sidecar.last_fetched_at = datetime.now(UTC)
     logger.debug(
         "Backfiller fetched %d edges for media mal_id=%s", len(fetched), media.mal_id,
     )

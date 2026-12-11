@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -594,7 +594,7 @@ async def test_job_health_window_applies_per_kind_not_globally(
     assert JOB_HEALTH_WINDOW_DAYS[JobKind.update_sweep] == 7
 
     before = (await client.get(STATS_URL, headers=admin_auth_headers)).json()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     db_session.add_all([
         Job(
             kind=JobKind.seasonal_sweep, status=JobStatus.succeeded,
@@ -672,7 +672,7 @@ async def test_the_recommender_card_reads_the_audited_refreshes_oldest_first(cli
     kind's stay out. Finished ahead of now and apart, so they outrank whatever the database holds."""
     audit = {"users": 0, "refreshed": 0, "failed_users": [], **recommender_audit.summarize([])}
     newest = {**audit, "watch_through": {**audit["watch_through"], "picks": 7}}
-    soon = datetime.now(timezone.utc) + timedelta(days=1)
+    soon = datetime.now(UTC) + timedelta(days=1)
     jobs = [
         Job(kind=kind, status=status, result_summary=summary, finished_at=soon + timedelta(minutes=i))
         for i, (kind, status, summary) in enumerate([

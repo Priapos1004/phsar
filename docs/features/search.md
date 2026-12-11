@@ -10,7 +10,8 @@ Title, description and note search over the catalogue, filtered, at two grains:
 
 ## Embeddings
 
-Model is `intfloat/multilingual-e5-small`, stored in pgvector. Searches read
+Model is `intfloat/multilingual-e5-small` at one pinned commit (`MODEL_REVISION`), stored in
+pgvector. Searches read
 the `description` and `rating_notes` embeddings. A description embedding encodes the
 row's titles together with its description, so a title change regenerates it. Titles
 have no embedding of their own: title search matches literally (below). Changing the

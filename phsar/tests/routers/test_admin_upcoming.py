@@ -6,7 +6,7 @@ fires it on its own days, but the standalone endpoint stays for ad-hoc triggers
 and is the one that had no coverage.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 
@@ -29,7 +29,7 @@ async def test_schedule_upcoming_rejects_wrong_token(cron_client):
 async def test_schedule_upcoming_enqueues_an_upcoming_sweep(
     cron_client, db_session,
 ):
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     resp = await cron_client.post(f"{URL}?delay_minutes=20", headers=GOOD_HEADER)
     assert resp.status_code == 200, resp.text
 

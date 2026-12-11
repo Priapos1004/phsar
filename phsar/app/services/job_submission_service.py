@@ -6,7 +6,7 @@ fetch-and-return. The admin side of the same table lives in `admin_service`.
 
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -66,7 +66,7 @@ async def enqueue_user_scrape(
         db, request.query, hours=settings.JOBS_DEDUPE_HOURS,
     )
     if recent is not None:
-        age = datetime.now(timezone.utc) - recent.created_at
+        age = datetime.now(UTC) - recent.created_at
         raise DuplicateScrapeQueryError(
             request.query,
             recent.status,

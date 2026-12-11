@@ -551,9 +551,12 @@ phsar/
 ├── alembic.ini
 ├── pyproject.toml
 ├── pytest.ini
-├── requirements-dev.txt    # test + lint tooling, never in the image
-├── requirements-torch.txt  # CPU torch pin, shared with the Dockerfile
-├── requirements.txt        # runtime — installed into the image
+├── requirements-dev.in     # test + lint tooling pins, never in the image
+├── requirements-dev.txt    # its lock
+├── requirements-torch.in   # CPU torch pin
+├── requirements-torch.txt  # its lock
+├── requirements.in         # runtime pins; its header says how to recompile
+├── requirements.txt        # its lock
 ├── scripts/
 │   ├── audit_cross_franchise.py
 │   ├── audit_relation_backfill.py
@@ -570,6 +573,7 @@ phsar/
     ├── test_database_guard.py
     ├── test_migrations.py
     ├── test_readme_schema.py
+    ├── test_requirements_locks.py
     ├── routers/
     │   ├── conftest.py
     │   ├── test_admin.py

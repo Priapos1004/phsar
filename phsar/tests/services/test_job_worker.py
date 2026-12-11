@@ -6,7 +6,7 @@ write to the real DB and clean up explicitly via a tracked-job-ids fixture.
 """
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -196,7 +196,7 @@ async def test_sweep_kind_brackets_maintenance_flag(tracked_jobs):
     worker.register_dispatcher(JobKind.update_sweep, fake_sweep)
 
     # Pre-warning schedule — the worker should clear it once the job runs.
-    maintenance.set_scheduled_at(datetime.now(timezone.utc))
+    maintenance.set_scheduled_at(datetime.now(UTC))
 
     job_id = await _enqueue(kind=JobKind.update_sweep)
     tracked_jobs.append(job_id)
@@ -317,7 +317,7 @@ async def test_sweep_finally_preserves_future_scheduled_at(tracked_jobs):
     (allowlisted) and write a *future* `_scheduled_at` for the next
     window. The worker's finally must not clobber it — otherwise the
     next sweep fires with no banner pre-warning."""
-    next_window = datetime.now(timezone.utc) + timedelta(minutes=20)
+    next_window = datetime.now(UTC) + timedelta(minutes=20)
 
     async def fake_sweep(session, job):
         # Simulate the cron-retry race: a freshly-set future timestamp

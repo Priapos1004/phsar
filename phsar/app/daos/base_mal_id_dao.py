@@ -1,10 +1,11 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.daos.base_dao import BaseDAO, T
+from app.daos.base_dao import BaseDAO
+from app.models.base import BaseModel
 
 
-class MalIdDAO(BaseDAO[T]):
+class MalIdDAO[T: BaseModel](BaseDAO[T]):
     """
     DAO for models that have a 'mal_id' field.
     """

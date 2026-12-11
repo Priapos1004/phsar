@@ -10,7 +10,7 @@ settings.JOBS_CRON_TOKEN (empty in test env), so the fixture overrides
 it with a literal-token check.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import select
@@ -38,7 +38,7 @@ async def test_schedule_sweep_rejects_wrong_token(cron_client):
 
 @pytest.mark.asyncio
 async def test_schedule_sweep_creates_job_and_sets_banner(cron_client, db_session):
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     resp = await cron_client.post(URL + "?delay_minutes=20", headers=GOOD_HEADER)
     assert resp.status_code == 200, resp.text
     body = resp.json()

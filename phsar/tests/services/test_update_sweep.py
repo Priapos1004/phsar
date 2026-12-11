@@ -14,7 +14,7 @@ the exact payload it wants without rebuilding a full MAL response.
 
 import json
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
@@ -824,8 +824,8 @@ async def _build_anime_with_one_media(
 async def test_refresh_increments_counter_when_unchanged(db_session):
     anime = await _build_anime_with_one_media(
         db_session, mal_id_a=-9001, mal_id_m=-9101,
-        freshness=AnimeFreshness(last_checked_at=datetime.now(timezone.utc) - timedelta(days=1), stable_check_count=5),
-        media_freshness=MediaFreshness(last_checked_at=datetime.now(timezone.utc) - timedelta(days=1)),
+        freshness=AnimeFreshness(last_checked_at=datetime.now(UTC) - timedelta(days=1), stable_check_count=5),
+        media_freshness=MediaFreshness(last_checked_at=datetime.now(UTC) - timedelta(days=1)),
         score=7.5, scored_by=1000, episodes=12, airing_status="Finished Airing",
         aired_to=date(2020, 6, 30),
     )
@@ -845,8 +845,8 @@ async def test_refresh_increments_counter_when_unchanged(db_session):
 async def test_refresh_resets_counter_on_score_change(db_session):
     anime = await _build_anime_with_one_media(
         db_session, mal_id_a=-9002, mal_id_m=-9102,
-        freshness=AnimeFreshness(last_checked_at=datetime.now(timezone.utc) - timedelta(days=1), stable_check_count=7),
-        media_freshness=MediaFreshness(last_checked_at=datetime.now(timezone.utc) - timedelta(days=1)),
+        freshness=AnimeFreshness(last_checked_at=datetime.now(UTC) - timedelta(days=1), stable_check_count=7),
+        media_freshness=MediaFreshness(last_checked_at=datetime.now(UTC) - timedelta(days=1)),
         score=7.5, scored_by=1000, episodes=12, airing_status="Finished Airing",
         aired_to=date(2020, 6, 30),
     )
@@ -868,8 +868,8 @@ async def test_refresh_currently_airing_resets_counter_without_diff(db_session):
     2's stable<3). Belt-and-braces against drift."""
     anime = await _build_anime_with_one_media(
         db_session, mal_id_a=-9003, mal_id_m=-9103,
-        freshness=AnimeFreshness(last_checked_at=datetime.now(timezone.utc) - timedelta(days=1), stable_check_count=4),
-        media_freshness=MediaFreshness(last_checked_at=datetime.now(timezone.utc) - timedelta(days=1)),
+        freshness=AnimeFreshness(last_checked_at=datetime.now(UTC) - timedelta(days=1), stable_check_count=4),
+        media_freshness=MediaFreshness(last_checked_at=datetime.now(UTC) - timedelta(days=1)),
         score=7.5, scored_by=1000, episodes=12, airing_status="Currently Airing",
         aired_to=None,
     )
@@ -886,8 +886,8 @@ async def test_refresh_currently_airing_resets_counter_without_diff(db_session):
 
 @pytest.mark.asyncio
 async def test_refresh_bumps_last_checked_even_when_unchanged(db_session):
-    old_anime_ts = datetime.now(timezone.utc) - timedelta(days=30)
-    old_media_ts = datetime.now(timezone.utc) - timedelta(days=30)
+    old_anime_ts = datetime.now(UTC) - timedelta(days=30)
+    old_media_ts = datetime.now(UTC) - timedelta(days=30)
     anime = await _build_anime_with_one_media(
         db_session, mal_id_a=-9004, mal_id_m=-9104,
         freshness=AnimeFreshness(last_checked_at=old_anime_ts, stable_check_count=10),
@@ -915,8 +915,8 @@ async def test_refresh_rewrites_relation_edges_from_full_payload(db_session):
     retroactively for pre-v0.14.1 rows."""
     anime = await _build_anime_with_one_media(
         db_session, mal_id_a=-9010, mal_id_m=-9110,
-        freshness=AnimeFreshness(last_checked_at=datetime.now(timezone.utc) - timedelta(days=1)),
-        media_freshness=MediaFreshness(last_checked_at=datetime.now(timezone.utc) - timedelta(days=1)),
+        freshness=AnimeFreshness(last_checked_at=datetime.now(UTC) - timedelta(days=1)),
+        media_freshness=MediaFreshness(last_checked_at=datetime.now(UTC) - timedelta(days=1)),
         score=7.5, scored_by=1000, episodes=12, airing_status="Finished Airing",
         aired_to=date(2020, 6, 30),
     )
@@ -1045,7 +1045,7 @@ async def test_refresh_non_hentai_is_not_removed(db_session):
     anime = await _build_anime_with_one_media(
         db_session, mal_id_a=-9312, mal_id_m=-9412,
         media_freshness=MediaFreshness(
-            last_checked_at=datetime.now(timezone.utc) - timedelta(days=1),
+            last_checked_at=datetime.now(UTC) - timedelta(days=1),
         ),
         score=7.5, scored_by=1000, episodes=12, airing_status="Finished Airing",
         aired_to=date(2020, 6, 30),
@@ -1068,7 +1068,7 @@ async def test_refresh_advances_per_media_stability_counter(db_session):
     anime = await _build_anime_with_one_media(
         db_session, mal_id_a=-9020, mal_id_m=-9120,
         media_freshness=MediaFreshness(
-            last_checked_at=datetime.now(timezone.utc) - timedelta(days=1),
+            last_checked_at=datetime.now(UTC) - timedelta(days=1),
             stable_check_count=4,
         ),
         score=7.5, scored_by=1000, episodes=12, airing_status="Finished Airing",
@@ -1095,12 +1095,12 @@ def test_advance_media_freshness_resets_when_airing():
     still picks it via the airing tier (not the stabilizing one)."""
     media = Media(**media_kwargs(anime_id=1, mal_id=-1))
     media.freshness = MediaFreshness(
-        last_checked_at=datetime.now(timezone.utc) - timedelta(days=1),
+        last_checked_at=datetime.now(UTC) - timedelta(days=1),
         stable_check_count=9,
     )
     _advance_media_freshness(
         media, media_changed=False, is_media_airing=True,
-        now=datetime.now(timezone.utc),
+        now=datetime.now(UTC),
     )
     assert media.freshness.stable_check_count == 0
 
@@ -1112,7 +1112,7 @@ async def test_refresh_only_touches_due_media(db_session):
     anime = await _build_anime_with_one_media(
         db_session, mal_id_a=-9030, mal_id_m=-9130,
         media_freshness=MediaFreshness(
-            last_checked_at=datetime.now(timezone.utc) - timedelta(days=1),
+            last_checked_at=datetime.now(UTC) - timedelta(days=1),
             stable_check_count=8,
         ),
         score=7.5, scored_by=1000, episodes=12, airing_status="Finished Airing",
@@ -1121,7 +1121,7 @@ async def test_refresh_only_touches_due_media(db_session):
     # Add a stable sibling NOT in the due set. It stays out of the
     # eager-loaded anime.media collection (added after the build query), so
     # neither the refresh loop nor reclassify touches it.
-    stale_ts = datetime.now(timezone.utc) - timedelta(days=200)
+    stale_ts = datetime.now(UTC) - timedelta(days=200)
     sibling = Media(**media_kwargs(anime_id=anime.id, mal_id=-9131))
     db_session.add(sibling)
     await db_session.flush()
@@ -1206,7 +1206,7 @@ async def _select_due_ids(db_session) -> set[int]:
 async def test_tier_currently_airing_always_selected(db_session):
     a = await _seed_anime(
         db_session, mal_id=-7001,
-        last_checked_at=datetime.now(timezone.utc) - timedelta(hours=1),
+        last_checked_at=datetime.now(UTC) - timedelta(hours=1),
         stable_check_count=10, airing_status="Currently Airing",
     )
     assert a.id in await _select_due_ids(db_session)
@@ -1230,7 +1230,7 @@ async def test_a_pending_delete_candidate_drops_a_media_off_the_airing_tier(db_s
 
     a = await _seed_anime(
         db_session, mal_id=-7101,
-        last_checked_at=datetime.now(timezone.utc) - timedelta(hours=1),
+        last_checked_at=datetime.now(UTC) - timedelta(hours=1),
         stable_check_count=10, airing_status="Currently Airing",
     )
     assert a.id in await _select_due_ids(db_session), "airing media start out due"
@@ -1250,14 +1250,14 @@ async def test_a_pending_delete_candidate_drops_a_media_off_the_airing_tier(db_s
     freshness = (await db_session.execute(
         select(MediaFreshness).where(MediaFreshness.media_id == media.id)
     )).scalars().one()
-    freshness.last_checked_at = datetime.now(timezone.utc) - timedelta(days=120)
+    freshness.last_checked_at = datetime.now(UTC) - timedelta(days=120)
     await db_session.flush()
     assert a.id in await _select_due_ids(db_session), (
         "the long-tail tier must still reach it, or a restored entry never self-heals"
     )
 
     # And a ruling of "keep it" returns it to tier 1 even while fresh.
-    freshness.last_checked_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    freshness.last_checked_at = datetime.now(UTC) - timedelta(hours=1)
     candidate.status = DeleteCandidateStatus.dismissed
     await db_session.flush()
     assert a.id in await _select_due_ids(db_session), (
@@ -1271,11 +1271,11 @@ async def test_tier_stable_under_threshold_selected(db_session):
     selected, == 3 is not."""
     a_stable_2 = await _seed_anime(
         db_session, mal_id=-7002, stable_check_count=2,
-        last_checked_at=datetime.now(timezone.utc),
+        last_checked_at=datetime.now(UTC),
     )
     a_stable_3 = await _seed_anime(
         db_session, mal_id=-7003, stable_check_count=3,
-        last_checked_at=datetime.now(timezone.utc),
+        last_checked_at=datetime.now(UTC),
     )
     ids = await _select_due_ids(db_session)
     assert a_stable_2.id in ids
@@ -1287,7 +1287,7 @@ async def test_tier_recent_main_weekly_selected(db_session):
     from app.models.media import RelationType
     recent_main = await _seed_anime(
         db_session, mal_id=-7004, stable_check_count=10,
-        last_checked_at=datetime.now(timezone.utc) - timedelta(days=8),
+        last_checked_at=datetime.now(UTC) - timedelta(days=8),
         relation_type=RelationType.Main,
         aired_from=date.today() - timedelta(days=730),  # 2y ago
     )
@@ -1302,7 +1302,7 @@ async def test_tier_old_main_excluded_from_weekly(db_session):
     from app.models.media import RelationType
     old_main = await _seed_anime(
         db_session, mal_id=-7005, stable_check_count=10,
-        last_checked_at=datetime.now(timezone.utc) - timedelta(days=8),
+        last_checked_at=datetime.now(UTC) - timedelta(days=8),
         relation_type=RelationType.Main,
         aired_from=date.today() - timedelta(days=365 * 7),
     )
@@ -1315,7 +1315,7 @@ async def test_tier_long_tail_selected(db_session):
     100d stale (just over) is due, while one 80d stale (just under, no other
     tier) is not. Dated 2y back so both sit in the 90-day cohort — the undated
     and archival cohorts have their own tests."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     two_years = date.today() - timedelta(days=730)
     due = await _seed_anime(
         db_session, mal_id=-7006, stable_check_count=10,
@@ -1335,7 +1335,7 @@ async def test_tier_archival_waits_for_the_180_day_net(db_session):
     """A media that premiered over SWEEP_ARCHIVAL_AGE_YEARS ago is compared
     against the 180-day window, not the 90-day one — so a 100d-stale archival
     row is NOT due while a 200d-stale one is."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     twelve_years = date.today() - timedelta(days=365 * 12)
     not_yet = await _seed_anime(
         db_session, mal_id=-7020, stable_check_count=10,
@@ -1360,7 +1360,7 @@ async def test_tier_undated_media_stays_on_ninety_day_net(db_session):
     cutoff` is NULL and so is its negation, so both branches would reject it."""
     undated = await _seed_anime(
         db_session, mal_id=-7022, stable_check_count=10,
-        last_checked_at=datetime.now(timezone.utc) - timedelta(days=100),
+        last_checked_at=datetime.now(UTC) - timedelta(days=100),
         aired_from=None,
     )
     assert undated.id in await _select_due_ids(db_session)
@@ -1408,7 +1408,7 @@ async def test_count_by_sweep_tier_priority_buckets_each_anime_once(db_session):
     long-tail bucket right after every sweep.
     """
     from app.models.media import RelationType
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     today = date.today()
     baseline = await AnimeDAO().count_by_sweep_tier_priority(db_session)
 
@@ -1473,7 +1473,7 @@ async def test_anime_tier_is_media_rollup_not_anime_probe_counter(db_session):
     `stabilizing`, NOT `weekly_cycle` — otherwise the anime card disagrees
     with the media card (anime weekly_cycle while all media stabilizing)."""
     from app.models.media import RelationType
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     today = date.today()
     baseline = await AnimeDAO().count_by_sweep_tier_priority(db_session)
 
@@ -1557,7 +1557,7 @@ async def test_count_media_by_sweep_tier_priority_buckets_each_media_once(db_ses
     long_cycle. Sum equals total media count. Delta-based so pre-existing rows
     don't skew bucket attribution."""
     from app.models.media import RelationType
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     today = date.today()
     baseline = await AnimeDAO().count_media_by_sweep_tier_priority(db_session)
 
@@ -1605,7 +1605,7 @@ async def test_stabilizing_breakdown_anime_uses_least_settled_member(db_session)
     media counts at its own stable_check_count; at the anime grain the anime
     is attributed to its LEAST-settled member (the MIN), so an anime with
     media at counts 1 and 2 lands in the anime breakdown's check-1 bucket."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     anime_base = await AnimeDAO().count_by_sweep_tier_priority(db_session)
     media_base = await AnimeDAO().count_media_by_sweep_tier_priority(db_session)
 
@@ -1718,7 +1718,7 @@ async def _real_seed(
     *, mal_id: int, last_checked_at: datetime | None,
     stable_check_count: int = 0, airing_status: str = "Finished Airing",
     score: float = 7.5, scored_by: int = 1000, episodes: int = 12,
-    aired_to: datetime | None = datetime(2020, 6, 30, tzinfo=timezone.utc),
+    aired_to: datetime | None = datetime(2020, 6, 30, tzinfo=UTC),
 ) -> int:
     """Insert anime + media + freshness via a real committed session.
     Defaults align with `_payload()` so a same-payload refresh produces
@@ -1838,10 +1838,10 @@ async def _run_dispatcher_harness(
 @pytest.mark.asyncio
 async def test_dispatcher_returns_summary(tracked_anime, monkeypatch):
     a1_id = await _real_seed(
-        mal_id=-8001, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8001, last_checked_at=datetime.now(UTC) - timedelta(days=10),
     )
     a2_id = await _real_seed(
-        mal_id=-8002, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8002, last_checked_at=datetime.now(UTC) - timedelta(days=10),
     )
     tracked_anime.extend([a1_id, a2_id])
 
@@ -1864,7 +1864,7 @@ async def test_dispatcher_returns_summary(tracked_anime, monkeypatch):
 async def test_sweep_end_places_new_anime(tracked_anime, monkeypatch, _placements, fails):
     """Once per sweep, after the catalogue work; a failure delays the new stars, never
     fails the sweep."""
-    a_id = await _real_seed(mal_id=-8021, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10))
+    a_id = await _real_seed(mal_id=-8021, last_checked_at=datetime.now(UTC) - timedelta(days=10))
     tracked_anime.append(a_id)
     if fails:
         async def place(_session):
@@ -1888,10 +1888,10 @@ async def test_dispatcher_reports_unmapped_mal_codes(tracked_anime, monkeypatch)
     `_FakeScraper.extract_information` is the identity, so the raw `source` key
     rides along with the payload's already-translated keys."""
     a1_id = await _real_seed(
-        mal_id=-8011, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8011, last_checked_at=datetime.now(UTC) - timedelta(days=10),
     )
     a2_id = await _real_seed(
-        mal_id=-8012, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8012, last_checked_at=datetime.now(UTC) - timedelta(days=10),
     )
     tracked_anime.extend([a1_id, a2_id])
 
@@ -1919,7 +1919,7 @@ async def test_dispatcher_progress_is_media_grained(tracked_anime, monkeypatch):
         anime = Anime(mal_id=-8201, title="A-8201")
         s.add(anime)
         await s.flush()
-        old = datetime.now(timezone.utc) - timedelta(days=10)
+        old = datetime.now(UTC) - timedelta(days=10)
         for mid in (m1, m2):
             media = Media(**media_kwargs(anime_id=anime.id, mal_id=mid))
             s.add(media)
@@ -1955,7 +1955,7 @@ async def test_dispatcher_records_v2_media_diff(tracked_anime, monkeypatch):
     field so the admin detail page can render concrete deltas — the
     point of the whole observability rework."""
     a_id = await _real_seed(
-        mal_id=-8050, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8050, last_checked_at=datetime.now(UTC) - timedelta(days=10),
     )
     tracked_anime.append(a_id)
     payloads = {-8050 * 100: _payload(score=9.9, scored_by=1500, episodes=24)}
@@ -1980,7 +1980,7 @@ async def test_dispatcher_isolates_failures_per_anime(tracked_anime, monkeypatch
     """Anime #2 raises mid-refresh; #1 and #3 must still commit. The
     refreshed count is 2, not 0 or 3, and #2's last_checked_at stays at
     its old value."""
-    old = datetime.now(timezone.utc) - timedelta(days=10)
+    old = datetime.now(UTC) - timedelta(days=10)
     a1_id = await _real_seed(mal_id=-8101, last_checked_at=old)
     a2_id = await _real_seed(mal_id=-8102, last_checked_at=old)
     a3_id = await _real_seed(mal_id=-8103, last_checked_at=old)
@@ -2040,7 +2040,7 @@ async def test_404_raises_a_delete_candidate_and_backs_the_row_off(
     """
     a_id = await _real_seed(
         mal_id=-8500,
-        last_checked_at=datetime.now(timezone.utc) - timedelta(days=30),
+        last_checked_at=datetime.now(UTC) - timedelta(days=30),
         stable_check_count=3,
     )
     tracked_anime.append(a_id)
@@ -2088,7 +2088,7 @@ async def test_404_raises_a_delete_candidate_and_backs_the_row_off(
                 select(MediaFreshness).where(MediaFreshness.media_id == candidate.media_id)
             )
         ).scalars().one()
-        assert freshness.last_checked_at > datetime.now(timezone.utc) - timedelta(minutes=5), (
+        assert freshness.last_checked_at > datetime.now(UTC) - timedelta(minutes=5), (
             "a 404 must stamp the freshness clock, or the row re-fails nightly forever"
         )
 
@@ -2107,7 +2107,7 @@ async def test_404_on_one_media_leaves_its_siblings_refreshed(
     refreshed it before dying and the savepoint rollback would be what the
     assertion caught instead — a different bug.
     """
-    old = datetime.now(timezone.utc) - timedelta(days=30)
+    old = datetime.now(UTC) - timedelta(days=30)
     m_gone, m_alive = -8503 * 100, -8503 * 100 + 1
     async with async_session_maker() as s:
         anime = Anime(mal_id=-8503, title="A-8503")
@@ -2172,7 +2172,7 @@ async def test_low_signal_pass_feeds_the_same_counter(tracked_anime, monkeypatch
     low-signal entries still has to tint."""
     a_id = await _real_seed(
         mal_id=-8502,
-        last_checked_at=datetime.now(timezone.utc) - timedelta(days=30),
+        last_checked_at=datetime.now(UTC) - timedelta(days=30),
         stable_check_count=3,
     )
     tracked_anime.append(a_id)
@@ -2194,7 +2194,7 @@ async def test_504_neither_raises_a_candidate_nor_stamps_the_clock(
     being dead — backing off on one would let an outage silently push the whole
     catalogue to a 90-day cadence in a single night, and raising candidates
     would queue the entire catalogue up for deletion."""
-    stale = datetime.now(timezone.utc) - timedelta(days=30)
+    stale = datetime.now(UTC) - timedelta(days=30)
     a_id = await _real_seed(mal_id=-8501, last_checked_at=stale, stable_check_count=3)
     tracked_anime.append(a_id)
     fake = _FakeScraper({}, error_504_for_mal_ids={-8501 * 100})
@@ -2258,7 +2258,7 @@ async def test_dispatcher_aborts_on_total_upstream_outage(tracked_anime, monkeyp
     Regression for the v0.14.13 runaway: before the circuit breaker this ran to
     completion, returned a summary, and the job was marked *succeeded*."""
     monkeypatch.setattr(settings, "JOBS_SWEEP_ABORT_AFTER_CONSECUTIVE_FAILURES", 5)
-    old = datetime.now(timezone.utc) - timedelta(days=10)
+    old = datetime.now(UTC) - timedelta(days=10)
     # One more anime than the threshold so the breaker trips before the last.
     anime_ids = [
         await _real_seed(mal_id=-8150 - i, last_checked_at=old) for i in range(6)
@@ -2304,7 +2304,7 @@ async def test_dispatcher_abort_carries_partial_stats(tracked_anime, monkeypatch
     the whole result_summary, so a failed sweep lost every counter + failure it
     had already collected."""
     monkeypatch.setattr(settings, "JOBS_SWEEP_ABORT_AFTER_CONSECUTIVE_FAILURES", 3)
-    old = datetime.now(timezone.utc) - timedelta(days=10)
+    old = datetime.now(UTC) - timedelta(days=10)
     # Seeded in call order → ascending ids → processed good-first (the fake
     # selection orders by anime id), so the two clean refreshes commit before
     # the three consecutive 504s trip the breaker.
@@ -2348,7 +2348,7 @@ async def test_dispatcher_partial_anime_failure_rolls_back_media_freshness(
     of its anime has a single media that raises on its first refresh_anime
     call, before _advance_media_freshness ever runs — so no in-flight media
     freshness change exists for the savepoint to undo."""
-    old = datetime.now(timezone.utc) - timedelta(days=10)
+    old = datetime.now(UTC) - timedelta(days=10)
     m_ok, m_fail = -8301 * 100, -8301 * 100 + 1
     async with async_session_maker() as s:
         anime = Anime(mal_id=-8301, title="A-8301")
@@ -2452,7 +2452,7 @@ def test_gate_rejects_recently_probed_within_floor():
     when an anime's media drain across consecutive nights."""
     a = _anime_with_freshness(
         stable_check_count=10,
-        last_checked_at=datetime.now(timezone.utc) - timedelta(days=2),
+        last_checked_at=datetime.now(UTC) - timedelta(days=2),
     )
     assert _qualifies_for_relations_probe(a, is_currently_airing=False) is False
 
@@ -2460,7 +2460,7 @@ def test_gate_rejects_recently_probed_within_floor():
 def test_gate_accepts_when_last_probe_stale():
     a = _anime_with_freshness(
         stable_check_count=10,
-        last_checked_at=datetime.now(timezone.utc) - timedelta(days=8),
+        last_checked_at=datetime.now(UTC) - timedelta(days=8),
     )
     assert _qualifies_for_relations_probe(a, is_currently_airing=False) is True
 
@@ -2545,15 +2545,15 @@ async def test_probe_only_runs_on_tier_3_or_4(tracked_anime, monkeypatch):
     tier 3 (stable=5, finished). search_title must only be invoked
     for the tier-3 anime."""
     a_airing = await _real_seed(
-        mal_id=-8301, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8301, last_checked_at=datetime.now(UTC) - timedelta(days=10),
         stable_check_count=10, airing_status="Currently Airing",
     )
     a_unstable = await _real_seed(
-        mal_id=-8302, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8302, last_checked_at=datetime.now(UTC) - timedelta(days=10),
         stable_check_count=1,
     )
     a_tier3 = await _real_seed(
-        mal_id=-8303, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8303, last_checked_at=datetime.now(UTC) - timedelta(days=10),
         stable_check_count=5,
     )
     tracked_anime.extend([a_airing, a_unstable, a_tier3])
@@ -2590,7 +2590,7 @@ async def test_probe_seeds_search_title_with_each_main_mal_id(
     from app.models.media import RelationType
     first_main_mal_id = -8410 * 100
     a_id = await _real_seed(
-        mal_id=-8410, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8410, last_checked_at=datetime.now(UTC) - timedelta(days=10),
         stable_check_count=5,
     )
     tracked_anime.append(a_id)
@@ -2658,7 +2658,7 @@ async def test_probe_attach_routes_to_parent_anime(tracked_anime, monkeypatch):
     invoke attach_search_result_to_anime with the parent anime (not a
     new one) and the same graph."""
     a_id = await _real_seed(
-        mal_id=-8420, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8420, last_checked_at=datetime.now(UTC) - timedelta(days=10),
         stable_check_count=5,
     )
     tracked_anime.append(a_id)
@@ -2686,11 +2686,11 @@ async def test_spoiler_cache_recomputes_once_per_sweep(tracked_anime, monkeypatc
     search_title. Recompute must fire exactly ONCE at the end of the
     sweep — never per-attach."""
     a1_id = await _real_seed(
-        mal_id=-8601, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8601, last_checked_at=datetime.now(UTC) - timedelta(days=10),
         stable_check_count=5,
     )
     a2_id = await _real_seed(
-        mal_id=-8602, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8602, last_checked_at=datetime.now(UTC) - timedelta(days=10),
         stable_check_count=5,
     )
     tracked_anime.extend([a1_id, a2_id])
@@ -2718,7 +2718,7 @@ async def test_no_recompute_when_probe_finds_nothing_new(tracked_anime, monkeypa
     """search_title returns an empty relations_list. The probe makes no
     attach calls; the dispatcher must not fire the recompute."""
     a_id = await _real_seed(
-        mal_id=-8701, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8701, last_checked_at=datetime.now(UTC) - timedelta(days=10),
         stable_check_count=5,
     )
     tracked_anime.append(a_id)
@@ -2742,7 +2742,7 @@ async def test_spoiler_recompute_failure_does_not_fail_the_sweep(
     The bell should see a success entry with cache_recompute_failed=True so
     admin can act on the cache separately."""
     a_id = await _real_seed(
-        mal_id=-8801, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8801, last_checked_at=datetime.now(UTC) - timedelta(days=10),
         stable_check_count=5,
     )
     tracked_anime.append(a_id)
@@ -2803,7 +2803,7 @@ async def test_probe_persists_unwanted_media_returned_by_search_title(
     so a subsequent sweep doesn't re-fetch them, mirroring user_scrape's
     create_unwanted_media path."""
     a_id = await _real_seed(
-        mal_id=-8420 - 1, last_checked_at=datetime.now(timezone.utc) - timedelta(days=10),
+        mal_id=-8420 - 1, last_checked_at=datetime.now(UTC) - timedelta(days=10),
         stable_check_count=5,
     )
     tracked_anime.append(a_id)
@@ -2847,7 +2847,7 @@ async def test_relations_probe_failure_preserves_field_diff_but_not_anime_freshn
     """search_title raises mid-probe. Step 1 (field-diff + MediaFreshness)
     must stay committed; step 2 (AnimeFreshness) must roll back so the
     tier query re-selects the anime on the next sweep."""
-    seed_ts = datetime.now(timezone.utc) - timedelta(days=10)
+    seed_ts = datetime.now(UTC) - timedelta(days=10)
     a_id = await _real_seed(
         mal_id=-8801, last_checked_at=seed_ts,
         stable_check_count=5, score=7.5,

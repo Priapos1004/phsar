@@ -100,11 +100,12 @@ async def test_queries_and_documents_carry_their_own_prefix():
 
 
 def test_the_image_bakes_the_model_the_service_loads():
-    """The Dockerfile bakes the model under its own literal. If the two disagree nothing
+    """The Dockerfile bakes the model under its own literals. If the two disagree nothing
     fails: the service's cache-miss fallback downloads the model on every container
     start instead."""
     dockerfile = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text()
-    assert f"SentenceTransformer('{vector_embedding_service.MODEL_NAME}')" in dockerfile
+    service = vector_embedding_service
+    assert f"SentenceTransformer('{service.MODEL_NAME}', revision='{service.MODEL_REVISION}')" in dockerfile
 
 
 def test_encodes_never_overlap(monkeypatch):

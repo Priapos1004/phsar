@@ -20,19 +20,19 @@ source .venv/bin/activate
 
 ### Install necessary libraries in environment
 
-Run the following commands in the `phsar/` folder of this repository:
+Run one of these in the `phsar/` folder, where `pyproject.toml` carries the settings uv
+needs to read the locks, and again whenever a lock changes:
 
 ```
-uv pip install -r requirements-torch.txt   # CPU-only torch, before the rest
-uv pip install -r requirements.txt
+# the app
+uv pip sync requirements-torch.txt requirements.txt
+# the app, its tests and the linter
+uv pip sync requirements-torch.txt requirements.txt requirements-dev.txt
 ```
 
-`requirements.txt` is runtime-only. To run the tests or the linter, add the
-tooling as well:
-
-```
-uv pip install -r requirements-dev.txt
-```
+Each brings the environment to exactly the locked tree, hashes checked, and removes
+anything else, so name the torch lock whenever you name the runtime one
+(`requirements-torch.in` says why). How the locks are made is in `requirements.in`'s header.
 
 ## Setup local database (recommended way)
 

@@ -13,7 +13,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -134,7 +134,7 @@ class JobWorker:
         # on the next startup.
         try:
             await asyncio.wait_for(self._task, timeout=10.0)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning(
                 "JobWorker stop() exceeded 10s; cancelling in-flight job"
             )
@@ -166,7 +166,7 @@ class JobWorker:
                 _MAINTENANCE_POLL_SECONDS if is_maintenance_active()
                 else _FALLBACK_POLL_SECONDS
             )
-            with contextlib.suppress(asyncio.TimeoutError):
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wakeup.wait(), timeout=timeout)
 
     async def dispatch_one(self) -> bool:
@@ -275,7 +275,7 @@ class JobWorker:
                     # `_scheduled_at` for the next window; clobbering that here
                     # would lose the next sweep's banner countdown.
                     scheduled = get_scheduled_at()
-                    if scheduled is None or scheduled <= datetime.now(timezone.utc):
+                    if scheduled is None or scheduled <= datetime.now(UTC):
                         set_scheduled_at(None)
                 except Exception:
                     logger.exception("Failed to clear maintenance flag in worker finally")
