@@ -268,7 +268,7 @@ Self-hosted on a Coolify-managed VM. Images are built in GitHub Actions and pull
 
 ### Deployment flow
 
-Tag any commit with `v*` (stable `v0.13.0` or preview `v0.13.0-rc1`) and push. `build-images.yml` builds each image in its matrix in parallel and pushes it to `ghcr.io/priapos1004/phsar-<name>:<tag>`. In Coolify, point each service at the new image tag and redeploy, the database first. Every build applies Debian's and PGDG's latest fixes, so moving the database each release keeps it patched; its data stays in its volume, so a redeploy is a restart, not a restore. A restart under a running backend fails each pooled connection once, which the backend's redeploy right after replaces.
+Tag any commit with `v*` (stable `v0.13.0` or preview `v0.13.0-rc1`) and push. `build-images.yml` builds each image in its matrix in parallel and pushes it to `ghcr.io/priapos1004/phsar-<name>:<tag>`. In Coolify, point each service at the new image tag and redeploy, the database first. Every build applies Debian's and PGDG's latest fixes, so moving the database each release keeps it patched; its data stays in its volume, so a redeploy is a restart, not a restore.
 
 Move the backend and frontend to the same tag whenever a release changes an API **response shape** rather than only adding to it. The frontend is typed against the backend's DTOs with no version negotiation between them, so a mixed pair breaks the affected page outright instead of degrading. An addition is safe in one direction only — a frontend reading a new field breaks against the old backend — so deploy the backend before the frontend.
 

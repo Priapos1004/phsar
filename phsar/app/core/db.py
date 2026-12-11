@@ -7,7 +7,10 @@ DATABASE_URL = (
     f"postgresql+asyncpg://{settings.DB_USER}:{settings.DB_PASSWORD}@{settings.DB_HOST}:{settings.DB_PORT}/{settings.DB_NAME}"
 )
 
-engine = create_async_engine(DATABASE_URL, echo=settings.DEBUG)
+# pool_pre_ping: a database restart, which every release brings, leaves each pooled connection
+# dead. The ping at checkout replaces a dead one instead of failing whatever drew it, for three
+# round trips per checkout: SQLAlchemy's asyncpg adapter pings inside a BEGIN and ROLLBACK.
+engine = create_async_engine(DATABASE_URL, echo=settings.DEBUG, pool_pre_ping=True)
 
 # async_sessionmaker rather than sessionmaker(class_=AsyncSession): the latter's
 # TypeVar is bound to Session, which AsyncSession does not subclass, so every
