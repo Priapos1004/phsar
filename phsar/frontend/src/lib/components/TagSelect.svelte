@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { X } from 'lucide-svelte';
+	import X from '@lucide/svelte/icons/x';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import * as cls from '#lib/styles/classes.ts';
 

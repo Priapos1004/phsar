@@ -2,7 +2,10 @@
 	import { formatCompactNumber, formatAiringStatus, formatRelationType, formatMediaType } from '#lib/utils/formatString.ts';
 	import { fitChipCount } from '#lib/utils/shareContent.ts';
 	import { buildDetailHref } from '#lib/utils/navigation.ts';
-	import { CheckCircle2, Clock, MessageSquareQuote, Star } from 'lucide-svelte';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import Clock from '@lucide/svelte/icons/clock';
+	import MessageSquareQuote from '@lucide/svelte/icons/message-square-quote';
+	import Star from '@lucide/svelte/icons/star';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import * as cls from '#lib/styles/classes.ts';
@@ -115,7 +118,7 @@
 
 {#snippet completeBadge(placement: string)}
 	<span class="{placement} inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-semibold border align-middle whitespace-nowrap {cls.badgeComplete}">
-		<CheckCircle2 class="size-3" /> Complete
+		<CircleCheck class="size-3" /> Complete
 	</span>
 {/snippet}
 

@@ -1,4 +1,4 @@
-// Shared watchlist constants, used by the dialogs, the overview grid, and the Tags tab.
+// Constants and helpers the watchlist's components share.
 import { buildColorWheel } from '#lib/utils/color.ts';
 import * as cls from '#lib/styles/classes.ts';
 import type { ReadyFilterKey, ReadyStatus } from '#lib/utils/watchlistReady.ts';
@@ -53,6 +53,20 @@ export function tagGradient(colors: string[]): string {
 	const stops = colors.map((c, i) => `${c} ${((i / n) * 100).toFixed(2)}% ${(((i + 1) / n) * 100).toFixed(2)}%`);
 	return `linear-gradient(135deg, ${stops.join(', ')})`;
 }
+
+/** Lucide's bookmark glyph. A copy: the icon's entry exports only the component (its types
+ *  declare `__iconData`, which the build then fails to find), so
+ *  `watchlist-bookmark-icon.test.ts` holds it to the glyph lucide renders. */
+export const BOOKMARK_PATH =
+	'M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z';
+
+/** The bookmark's silhouette as a CSS mask, which a multi-list bookmark paints its
+ *  `tagGradient` through. A mask rather than an SVG gradient, so the many bookmarks on a
+ *  page share no gradient ids. It stands unquoted inside `url()` because the svg quotes with
+ *  `"`, which `encodeURIComponent` escapes; a `'` or a parenthesis it would leave bare. */
+export const BOOKMARK_MASK = `url(data:image/svg+xml,${encodeURIComponent(
+	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${BOOKMARK_PATH}" fill="black"/></svg>`,
+)}) center/contain no-repeat`;
 
 // Per-priority accent (text + a matching border tint) for the grid band headers + chips.
 export const PRIORITY_ACCENT: Record<number, { text: string; dot: string }> = {

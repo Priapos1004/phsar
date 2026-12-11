@@ -20,7 +20,12 @@
 	import { watchlistTags, refreshWatchlist } from '#lib/stores/watchlist.ts';
 	import { pushToast } from '#lib/stores/toast.ts';
 	import * as cls from '#lib/styles/classes.ts';
-	import { ChevronDown, ChevronUp, Star, Pencil, Trash2, RotateCcw } from 'lucide-svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronUp from '@lucide/svelte/icons/chevron-up';
+	import Star from '@lucide/svelte/icons/star';
+	import Pencil from '@lucide/svelte/icons/pencil';
+	import Trash from '@lucide/svelte/icons/trash';
+	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import { invalidateRatingScores } from '#lib/stores/ratingScores.ts';
 	import { UNKNOWN_EPISODES_CAP } from '#lib/utils/ratingLimits.ts';
 
@@ -346,7 +351,7 @@
 							</Button>
 						{/if}
 						<Button variant="destructive" size="sm" onclick={() => (deleteOpen = true)}>
-							<Trash2 class="size-3.5 mr-1 max-xs:hidden" /> Delete
+							<Trash class="size-3.5 mr-1 max-xs:hidden" /> Delete
 						</Button>
 					</div>
 				</div>

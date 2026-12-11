@@ -6,7 +6,10 @@
 	// row a back link names loads at once instead, since it is the one the page is about
 	// to scroll to.
 	import { onMount, tick, untrack } from 'svelte';
-	import { ArrowRight, ChevronRight, Pencil, SearchX } from 'lucide-svelte';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Pencil from '@lucide/svelte/icons/pencil';
+	import SearchX from '@lucide/svelte/icons/search-x';
 	import PosterCard from '#lib/components/PosterCard.svelte';
 	import ScrollRow from '#lib/components/ScrollRow.svelte';
 	import Tooltip from '#lib/components/Tooltip.svelte';

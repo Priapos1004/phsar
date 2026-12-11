@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Badge } from '#lib/components/ui/badge/index.ts';
-	import { ExternalLink } from 'lucide-svelte';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import { resolveTitle } from '#lib/utils/formatString.ts';
 	import { buildDetailHref } from '#lib/utils/navigation.ts';
 	import { userSettings } from '#lib/stores/userSettings.ts';

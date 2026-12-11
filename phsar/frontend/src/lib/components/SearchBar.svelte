@@ -12,7 +12,8 @@
 	// a view switch and an open sheet from racing each other.
 	import { getContext } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { SlidersHorizontal, Search } from 'lucide-svelte';
+	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+	import Search from '@lucide/svelte/icons/search';
 	import FilterSheet from '#lib/components/FilterSheet.svelte';
 	import PillToggle from '#lib/components/PillToggle.svelte';
 	import { Input } from '#lib/components/ui/input/index.ts';

@@ -7,7 +7,8 @@
 	import RatingNeighbors from '#lib/components/RatingNeighbors.svelte';
 	import ScoreDial from '#lib/components/ScoreDial.svelte';
 	import RemoveFromWatchlistToggle from '#lib/components/RemoveFromWatchlistToggle.svelte';
-	import { ChevronDown, ChevronUp } from 'lucide-svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronUp from '@lucide/svelte/icons/chevron-up';
 	import { clampAndSnapScore, decimalPlaces } from '#lib/utils/formatString.ts';
 	import { RATING_ATTRIBUTE_OPTIONS } from '#lib/types/api.ts';
 	import type { RatingOut } from '#lib/types/api.ts';

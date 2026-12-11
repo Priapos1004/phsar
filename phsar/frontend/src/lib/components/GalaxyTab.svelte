@@ -12,7 +12,9 @@
 	 */
 	import { getContext, onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { ArrowLeft, SlidersHorizontal, X } from 'lucide-svelte';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+	import X from '@lucide/svelte/icons/x';
 	import { api, ApiError } from '#lib/api.ts';
 	import FilterSheet from '#lib/components/FilterSheet.svelte';
 	import GalaxyMap from '#lib/components/GalaxyMap.svelte';

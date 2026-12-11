@@ -7,7 +7,7 @@
     import * as Select from '#lib/components/ui/select/index.ts';
     import { Label } from '#lib/components/ui/label/index.ts';
     import { Separator } from '#lib/components/ui/separator/index.ts';
-    import { Download } from 'lucide-svelte';
+    import Download from '@lucide/svelte/icons/download';
     import { userSettings } from '#lib/stores/userSettings.ts';
     import { get } from 'svelte/store';
     import DangerZone from '#lib/components/DangerZone.svelte';

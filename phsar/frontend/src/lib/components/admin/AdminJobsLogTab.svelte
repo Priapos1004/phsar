@@ -9,7 +9,7 @@
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Label } from '#lib/components/ui/label/index.ts';
-	import { ChevronRight } from 'lucide-svelte';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { JOB_KIND_LABELS, SEASON_SWEEP_KINDS, formatJobDuration, formatJobKind, formatShortDateTime } from '#lib/utils/formatString.ts';
 	import { STATUS_BADGE } from '#lib/utils/jobBadges.ts';
 	import { deleteCandidatesRaised, hentaiRemoved, payloadSummary, probeAttachedMedia, refreshErrorTypes, refreshFailures, rowTintClass, unknownGenreTags, unknownMalValues } from '#lib/utils/jobSummary.ts';

@@ -6,7 +6,8 @@
 	// it goes — so a contradiction, a tautology or a group that changes nothing is said out
 	// loud (`checkGenres`) rather than simplified away, which would make blocks vanish from
 	// the user's search.
-	import { Plus, X } from 'lucide-svelte';
+	import Plus from '@lucide/svelte/icons/plus';
+	import X from '@lucide/svelte/icons/x';
 	import ExpressionText from '#lib/components/ExpressionText.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import SegmentedControl from '#lib/components/SegmentedControl.svelte';

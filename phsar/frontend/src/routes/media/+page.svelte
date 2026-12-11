@@ -16,7 +16,11 @@
 	import SearchLinks from '#lib/components/SearchLinks.svelte';
 	import GenreBadges from '#lib/components/GenreBadges.svelte';
 	import HeroScore from '#lib/components/HeroScore.svelte';
-	import { ArrowRight, Tv, Clock, Calendar, Film } from 'lucide-svelte';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import Tv from '@lucide/svelte/icons/tv';
+	import Clock from '@lucide/svelte/icons/clock';
+	import Calendar from '@lucide/svelte/icons/calendar';
+	import Film from '@lucide/svelte/icons/film';
 	import * as cls from '#lib/styles/classes.ts';
 	import { userSettings } from '#lib/stores/userSettings.ts';
 	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';

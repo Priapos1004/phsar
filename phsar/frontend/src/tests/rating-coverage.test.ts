@@ -89,7 +89,7 @@ describe('RatedAnimeCard coverage marking', () => {
 		expect(el.getAttribute('data-coverage')).toBe(tier);
 		// An outline, not a box-shadow: it hugs the card, and it does not displace
 		// the composed `shadow-sm` + `group-hover:` chain the card relies on.
-		expect(el.style.outline).toBe(`2px solid ${COVERAGE_STYLE[tier].edge}`);
+		expect(el).toHaveStyle({ outline: `2px solid ${COVERAGE_STYLE[tier].edge}` });
 		expect(el.style.boxShadow).toBe('');
 		expect(el.className).toContain('group-hover:shadow-md');
 	});

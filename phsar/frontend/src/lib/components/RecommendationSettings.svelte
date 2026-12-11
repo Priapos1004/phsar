@@ -13,7 +13,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.ts';
 	import InfoTip from '#lib/components/InfoTip.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
-	import { Check } from 'lucide-svelte';
+	import Check from '@lucide/svelte/icons/check';
 	import * as cls from '#lib/styles/classes.ts';
 	import { dropPersonalRows } from '#lib/stores/browseRows.ts';
 	import { pushToast } from '#lib/stores/toast.ts';

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Badge } from '#lib/components/ui/badge/index.ts';
-	import { ExternalLink } from 'lucide-svelte';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import { formatRelationType, isRatingField } from '#lib/utils/formatString.ts';
 	import { mediaChangeTitle, TONE_RANK, type ChangeTone as Tone } from '#lib/utils/mediaChangeSort.ts';
 	import { buildDetailHref } from '#lib/utils/navigation.ts';

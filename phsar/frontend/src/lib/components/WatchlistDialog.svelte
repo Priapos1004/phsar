@@ -3,7 +3,8 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Label } from '#lib/components/ui/label/index.ts';
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
-	import { Bookmark, Trash2 } from 'lucide-svelte';
+	import Bookmark from '@lucide/svelte/icons/bookmark';
+	import Trash from '@lucide/svelte/icons/trash';
 	import { api, ApiError } from '#lib/api.ts';
 	import { tags } from '#lib/stores/tags.ts';
 	import { refreshWatchlist } from '#lib/stores/watchlist.ts';
@@ -155,7 +156,7 @@
 				</Button>
 				{#if existing}
 					<Button variant="destructive" onclick={handleRemove} disabled={saving || removing}>
-						<Trash2 class="size-4 mr-1.5" />
+						<Trash class="size-4 mr-1.5" />
 						{removing ? 'Removing…' : 'Remove'}
 					</Button>
 				{/if}

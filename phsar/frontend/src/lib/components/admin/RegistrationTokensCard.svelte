@@ -7,7 +7,10 @@
 	import { Label } from '#lib/components/ui/label/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import Tooltip from '#lib/components/Tooltip.svelte';
-	import { Copy, Trash2, Plus, ArrowUpDown } from 'lucide-svelte';
+	import Copy from '@lucide/svelte/icons/copy';
+	import Trash from '@lucide/svelte/icons/trash';
+	import Plus from '@lucide/svelte/icons/plus';
+	import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
 	import { pushToast } from '#lib/stores/toast.ts';
 	import { formatShortDate } from '#lib/utils/formatString.ts';
 	import type { RegistrationTokenListItem } from '#lib/types/api.ts';
@@ -259,7 +262,7 @@
 										<Tooltip text="Delete token">
 											{#snippet trigger(props)}
 												<Button {...props} variant="ghost" size="sm" onclick={() => (confirmDeleteUuid = t.uuid)} aria-label="Delete token">
-													<Trash2 class="size-4 text-destructive" />
+													<Trash class="size-4 text-destructive" />
 												</Button>
 											{/snippet}
 										</Tooltip>

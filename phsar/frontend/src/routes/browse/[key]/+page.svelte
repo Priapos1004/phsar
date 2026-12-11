@@ -2,7 +2,8 @@
 	// A carousel's see-all (docs/features/browse.md).
 	import { getContext } from 'svelte';
 	import { page } from '$app/state';
-	import { ArrowRight, RotateCcw } from 'lucide-svelte';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import * as cls from '#lib/styles/classes.ts';
 	import { ApiError } from '#lib/api.ts';
 	import PillToggle from '#lib/components/PillToggle.svelte';

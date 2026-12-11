@@ -9,7 +9,7 @@
      * translucent or blurred fill (`bg-yellow-50/80`, `backdrop-blur`) lets the
      * gradient through and the notice stops reading as a raised card.
      */
-    import { AlertTriangle } from 'lucide-svelte';
+    import TriangleExclamationPoint from '@lucide/svelte/icons/triangle-exclamation-point';
     import type { Snippet } from 'svelte';
 
     let { children }: { children: Snippet } = $props();
@@ -19,6 +19,6 @@
     role="status"
     class="flex items-start gap-2 rounded-md border border-yellow-200 bg-yellow-50 px-3 py-2 text-sm text-yellow-900"
 >
-    <AlertTriangle class="w-4 h-4 shrink-0 mt-0.5" />
+    <TriangleExclamationPoint class="w-4 h-4 shrink-0 mt-0.5" />
     <span>{@render children()}</span>
 </div>

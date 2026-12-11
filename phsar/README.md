@@ -528,6 +528,7 @@ phsar/
 │   │       ├── toast.test.ts
 │   │       ├── tooltip.test.ts
 │   │       ├── type-to-confirm-dialog.test.ts
+│   │       ├── watchlist-bookmark-icon.test.ts
 │   │       ├── watchlist-dialog.test.ts
 │   │       ├── watchlist-ready.test.ts
 │   │       ├── watchlist-stats.test.ts

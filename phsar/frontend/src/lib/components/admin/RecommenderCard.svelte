@@ -2,7 +2,8 @@
 	// The recommender's quality across users, from the nightly refresh's audit
 	// (docs/features/recommender.md, "The audit"): drift over the refreshes the backend sends, and the
 	// last one's watch-through and priors check.
-	import { ChevronDown, ChevronRight } from 'lucide-svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import EChart from '#lib/components/EChart.svelte';
 	import SegmentedControl from '#lib/components/SegmentedControl.svelte';

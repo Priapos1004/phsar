@@ -6,7 +6,13 @@
     import { Badge } from '#lib/components/ui/badge/index.ts';
     import Tooltip from '#lib/components/Tooltip.svelte';
     import DismissedDecisionsSection from '#lib/components/admin/DismissedDecisionsSection.svelte';
-    import { GitMerge, X, RefreshCw, ArrowLeftRight, Search, ChevronRight, ChevronDown } from 'lucide-svelte';
+    import GitMerge from '@lucide/svelte/icons/git-merge';
+    import X from '@lucide/svelte/icons/x';
+    import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+    import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
+    import Search from '@lucide/svelte/icons/search';
+    import ChevronRight from '@lucide/svelte/icons/chevron-right';
+    import ChevronDown from '@lucide/svelte/icons/chevron-down';
     import { bumpCatalogueChanged, bumpCurationRefresh } from '#lib/stores/jobs.ts';
     import { buildDetailHref } from '#lib/utils/navigation.ts';
     import { formatRelationType, resolveTitle } from '#lib/utils/formatString.ts';

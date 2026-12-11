@@ -8,7 +8,9 @@
 	import { formatScore, resolveTitle } from '#lib/utils/formatString.ts';
 	import { userSettings } from '#lib/stores/userSettings.ts';
 	import * as cls from '#lib/styles/classes.ts';
-	import { ChevronDown, ChevronUp, Star } from 'lucide-svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronUp from '@lucide/svelte/icons/chevron-up';
+	import Star from '@lucide/svelte/icons/star';
 
 	interface Props {
 		/** The snapped score being assigned — neighbors recompute live as it moves. */

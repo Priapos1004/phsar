@@ -5,7 +5,18 @@
  * The colours are literal on purpose: inside Discover a mood's colour stands in for the
  * theme's `--primary`, so it cannot be a theme token itself.
  */
-import { Bot, Coffee, Compass, Flame, Ghost, Mic, Orbit, Puzzle, Sparkles, Swords, Zap } from 'lucide-svelte';
+import Bot from '@lucide/svelte/icons/bot';
+import Coffee from '@lucide/svelte/icons/coffee';
+import Compass from '@lucide/svelte/icons/compass';
+import Flame from '@lucide/svelte/icons/flame';
+import Ghost from '@lucide/svelte/icons/ghost';
+import Mic from '@lucide/svelte/icons/mic';
+import Orbit from '@lucide/svelte/icons/orbit';
+import Puzzle from '@lucide/svelte/icons/puzzle';
+import Sparkles from '@lucide/svelte/icons/sparkles';
+import Swords from '@lucide/svelte/icons/swords';
+import Zap from '@lucide/svelte/icons/zap';
+import type { LucideIcon } from '@lucide/svelte';
 
 export type ParticleMotion = 'rise' | 'fall' | 'drift' | 'twinkle' | 'fly';
 
@@ -13,7 +24,7 @@ export type ParticleMotion = 'rise' | 'fall' | 'drift' | 'twinkle' | 'fly';
 export type RevealKind = 'bolt' | 'swords' | 'blaze' | 'portal' | 'spiral' | 'lights-out' | 'spotlight' | 'hearth' | 'ripples' | 'ufo';
 
 export interface MoodLook {
-	icon: typeof Flame;
+	icon: LucideIcon;
 	color: string;
 	particle: { glyph: string; motion: ParticleMotion };
 	reveal: RevealKind;

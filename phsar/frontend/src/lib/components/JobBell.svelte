@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { getContext, onDestroy } from 'svelte';
-	import { Bell, ChevronRight, Database, RefreshCw, Settings, CheckCircle2, XCircle, Loader2 } from 'lucide-svelte';
+	import Bell from '@lucide/svelte/icons/bell';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Database from '@lucide/svelte/icons/database';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import Settings from '@lucide/svelte/icons/settings';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import CircleX from '@lucide/svelte/icons/circle-x';
+	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import { api, ApiError } from '#lib/api.ts';
 	import {
@@ -302,9 +309,9 @@
 	});
 
 	function statusIcon(job: Job) {
-		if (job.status === 'running') return Loader2;
-		if (job.status === 'succeeded') return CheckCircle2;
-		if (job.status === 'failed') return XCircle;
+		if (job.status === 'running') return LoaderCircle;
+		if (job.status === 'succeeded') return CircleCheck;
+		if (job.status === 'failed') return CircleX;
 		// Queued is the most ambiguous state — convey kind here. Lifecycle
 		// icons (spinner/check/X) are universal once work starts.
 		if (job.kind === 'backup' || job.kind === 'restore') return Database;

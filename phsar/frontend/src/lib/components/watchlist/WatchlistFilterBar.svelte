@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Ban } from 'lucide-svelte';
+	import Ban from '@lucide/svelte/icons/ban';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Label } from '#lib/components/ui/label/index.ts';

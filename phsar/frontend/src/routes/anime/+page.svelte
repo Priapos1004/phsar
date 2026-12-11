@@ -9,7 +9,17 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
-	import { Star, Tv, Calendar, Film, Layers, X, ListChecks, BookmarkPlus, BookmarkX, Trash2, CheckCircle2 } from 'lucide-svelte';
+	import Star from '@lucide/svelte/icons/star';
+	import Tv from '@lucide/svelte/icons/tv';
+	import Calendar from '@lucide/svelte/icons/calendar';
+	import Film from '@lucide/svelte/icons/film';
+	import Layers from '@lucide/svelte/icons/layers';
+	import X from '@lucide/svelte/icons/x';
+	import ListChecks from '@lucide/svelte/icons/list-checks';
+	import BookmarkPlus from '@lucide/svelte/icons/bookmark-plus';
+	import BookmarkX from '@lucide/svelte/icons/bookmark-x';
+	import Trash from '@lucide/svelte/icons/trash';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import * as cls from '#lib/styles/classes.ts';
 	import { userSettings } from '#lib/stores/userSettings.ts';
 	import type { AnimeDetail, AnimeMediaItem, AnimeRecommendation, RatingOut } from '#lib/types/api.ts';
@@ -446,7 +456,7 @@
 									text="The story has concluded. Distinct from 'Finished Airing', which only means episodes stopped broadcasting — an anime can be finished airing but still have its story ongoing (e.g. an announced sequel or an unfinished manga adaptation)."
 									class="inline-flex items-center gap-1.5 mt-1.5 ml-1.5 px-2.5 py-1 rounded-md font-semibold border {cls.badgeComplete}"
 								>
-									<CheckCircle2 class="size-3.5" />
+									<CircleCheck class="size-3.5" />
 									Story Complete
 								</Tooltip>
 							{/if}
@@ -658,7 +668,7 @@
 										variant="destructive"
 										onclick={() => { bulkDeleteError = ''; showDeleteDialog = true; }}
 									>
-										<Trash2 class="size-3.5 mr-1.5" />
+										<Trash class="size-3.5 mr-1.5" />
 										Delete Ratings
 									</Button>
 								{/if}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The MyAnimeList score row of both detail heroes — one component, so the sibling pages
 	// can't drift apart (rules/frontend.md, "Parallel pages stay parallel").
-	import { Star } from 'lucide-svelte';
+	import Star from '@lucide/svelte/icons/star';
 	import ScorePercentile from '#lib/components/ScorePercentile.svelte';
 	import Tooltip from '#lib/components/Tooltip.svelte';
 	import * as cls from '#lib/styles/classes.ts';

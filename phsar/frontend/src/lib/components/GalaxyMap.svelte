@@ -15,7 +15,12 @@
 	import { onMount, untrack } from 'svelte';
 	import { cubicInOut } from 'svelte/easing';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { Captions, CaptionsOff, Maximize2, Minus, Plus } from 'lucide-svelte';
+	import Captions from '@lucide/svelte/icons/captions';
+	import CaptionsOff from '@lucide/svelte/icons/captions-off';
+	import Maximize2 from '@lucide/svelte/icons/maximize-2';
+	import Minus from '@lucide/svelte/icons/minus';
+	import Plus from '@lucide/svelte/icons/plus';
+	import type { LucideIcon } from '@lucide/svelte';
 	import { getEcharts } from '#lib/echarts.ts';
 	import Tooltip from '#lib/components/Tooltip.svelte';
 	import * as cls from '#lib/styles/classes.ts';
@@ -740,7 +745,7 @@
 
 
 <!-- Its tip opens to the left: the buttons sit at the map's right edge. -->
-{#snippet mapButton(tip: string, label: string, onclick: () => void, disabled: boolean, Icon: typeof Plus, pressed?: boolean)}
+{#snippet mapButton(tip: string, label: string, onclick: () => void, disabled: boolean, Icon: LucideIcon, pressed?: boolean)}
 	<Tooltip text={tip} side="left">
 		{#snippet trigger(props)}
 			<button {...props} type="button" class="grid size-8 place-items-center rounded-lg border border-white/15 bg-[#070814]/70 text-white/85 hover:border-white/35 hover:text-white disabled:opacity-40" aria-label={label} aria-pressed={pressed} {onclick} {disabled}>

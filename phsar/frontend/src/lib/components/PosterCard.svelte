@@ -12,7 +12,7 @@
 	import { userSettings } from '#lib/stores/userSettings.ts';
 	import { watchlistAnimeColors, watchlistTags } from '#lib/stores/watchlist.ts';
 	import * as cls from '#lib/styles/classes.ts';
-	import { Star } from 'lucide-svelte';
+	import Star from '@lucide/svelte/icons/star';
 	import type { AnimeSearchResult, MediaSearchResult } from '#lib/types/api.ts';
 	import { formatMediaType, resolveTitle } from '#lib/utils/formatString.ts';
 	import { isAnimeResult, sortLine, unusualAnnouncedType, type SortKey } from '#lib/utils/search.ts';

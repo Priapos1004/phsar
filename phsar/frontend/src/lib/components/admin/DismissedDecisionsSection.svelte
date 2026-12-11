@@ -2,7 +2,9 @@
 	import { api, ApiError } from '#lib/api.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import Tooltip from '#lib/components/Tooltip.svelte';
-	import { ChevronRight, ChevronDown, RotateCcw } from 'lucide-svelte';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import { bumpCurationRefresh, curationRefresh, onBump } from '#lib/stores/jobs.ts';
 	import { formatShortDateTime } from '#lib/utils/formatString.ts';
 	import { onDestroy } from 'svelte';

@@ -8,7 +8,9 @@
     import * as Dialog from '#lib/components/ui/dialog/index.ts';
     import { Button } from '#lib/components/ui/button/index.ts';
     import TypeToConfirmDialog from '#lib/components/TypeToConfirmDialog.svelte';
-    import { Lock, Unlock, Trash2 } from 'lucide-svelte';
+    import Lock from '@lucide/svelte/icons/lock';
+    import LockOpen from '@lucide/svelte/icons/lock-open';
+    import Trash from '@lucide/svelte/icons/trash';
 
     interface Props {
         isRestricted?: boolean;
@@ -139,7 +141,7 @@
                 <Lock class="size-6 text-card-foreground/50" />
                 <span class="text-sm text-card-foreground/50 font-medium">Click to unlock</span>
             {:else}
-                <Unlock class="size-6 text-card-foreground/40" />
+                <LockOpen class="size-6 text-card-foreground/40" />
                 <span class="text-xs text-card-foreground/40">
                     {CRACKS_TO_BREAK - crackLevel} {CRACKS_TO_BREAK - crackLevel === 1 ? 'click' : 'clicks'} remaining
                 </span>
@@ -173,7 +175,7 @@
                 onclick={openConfirm}
                 disabled={!broken || isRestricted}
             >
-                <Trash2 class="size-4 mr-2" />
+                <Trash class="size-4 mr-2" />
                 Delete Account
             </Button>
             {#if isRestricted}

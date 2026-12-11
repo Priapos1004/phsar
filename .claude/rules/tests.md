@@ -57,6 +57,10 @@ assertion's clothes. Split the arithmetic into a pure function, keep the DOM hal
 thin, and state which half is actually covered. Where the real check is a human
 looking at the page, `rules/frontend.md` governs the handoff.
 
+Media queries answer a fixed 1024×768 screen, so a component that reads the width
+(`MediaQuery`) renders as it would at 1024px. A test wanting another width stubs
+`matchMedia` itself; setting `innerWidth` changes no query.
+
 ## A cross-file invariant needs an importable form
 
 Two files that must agree, with a comment on each saying they do, are checked by

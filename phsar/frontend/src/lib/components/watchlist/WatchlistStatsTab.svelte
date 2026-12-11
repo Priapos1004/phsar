@@ -4,7 +4,11 @@
 	import Tooltip from '#lib/components/Tooltip.svelte';
 	import TagBarLabel from '#lib/components/TagBarLabel.svelte';
 	import { searchBySource, searchByStudio } from '#lib/utils/navigation.ts';
-	import { Film, Layers, Clock, Star, TrendingUp } from 'lucide-svelte';
+	import Film from '@lucide/svelte/icons/film';
+	import Layers from '@lucide/svelte/icons/layers';
+	import Clock from '@lucide/svelte/icons/clock';
+	import Star from '@lucide/svelte/icons/star';
+	import TrendingUp from '@lucide/svelte/icons/trending-up';
 	import type { TagCount, WatchlistSummary } from '#lib/utils/watchlistStats.ts';
 	import { getThemedChartColorPalette } from '#lib/utils/chartColors.ts';
 	import { formatDurationCompact } from '#lib/utils/formatString.ts';

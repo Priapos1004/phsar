@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowLeft } from 'lucide-svelte';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import * as cls from '#lib/styles/classes.ts';
 	import type { Snippet } from 'svelte';
 	import { searchHref, type DetailHrefOptions } from '#lib/utils/navigation.ts';

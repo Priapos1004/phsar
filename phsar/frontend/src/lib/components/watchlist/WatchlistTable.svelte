@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { ArrowUp, ArrowDown, StickyNote } from 'lucide-svelte';
+	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import StickyNote from '@lucide/svelte/icons/sticky-note';
 	import { formatShortDate } from '#lib/utils/formatString.ts';
 	import { rowClickNavigate } from '#lib/utils/navigation.ts';
 	import { priorityLabel, PRIORITY_ACCENT, tagGradient, joinNoteTexts, READY_BADGE } from '#lib/utils/watchlist.ts';

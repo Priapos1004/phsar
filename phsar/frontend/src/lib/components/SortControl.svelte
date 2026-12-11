@@ -3,7 +3,8 @@
 	// the see-all pages. The caller applies the change — a new token, or a stored choice.
 	import Tooltip from '#lib/components/Tooltip.svelte';
 	import * as Select from '#lib/components/ui/select/index.ts';
-	import { ArrowDown, ArrowUp } from 'lucide-svelte';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import * as cls from '#lib/styles/classes.ts';
 	import { effectiveSort, offeredSorts, type MediaSearchFilters, type SortDir, type SortKey } from '#lib/utils/search.ts';
 

@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ChevronDown, ChevronUp } from 'lucide-svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronUp from '@lucide/svelte/icons/chevron-up';
 	import { formatDecimalDigits } from '#lib/utils/formatString.ts';
 
 	interface NoteItem {

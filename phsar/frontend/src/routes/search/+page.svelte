@@ -6,7 +6,8 @@
 	import InfoTip from '#lib/components/InfoTip.svelte';
 	import ExpressionText from '#lib/components/ExpressionText.svelte';
 	import { hugLines } from '#lib/utils/hugLines.ts';
-	import { AlertTriangle, X } from 'lucide-svelte';
+	import TriangleExclamationPoint from '@lucide/svelte/icons/triangle-exclamation-point';
+	import X from '@lucide/svelte/icons/x';
 	import { page } from '$app/state';
 	import {
 		GUEST_STRIPPED_NOTICE,
@@ -218,7 +219,7 @@
 						<ExpressionText parts={chip.parts} />
 					</button>
 					{#if chip.warning}
-						<InfoTip label="Why {chip.label} may not filter" text={chip.warning} icon={AlertTriangle} />
+						<InfoTip label="Why {chip.label} may not filter" text={chip.warning} icon={TriangleExclamationPoint} />
 					{/if}
 					<button
 						type="button"

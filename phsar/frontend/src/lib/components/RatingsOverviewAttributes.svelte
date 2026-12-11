@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ChevronDown, ChevronUp } from 'lucide-svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronUp from '@lucide/svelte/icons/chevron-up';
 	import type { AnimeMediaItem, RatingOut } from '#lib/types/api.ts';
 	import AttributeRadar from '#lib/components/AttributeRadar.svelte';
 	import AttributeBadges from '#lib/components/AttributeBadges.svelte';

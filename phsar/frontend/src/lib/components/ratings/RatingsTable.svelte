@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ArrowUp, ArrowDown } from 'lucide-svelte';
+	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { scoreColor } from '#lib/utils/chartColors.ts';
 	import { formatDecimalDigits, formatShortDate, resolveTitle } from '#lib/utils/formatString.ts';

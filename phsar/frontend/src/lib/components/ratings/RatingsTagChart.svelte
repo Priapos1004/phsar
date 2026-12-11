@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { ArrowDown, ArrowUp } from 'lucide-svelte';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import EChart from '#lib/components/EChart.svelte';
 	import Tooltip from '#lib/components/Tooltip.svelte';
 	import TagBarLabel from '#lib/components/TagBarLabel.svelte';

@@ -10,20 +10,18 @@
     import { Input } from '#lib/components/ui/input/index.ts';
     import { Badge } from '#lib/components/ui/badge/index.ts';
     import { compareByRestorability } from '#lib/utils/backupStatus.ts';
-    import {
-        ArrowUpDown,
-        Check,
-        Download,
-        GitBranch,
-        Pencil,
-        Pin,
-        PinOff,
-        Plus,
-        RotateCcw,
-        Trash2,
-        Upload,
-        X,
-    } from 'lucide-svelte';
+    import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
+    import Check from '@lucide/svelte/icons/check';
+    import Download from '@lucide/svelte/icons/download';
+    import GitBranch from '@lucide/svelte/icons/git-branch';
+    import Pencil from '@lucide/svelte/icons/pencil';
+    import Pin from '@lucide/svelte/icons/pin';
+    import PinOff from '@lucide/svelte/icons/pin-off';
+    import Plus from '@lucide/svelte/icons/plus';
+    import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+    import Trash from '@lucide/svelte/icons/trash';
+    import Upload from '@lucide/svelte/icons/upload';
+    import X from '@lucide/svelte/icons/x';
     import { pushToast } from '#lib/stores/toast.ts';
     import { formatBytes, formatShortDateTime } from '#lib/utils/formatString.ts';
     import { addOptimisticJob, backupSaved, bumpJobsRefresh, onBump } from '#lib/stores/jobs.ts';
@@ -501,7 +499,7 @@
                                 <Tooltip text="Delete backup">
                                     {#snippet trigger(props)}
                                         <Button {...props} variant="ghost" size="sm" onclick={() => (confirmDeleteFilename = b.filename)} aria-label="Delete backup">
-                                            <Trash2 class="size-4 text-destructive" />
+                                            <Trash class="size-4 text-destructive" />
                                         </Button>
                                     {/snippet}
                                 </Tooltip>

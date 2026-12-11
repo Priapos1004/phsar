@@ -7,7 +7,12 @@
 	import { Label } from '#lib/components/ui/label/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
-	import { Pencil, Trash2, X, Check, Plus, Eraser } from 'lucide-svelte';
+	import Pencil from '@lucide/svelte/icons/pencil';
+	import Trash from '@lucide/svelte/icons/trash';
+	import X from '@lucide/svelte/icons/x';
+	import Check from '@lucide/svelte/icons/check';
+	import Plus from '@lucide/svelte/icons/plus';
+	import Eraser from '@lucide/svelte/icons/eraser';
 	import TagColorPicker from '#lib/components/watchlist/TagColorPicker.svelte';
 	import { api, ApiError } from '#lib/api.ts';
 	import { tags, refreshTags } from '#lib/stores/tags.ts';
@@ -208,7 +213,7 @@
 									<Pencil class="size-4" />
 								</Button>
 								<Button size="sm" variant="ghost" class={cls.btnGhostDestructive} onclick={() => { dialogError = ''; deleteReassign = false; deleteTarget = tag; }} aria-label="Delete list">
-									<Trash2 class="size-4" />
+									<Trash class="size-4" />
 								</Button>
 							{/if}
 						</div>
