@@ -395,7 +395,7 @@ export function nebulaPixels(
 	win: MapWindow,
 	width: number,
 	veilTint: [number, number, number]
-): { pixels: Uint8ClampedArray; width: number; height: number } {
+): { pixels: Uint8ClampedArray<ArrayBuffer>; width: number; height: number } {
 	const [dx, dy] = [win.x[1] - win.x[0], win.y[1] - win.y[0]];
 	const height = Math.max(1, Math.round((width * dy) / dx));
 	const n = width * height;

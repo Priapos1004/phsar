@@ -27,6 +27,12 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
+    # The scripts run on node: package.json's version, not ubuntu-latest's.
+    - name: Set up node
+      uses: actions/setup-node@v7
+      with:
+        node-version-file: phsar/frontend/package.json
+
     - name: Set up bun
       uses: oven-sh/setup-bun@v2
       with:

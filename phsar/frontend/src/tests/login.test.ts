@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import { goto } from '$app/navigation';
-import { page } from '$app/state';
+import { page, type ReadonlyURL } from '$app/state';
 import LoginPage from '../routes/login/+page.svelte';
 import { fakeJwt } from './fixtures/jwt.ts';
 
@@ -17,7 +17,7 @@ const tokenFor = (sub: string) => fakeJwt({ sub, role: 'user' });
 function atLoginUrl(next?: string) {
 	const url = new URL('http://localhost:5173/login');
 	if (next) url.searchParams.set('next', next);
-	(page as { url: URL }).url = url;
+	(page as { url: ReadonlyURL }).url = url;
 }
 
 /** Fill the form and submit, with the server answering `sub`'s token. */
@@ -143,16 +143,16 @@ describe('Login page — returning to where the user was', () => {
 
 	it('goes home when there is no next', async () => {
 		await signIn();
-		// replaceState throughout: browser-back must not return to a form the
+		// `replace` throughout: browser-back must not return to a form the
 		// user has already passed.
-		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replaceState: true }));
+		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replace: true }));
 	});
 
 	it('returns to a valid next', async () => {
 		atLoginUrl('/anime?uuid=abc&from=watchlist');
 		await signIn();
 		await vi.waitFor(() =>
-			expect(goto).toHaveBeenCalledWith('/anime?uuid=abc&from=watchlist', { replaceState: true }),
+			expect(goto).toHaveBeenCalledWith('/anime?uuid=abc&from=watchlist', { replace: true }),
 		);
 	});
 
@@ -161,7 +161,7 @@ describe('Login page — returning to where the user was', () => {
 	it('ignores an off-origin next and goes home', async () => {
 		atLoginUrl('https://evil.example/steal');
 		await signIn();
-		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replaceState: true }));
+		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replace: true }));
 	});
 
 	// Likewise one case for the verdict coupling; resume-session.test.ts owns the
@@ -173,7 +173,7 @@ describe('Login page — returning to where the user was', () => {
 		);
 		atLoginUrl('/watchlist?tab=stats');
 		await signIn('sam');
-		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replaceState: true }));
+		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replace: true }));
 	});
 
 	it('names the destination so a link recipient knows why they got a form', async () => {

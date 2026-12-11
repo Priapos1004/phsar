@@ -247,9 +247,8 @@ session. Two points govern the rest:
 [phsar/.env.example](phsar/.env.example), which is the single list. Adding a setting
 to `config.py` means adding it there.
 
-**Frontend, runtime** — read from `$env/dynamic/public`, set as container ENV in
-production so no image rebuild is needed: `PUBLIC_API_BASE_URL` (defaults to
-`http://localhost:8000`), `PUBLIC_APP_VERSION` (shown in the footer).
+**Frontend, runtime** — set as container ENV in production. `phsar/frontend/src/env.ts`
+is the single list, each with what it is for and the fallback local dev runs on.
 
 ## Deployment
 
@@ -258,7 +257,7 @@ Self-hosted on a Coolify-managed VM. Images are built in GitHub Actions and pull
 ### Services
 
 - **`phsar/Dockerfile`** — multi-stage backend. CPU-only torch via `requirements-torch.txt`; sentence-transformers model baked into `/opt/st-cache`; runs as non-root `phsar` (UID 1000); `/backups` created and chowned at build time so a bind-mounted host dir matches. `docker/entrypoint.sh` applies Alembic migrations before exec'ing uvicorn.
-- **`phsar/frontend/Dockerfile`** — bun build → `node:22-slim` via SvelteKit `adapter-node`.
+- **`phsar/frontend/Dockerfile`** — a Node builder running bun, and a runtime of the adapter-node build and `package.json`, with no `node_modules`.
 - **`docker-compose.yml`** (repo root) — all three containers; local parity smoke-testing only, not day-to-day dev.
 
 ### Deployment flow
@@ -321,7 +320,7 @@ mypy's settings sit in the same file, with the reasoning beside them. Its suppre
 ## Test Config
 
 - **Backend** (`pytest.ini`): `asyncio_mode = auto`, so no `@pytest.mark.asyncio` decorators. Tests run against a real database, not mocks: their own `<DB_NAME>_test` (`<DB_NAME>_gwN_test` per worker under `-n`), rebuilt every session (`tests/_database.py`), or the dev DB under `PHSAR_TEST_DB=dev`. Each test rolls back after itself.
-- **Frontend** (`vite.config.ts`): Vitest with jsdom and `@testing-library/svelte`; `resolve.conditions: ['browser']` for Svelte 5, applied in Vitest's `test` mode only (`vite.config.ts` says why). SvelteKit modules (`$app/navigation`, `$app/environment`, `$app/state`) are mocked in `src/tests/setup.ts`.
+- **Frontend** (`vite.config.ts`): Vitest with jsdom and `@testing-library/svelte`; `resolve.conditions: ['browser']` for Svelte 5, applied in Vitest's `test` mode only (`vite.config.ts` says why). SvelteKit's `$app` modules are mocked in `src/tests/setup.ts`.
 
 ## License
 

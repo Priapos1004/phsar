@@ -65,7 +65,7 @@
             token.set(data.access_token);
             // A brand-new account never matches a stash owner, so landAfterAuth is
             // also what stops it inheriting the previous user's filters.
-            goto(landAfterAuth(data.access_token, next), { replaceState: true });
+            goto(await landAfterAuth(data.access_token, next), { replace: true });
         } catch (err) {
             if (err instanceof ApiError) {
                 error = err.detail;

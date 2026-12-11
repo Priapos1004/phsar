@@ -1,4 +1,4 @@
-import { API_URL } from '#lib/config.ts';
+import { PUBLIC_API_BASE_URL as API_URL } from '$app/env/public';
 import { get } from 'svelte/store';
 import { token } from '#lib/stores/auth.ts';
 import { bumpMaintenanceRefresh } from '#lib/stores/maintenance.ts';

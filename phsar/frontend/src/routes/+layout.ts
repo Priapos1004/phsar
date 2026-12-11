@@ -1,5 +1,5 @@
 import type { LayoutLoad } from './$types';
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { redirect } from '@sveltejs/kit';
 import { get } from 'svelte/store';
 import { token } from '#lib/stores/auth.ts';

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import NavBar from '#lib/components/NavBar.svelte';
-import { page } from '$app/state';
+import { page, type ReadonlyURL } from '$app/state';
 
 describe('NavBar', () => {
 	it('renders logo and brand text', () => {
@@ -84,7 +84,7 @@ describe('NavBar', () => {
 
 	it('marks the section the page is in, its sub-routes included, and no other', () => {
 		// The mock is a plain object; the cast drops SvelteKit's typed-route pathname.
-		const mocked = page as { url: URL };
+		const mocked = page as { url: ReadonlyURL };
 		const home = mocked.url;
 		mocked.url = new URL('http://localhost:5173/browse/fresh');
 		try {

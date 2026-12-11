@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { replaceState } from '$app/navigation';
+import { goto } from '$app/navigation';
+import { navigating } from '$app/state';
 import {
 	carouselFocus,
 	consumeFocus,
@@ -52,29 +53,56 @@ describe('pageCovering', () => {
 });
 
 describe('consumeFocus', () => {
-	beforeEach(() => vi.mocked(replaceState).mockClear());
+	const inFlight = navigating as { complete: Promise<void> | null };
+	beforeEach(() => vi.mocked(goto).mockClear());
+	afterEach(() => (inFlight.complete = null));
 
-	it('returns the uuid and strips the param, keeping the rest of the query', () => {
-		const url = new URL('http://x/search?q=tok&focus=abc');
-		expect(consumeFocus(url)).toBe('abc');
-		expect(replaceState).toHaveBeenCalledWith('/search?q=tok', {});
+	const SHALLOW = { shallow: true, replace: true };
+	/** Past the microtasks the strip is chained on. */
+	const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+	it('returns the uuid and strips the param, keeping the rest of the query', async () => {
+		expect(consumeFocus(new URL('http://x/search?q=tok&focus=abc'))).toBe('abc');
+		await settle();
+		expect(goto).toHaveBeenCalledWith('/search?q=tok', SHALLOW);
 	});
 
-	it('drops the query string entirely when focus was the only param', () => {
+	it('drops the query string entirely when focus was the only param', async () => {
 		expect(consumeFocus(new URL('http://x/ratings?focus=abc'))).toBe('abc');
-		expect(replaceState).toHaveBeenCalledWith('/ratings', {});
+		await settle();
+		expect(goto).toHaveBeenCalledWith('/ratings', SHALLOW);
 	});
 
-	it('leaves the URL alone when there is nothing to consume', () => {
+	it('leaves the URL alone when there is nothing to consume', async () => {
 		expect(consumeFocus(new URL('http://x/ratings'))).toBeNull();
-		expect(replaceState).not.toHaveBeenCalled();
+		await settle();
+		expect(goto).not.toHaveBeenCalled();
 	});
 
-	it('still returns the uuid when the router refuses the strip', () => {
-		vi.mocked(replaceState).mockImplementationOnce(() => {
-			throw new Error('Cannot call replaceState(...) before router is initialized');
-		});
+	it('strips only once the navigation in flight has finished', async () => {
+		let finish!: () => void;
+		inFlight.complete = new Promise<void>((resolve) => (finish = resolve));
 		expect(consumeFocus(new URL('http://x/ratings?focus=abc'))).toBe('abc');
+		await settle();
+		expect(goto).not.toHaveBeenCalled();
+		finish();
+		await settle();
+		expect(goto).toHaveBeenCalledWith('/ratings', SHALLOW);
+	});
+
+	it('leaves the URL alone when the navigation in flight is aborted', async () => {
+		inFlight.complete = Promise.reject(new Error('navigation aborted'));
+		expect(consumeFocus(new URL('http://x/ratings?focus=abc'))).toBe('abc');
+		await settle();
+		expect(goto).not.toHaveBeenCalled();
+	});
+
+	// Vitest fails the run on a rejection still unhandled after the macrotask, which is
+	// what holds the catch.
+	it('still returns the uuid when the router refuses the strip', async () => {
+		vi.mocked(goto).mockRejectedValueOnce(new Error('Not found: /ratings'));
+		expect(consumeFocus(new URL('http://x/ratings?focus=abc'))).toBe('abc');
+		await settle();
 	});
 });
 

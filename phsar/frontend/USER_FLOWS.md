@@ -24,7 +24,7 @@ rely on a specific claim — then correct it here, and narrow this note as secti
 - Submitting the form POSTs credentials to `/auth/login` (URL-encoded)
 - On success: token is stored in localStorage, and the user lands on the URL's `?next=` when it carries a valid one, otherwise `/`. The navigation **replaces** the history entry, so browser-back from the restored page doesn't return to the form. The loading screen holds until the user's settings load, so the first page already shows their theme
 - `next` is only honoured when it resolves **same-origin** and isn't one of the pages that ask for credentials or the liveness endpoint (`/login`, `/register`, `/health`). An off-origin, protocol-relative (`//host`) or backslash-authority (`/\host`) value is discarded and the user goes to `/`
-- Whether the path names a real route is **not** checked: any same-origin path is honoured, so `?next=quark` lands on `/quark`'s 404 and `/admin/jobs/<uuid>` round-trips without needing to be enumerated
+- A `next` no route matches lands on `/`, so `?next=quark` goes home; a parameterised route such as `/admin/jobs/<uuid>` round-trips like any other
 - The home page is never captured — a redirect from `/` produces a bare `/login`
 - When `next` is present the card shows a line above the form naming the destination ("After signing in you'll be taken to your watchlist."), derived from the pathname, so a route it doesn't name reads "the page you opened" — a Browse row's see-all reads "a list on the browse page". The Register link carries `next` across
 - On invalid credentials: error message appears below the form in red

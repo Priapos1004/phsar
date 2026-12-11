@@ -1,8 +1,6 @@
 <script lang="ts">
-  // Runtime env so svelte-kit sync works without the var set locally.
-  import { env } from '$env/dynamic/public';
+  import { PUBLIC_APP_VERSION as version } from '$app/env/public';
 
-  const version = env.PUBLIC_APP_VERSION || 'dev';
   const hasReleaseTag = /^v\d/.test(version);
   const releaseUrl = `https://github.com/Priapos1004/phsar/releases/tag/${version}`;
 </script>

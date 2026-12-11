@@ -193,9 +193,9 @@ phsar/
 │   ├── src/
 │   │   ├── app.css
 │   │   ├── app.html
+│   │   ├── env.ts
 │   │   ├── lib/
 │   │   │   ├── api.ts
-│   │   │   ├── config.ts
 │   │   │   ├── echarts.ts
 │   │   │   ├── themes.ts
 │   │   │   ├── utils.ts
@@ -467,6 +467,7 @@ phsar/
 │   │       ├── click-through.test.ts
 │   │       ├── color.test.ts
 │   │       ├── completion-status-card.test.ts
+│   │       ├── dev-dependencies.test.ts
 │   │       ├── discover-moods.test.ts
 │   │       ├── dismissed-decisions-section.test.ts
 │   │       ├── filter-lifecycle.test.ts
@@ -537,7 +538,6 @@ phsar/
 │   │   ├── phsar_logo_transparent.png
 │   │   ├── profile_pics/    # theme character pics as WebP, plus thumbs/ for the settings tiles
 │   │   └── robots.txt
-│   ├── svelte.config.js
 │   ├── tsconfig.json
 │   └── vite.config.ts
 ├── alembic/
@@ -1133,7 +1133,7 @@ You can now open `http://127.0.0.1:8000` to see if the API is live.
 
 ## Run Frontend
 
-From `frontend/`:
+Needs bun, and the Node major that `engines.node` in `package.json` sets. From `frontend/`:
 
 ```
 bun install

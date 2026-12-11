@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { API_URL } from '#lib/config.ts';
+	import { PUBLIC_API_BASE_URL as API_URL } from '$app/env/public';
 	import { token } from '#lib/stores/auth.ts';
 	import { maintenanceRefresh } from '#lib/stores/maintenance.ts';
 	import { bumpCatalogueChanged, onBump } from '#lib/stores/jobs.ts';

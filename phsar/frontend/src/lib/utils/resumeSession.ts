@@ -18,7 +18,9 @@
  * instead, which populates the registry before any caller here can run.
  */
 import { get } from 'svelte/store';
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
+import { match } from '$app/paths';
+import type { ReadonlyURL } from '$app/state';
 import { token } from '#lib/stores/auth.ts';
 import {
 	restoreAllPersistedFilters,
@@ -147,7 +149,7 @@ export function consumeResume(owner: string | null): ResumeVerdict {
  * Safe on the no-token path: `subFromToken(null)` is null and `stashResume`
  * writes nothing, leaving just the route to carry.
  */
-export function captureReturnTarget(url: URL): string {
+export function captureReturnTarget(url: ReadonlyURL): string {
 	stashResume(subFromToken(get(token)));
 	return loginUrlReturningTo(url);
 }
@@ -162,7 +164,11 @@ export function captureReturnTarget(url: URL): string {
  * than on the last person's page. Here rather than in the auth pages because it
  * is a policy, and a third entry point must not be able to omit it by writing a
  * plainer `goto`.
+ *
+ * A `next` no route matches lands on `/` too: `goto` rejects such a path, which
+ * would leave a user who has just signed in looking at the form.
  */
-export function landAfterAuth(accessToken: string, next: string | null): string {
-	return consumeResume(subFromToken(accessToken)) === 'foreign' ? '/' : (next ?? '/');
+export async function landAfterAuth(accessToken: string, next: string | null): Promise<string> {
+	if (consumeResume(subFromToken(accessToken)) === 'foreign' || !next) return '/';
+	return (await match(next)) ? next : '/';
 }

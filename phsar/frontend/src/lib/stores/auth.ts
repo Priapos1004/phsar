@@ -1,5 +1,5 @@
 import { get, writable } from 'svelte/store';
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { clearBellSession } from '#lib/stores/bell-session.ts';
 
 const initialToken = browser ? localStorage.getItem('token') : null;

@@ -12,6 +12,7 @@
  * `next` is attacker-controlled — it arrives in a URL anyone can hand a user —
  * so it is untrusted input on the way in, however it was produced.
  */
+import type { ReadonlyURL } from '$app/state';
 
 /** The pages that ASK for credentials, as opposed to the ones that need them. */
 const AUTH_PAGES = ['/login', '/register'];
@@ -44,13 +45,9 @@ const MAX_RETURN_PATH_LENGTH = 1800;
  * normalises `\` to `/` in the authority position, so `/\evil.com` navigates
  * off-site while passing that test.
  *
- * Whether the path names a real route is deliberately NOT checked. The boundary
- * that matters is the origin — a same-origin path can do nothing the user could
- * not do by typing it, and the worst case is the 404 they would have got anyway.
- * An allowlist of known routes would instead be a second copy of the route table
- * whose failure mode is silent: every route added later stops round-tripping
- * until someone remembers this file, and `/admin/jobs/[uuid]` needs patterns
- * before it can be expressed at all.
+ * Whether the path names a real route is `landAfterAuth`'s question, answered by the
+ * router's own table (`match`). The boundary here is the origin — a same-origin path
+ * can do nothing the user could not do by typing it.
  */
 export function safeReturnPath(raw: string | null | undefined, origin: string): string | null {
 	if (!raw || raw.length > MAX_RETURN_PATH_LENGTH) return null;
@@ -77,7 +74,7 @@ export function safeReturnPath(raw: string | null | undefined, origin: string): 
  * a safety question: `?next=%2F` is simply where a bare /login already goes, and
  * emitting it buys a noisier URL and a hint line stating the default.
  */
-export function loginUrlReturningTo(url: URL): string {
+export function loginUrlReturningTo(url: ReadonlyURL): string {
 	const target = safeReturnPath(`${url.pathname}${url.search}`, url.origin);
 	return urlWithNext('/login', target === '/' ? null : target);
 }
@@ -101,11 +98,9 @@ export function urlWithNext(base: string, next: string | null): string {
  * 401 anyway. Naming the destination is the point: a `next` can outlive the
  * user's memory of clicking the link that set it.
  *
- * This IS the route-table copy `safeReturnPath` above refuses to keep, and the
- * difference is the failure mode. A route missing from a validation allowlist
- * silently stops working; a route missing from here reads "the page you opened",
- * which is true, just less specific. A copy is affordable exactly when being
- * out of date degrades instead of breaking.
+ * This IS a copy of the route table, affordable because being out of date degrades
+ * instead of breaking: a route missing from here reads "the page you opened", which
+ * is true, just less specific.
  */
 const RETURN_LABELS: Record<string, string> = {
 	// Never produced by loginUrlReturningTo, but a hand-written `next` reaches it.

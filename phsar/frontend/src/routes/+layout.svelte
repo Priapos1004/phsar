@@ -63,9 +63,10 @@
     // destination reads a store this touches — while clearing beforehand would
     // invalidate the outgoing page's still-mounted derived chain and re-render
     // the whole grid (expanding it back to unfiltered) one tick before it
-    // unmounts. `enter` is a first load, not a navigation away from anything.
-    afterNavigate(({ type, to }) => {
-      if (type !== 'enter' && to) applyFilterLifecycle(to.url.pathname);
+    // unmounts. `enter` is a first load, not a navigation away from anything, and a
+    // shallow one (the `?focus=` strip) never leaves the page.
+    afterNavigate(({ type, to, shallow }) => {
+      if (type !== 'enter' && !shallow && to) applyFilterLifecycle(to.url.pathname);
     });
 
     interface DecodedToken {

@@ -32,9 +32,9 @@
                 new URLSearchParams({ username, password })
             );
             token.set(data.access_token);
-            // replaceState so browser-back from the restored page doesn't come
+            // `replace` so browser-back from the restored page doesn't come
             // back to a login form the user has already passed.
-            goto(landAfterAuth(data.access_token, next), { replaceState: true });
+            goto(await landAfterAuth(data.access_token, next), { replace: true });
         } catch (err) {
             if (err instanceof ApiError) {
                 // 503 is the maintenance gate — the global MaintenanceBanner

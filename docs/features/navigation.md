@@ -109,6 +109,7 @@ No carrier can break a page by being wrong, which is what makes the set safe to
 extend:
 
 - a `next` that fails validation → a bare `/login`
+- a `next` naming no route → the sign-in lands on `/`
 - an unrecognised `from` → the search token, or no back button
 - a `focus` matching nothing rendered → the list lands at the top
 - a stash that is foreign, stale, or unparseable → the controls start clean

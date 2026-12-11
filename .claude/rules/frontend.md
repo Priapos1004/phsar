@@ -22,6 +22,10 @@ paths: "phsar/frontend/**"
   `#lib/…` (the `imports` field in `package.json`) from anywhere; only the files of one
   shadcn `ui/` component import each other relatively. `import-specifiers.test.ts` holds
   this, the `.js` imports `shadcn-svelte add` writes included.
+- **Every package is a devDependency** (`bun add -d`). adapter-node bundles those into
+  the build and leaves `dependencies` external, and the image ships no `node_modules`,
+  so a package under `dependencies` passes every check and fails the container at
+  startup. `dev-dependencies.test.ts` holds this.
 
 ## An animated `color-mix()` can vanish from the production bundle
 

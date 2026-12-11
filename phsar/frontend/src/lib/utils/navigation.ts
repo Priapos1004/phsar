@@ -1,4 +1,5 @@
 import { goto } from '$app/navigation';
+import type { ReadonlyURL } from '$app/state';
 import { get } from 'svelte/store';
 import { isDefaultSearch, type MediaSearchFilters } from '#lib/utils/search.ts';
 import { defaultSearchView } from '#lib/stores/userSettings.ts';
@@ -81,7 +82,7 @@ export function buildDetailHref(
  * This page IS the item that was clicked, so its own uuid is the focus unless a deeper
  * hop already named one — see `utils/scrollFocus`.
  */
-export function detailOrigin(url: URL): DetailHrefOptions {
+export function detailOrigin(url: ReadonlyURL): DetailHrefOptions {
     const p = url.searchParams;
     return {
         q: p.get('q'),

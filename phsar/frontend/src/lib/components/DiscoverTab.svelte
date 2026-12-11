@@ -4,7 +4,7 @@
 	// mood's colour stands in for `--primary` inside this tab only, so the navbar and the
 	// tab bar above keep the theme and switching tabs never changes the page's look.
 	import { getContext, onMount, tick } from 'svelte';
-	import { dev } from '$app/environment';
+	import { dev } from '$app/env';
 	import { page } from '$app/state';
 	import { ApiError } from '#lib/api.ts';
 	import BrowsePageRows from '#lib/components/BrowsePageRows.svelte';

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/svelte';
-import { page } from '$app/state';
+import { page, type ReadonlyURL } from '$app/state';
 import { api } from '#lib/api.ts';
 import { userSettings } from '#lib/stores/userSettings.ts';
 import RecommendationSettings from '#lib/components/RecommendationSettings.svelte';
@@ -28,7 +28,7 @@ const START: HistoryStart = {
 	],
 };
 
-const setUrl = (url: string) => ((page as { url: URL }).url = new URL(url));
+const setUrl = (url: string) => ((page as { url: ReadonlyURL }).url = new URL(url));
 const row = (uuid: string) => document.querySelector<HTMLElement>(`[data-uuid="${uuid}"]`)!;
 const dimmed = (uuid: string) => row(uuid).querySelector('.opacity-50') !== null;
 
