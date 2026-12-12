@@ -41,7 +41,10 @@ def test_every_pin_matches_its_lock(stem):
     """Everything installs from the locks, so a pin edited, added or removed without the
     recompile its header asks for would change nothing that runs, and review would see a
     change that never happened. A requirement that is not an exact pin fails here too."""
-    wanted = _pins((ROOT / f"{stem}.in").read_text())
+    asked = (ROOT / f"{stem}.in").read_text()
+    loose = [r for r in asked.splitlines() if r.strip() and r[0] not in "#-" and not _PIN.match(r)]
+    assert not loose, f"{stem}.in asks for more than an exact pin: {loose}"
+    wanted = _pins(asked)
     lock = (ROOT / f"{stem}.txt").read_text()
     locked = _pins(lock)
     drift = {name: versions for name, versions in wanted.items() if locked.get(name) != versions}
