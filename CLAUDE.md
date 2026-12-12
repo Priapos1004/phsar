@@ -268,7 +268,7 @@ Self-hosted on a Coolify-managed VM. Images are built in GitHub Actions and pull
 
 ### Deployment flow
 
-Tag any commit with `v*` (stable `v0.13.0` or preview `v0.13.0-rc1`) and push. `build-images.yml` builds each image in its matrix in parallel and pushes it to `ghcr.io/priapos1004/phsar-<name>:<tag>`. In Coolify, point each service at the new image tag and redeploy, the database first. Every build applies Debian's and PGDG's latest fixes, so moving the database each release keeps it patched; its data stays in its volume, so a redeploy is a restart, not a restore.
+Tag any commit with `v*` (stable `v0.13.0` or preview `v0.13.0-rc1`) and push. `build-images.yml` tags the images `ghcr.io/priapos1004/phsar-<name>:<tag>` only once all of them pass its release gate (its header says what that checks); a failed run publishes no tag, and its summary says why. In Coolify, point each service at the new image tag and redeploy, the database first. Every build applies Debian's and PGDG's latest fixes, so moving the database each release keeps it patched; its data stays in its volume, so a redeploy is a restart, not a restore.
 
 Move the backend and frontend to the same tag whenever a release changes an API **response shape** rather than only adding to it. The frontend is typed against the backend's DTOs with no version negotiation between them, so a mixed pair breaks the affected page outright instead of degrading. An addition is safe in one direction only — a frontend reading a new field breaks against the old backend — so deploy the backend before the frontend.
 
@@ -299,8 +299,8 @@ and `POST /admin/jobs/schedule-{sweep,seasonal,upcoming,recommender}?delay_minut
 
 ## CI
 
-Every workflow below except the image build and CodeQL gates a pull request. Each is
-**scoped on push and whole on pull request**: a push runs only the part of the repo it touched, a pull request runs
+Every workflow below that gates a pull request is **scoped on push and whole on pull
+request**: a push runs only the part of the repo it touched, a pull request runs
 everything. The PR side has to stay unfiltered, because a skipped job never reports a
 status and a required check that never reports blocks the merge indefinitely.
 
@@ -314,8 +314,27 @@ the branch the README badges track sitting on a cancelled status.
 - **Backend Tests** (`backend-test.yml`): `mypy` then `pytest` against the database image built from `phsar/db` — the type check lives in this job because it needs SQLAlchemy's and Pydantic's own types, which only this job installs. pytest builds its database by replaying the migration chain and runs **`alembic check`** against it (`.claude/rules/database.md` says what that guards). pytest runs fewer workers than the runner has vCPUs, and the job caches what it would otherwise rebuild every run
 - **Frontend Check** (`frontend-check.yml`): `bun run check` + `bun run test` + `bun run build`. The build step is not redundant with the type check — `svelte-check` reads sources, and only a real adapter-node build proves the bundle still comes out
 - **Commit Gate** (`gate.yml`): `.claude/hooks/test-gate.sh`, on `.claude/**`. Its own workflow because the suite needs no project toolchain — it drives the hook against the checked-out tree on whatever the runner ships — and because a red result here means something other than a lint failure
-- **Build & Push Images** (`build-images.yml`): builds + pushes to ghcr.io — tag push (`v*`) or manual dispatch. No cancellation: a tag build must never be superseded
+- **Build & Push Images** (`build-images.yml`): the release gate under Deployment flow — tag push (`v*`) or manual dispatch. No cancellation: a tag build must never be superseded
+- **Security Scan** (`security-scan.yml`): OSV-Scanner over every lockfile on change and daily; daily, the deployed `:latest` images under the release gate's rule. Findings go to the Security tab. Not a required check: an advisory published against an untouched lockfile would block every unrelated pull request. For the same reason its pull request side is filtered like its push side
+- **pgvector Pin** (`pgvector-pin.yml`): weekly, fails once PGDG carries a newer pgvector build than `phsar/db/Dockerfile` pins. Kept out of Security Scan, so a red run there always means a vulnerability
 - **CodeQL**: GitHub **default setup** — configured in repo settings, with no file in `.github/workflows/`. Alerts are triaged through `/review-comments`. Not a required check, because its context names are GitHub-managed
+
+GitHub stops every scheduled workflow in a public repo after 60 days without activity, and
+fails nothing when it does.
+
+Every action is pinned by commit, and every checkout sets `persist-credentials: false`: no
+job runs `git push`, so none needs the token left behind. Dependabot moves the pins, and
+only those (`.github/dependabot.yml` says why).
+
+**When Security Scan goes red**, reach sets the deadline. A finding the deployed app
+exposes that is known to be exploited, or has a public exploit, is taken up the same day
+and fixed within 72 hours; any other high or critical within 14 days; the rest at the next
+release. A Debian or PGDG fix ships with a patch tag's rebuild (Deployment flow); a library
+fix by recompiling its lock. A finding the app cannot reach gets an exception with its
+reason instead, where each workflow's comment says. These deadlines, the scan cadence and
+Dependabot's follow the 2026 exploitation data in the
+[v0.16.7 compound doc](compound-docs/2026-12-10-v0.16.7-security.md): recheck them at the
+start of Q2 2027.
 
 ## Lint and type config (pyproject.toml)
 

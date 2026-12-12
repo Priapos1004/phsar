@@ -15,6 +15,7 @@ on:
       - 'phsar/frontend/src/tests/fixtures/readiness-cases.json'
       - '.github/workflows/backend-test.yml'
       - '.github/workflows/build-images.yml'
+      - '.github/workflows/security-scan.yml'
   pull_request:
 
 permissions:
@@ -46,7 +47,9 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     # The image production runs, built from this commit, so a pull request tests its own
     # phsar/db, and a pin that no longer installs fails here rather than at the release.
@@ -59,7 +62,7 @@ jobs:
 
     - name: Set up Python
       id: python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: '3.12'
 
@@ -69,7 +72,7 @@ jobs:
     # unchanged lock installs the same packages however long the cache has stood.
     - name: Cache the virtualenv
       id: venv
-      uses: actions/cache@v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .venv
         key: venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('phsar/requirements*.txt', 'phsar/uv.toml') }}
@@ -107,14 +110,14 @@ jobs:
         echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
     - name: Cache the embedding model
-      uses: actions/cache@v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/huggingface
         key: hf-${{ steps.model.outputs.revision }}
 
     # mypy's incremental cache: a run restores the latest and re-checks what changed.
     - name: Cache mypy
-      uses: actions/cache@v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: phsar/.mypy_cache
         key: mypy-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('phsar/requirements*.txt') }}-${{ hashFiles('phsar/app/**/*.py') }}

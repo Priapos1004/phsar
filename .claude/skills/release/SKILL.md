@@ -15,7 +15,7 @@ Create a new GitHub release for the phsar project.
 2. **Collect changes**: Get all commits between the latest tag and HEAD using `git log --oneline {latest_tag}..HEAD`.
 3. **Draft release notes**: Summarize commits into a human-readable release note following the format below. Group changes logically - not 1:1 with commits. Only include sections that have entries.
 4. **Present for confirmation**: Show the user the proposed version, tag, and full release notes. Ask for confirmation before proceeding. Do NOT create anything without explicit approval.
-5. **Create tag and release**: Once confirmed, create the git tag on HEAD, push it, and create the GitHub release via `gh release create`.
+5. **Create tag and release**: Once confirmed, create the git tag on HEAD and push it. Wait for the Build & Push Images run on that tag to pass: its id is `gh run list --workflow build-images.yml --branch <tag> -L 1 --json databaseId -q '.[0].databaseId'` (it can take a few seconds to appear), and `gh run watch <id> --exit-status` waits on it, in the background, since the build outlasts a foreground call. Then create the GitHub release via `gh release create`. If the run fails, create no release, and give the user the run's URL, whose summary holds the scan findings or the smoke run's logs.
 
 ## Release Notes Format
 

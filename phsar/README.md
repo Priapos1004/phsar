@@ -190,6 +190,7 @@ phsar/
 │   ├── art/
 │   │   └── profile_pics/    # PNG originals of the theme pics — not served; convert with the cwebp lines in themes.ts
 │   ├── bun.lock
+│   ├── bunfig.toml       # holds back freshly published package versions
 │   ├── components.json
 │   ├── package.json
 │   ├── USER_FLOWS.md
