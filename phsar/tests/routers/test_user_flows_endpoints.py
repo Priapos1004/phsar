@@ -20,7 +20,11 @@ half is left open.
 import re
 from pathlib import Path
 
+import pytest
+
 from app.main import create_app
+
+pytestmark = pytest.mark.nodb
 
 USER_FLOWS = Path(__file__).resolve().parents[2] / "frontend" / "USER_FLOWS.md"
 

@@ -12,6 +12,8 @@ from app.services.mal_scraper import (
     unknown_mal_codes,
 )
 
+pytestmark = pytest.mark.nodb
+
 # MAL v2 emits media_type lowercase/snake_case; the test builders keep the
 # Jikan-era display strings as their public keyword so callers don't churn,
 # and translate INTERNALLY to the MAL wire value here.

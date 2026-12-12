@@ -5,7 +5,11 @@ Tests compute_visible_media() — a pure function with no DB dependency.
 
 from uuid import uuid4
 
+import pytest
+
 from app.services.spoiler_service import _MediaEntry, compute_visible_media
+
+pytestmark = pytest.mark.nodb
 
 
 def _entry(

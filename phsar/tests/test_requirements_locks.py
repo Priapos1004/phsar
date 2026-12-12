@@ -7,6 +7,8 @@ import pytest
 
 from app.services.galaxy_service import _PICKLED
 
+pytestmark = pytest.mark.nodb
+
 ROOT = Path(__file__).resolve().parents[1]
 _PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)", re.MULTILINE)
 

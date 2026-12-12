@@ -7,6 +7,8 @@ import pytest
 from app.core.config import settings
 from tests import _database
 
+pytestmark = pytest.mark.nodb
+
 
 def test_a_name_postgres_would_truncate_is_never_dropped(monkeypatch):
     """A 63-byte DB_NAME with the suite's suffix truncates back to itself, the dev database,

@@ -30,6 +30,12 @@ Svelte's delegated listener runs the handler when the button is the target, so
 "nothing happened" passes only on the handler's own guard. Assert `toBeDisabled()`
 on the element instead.
 
+## A module that never reaches the database is marked `nodb`
+
+`pytestmark = pytest.mark.nodb`, so `/ship-block` runs it before every commit. A wrong
+mark fails that run (root `CLAUDE.md`'s Test Config says why), unless the module reaches
+the database outside SQLAlchemy, through a subprocess such as `pg_dump`.
+
 ## Where the invariant is "this path is never taken", assert on the path
 
 Spy the call that must not happen, rather than the output it would have produced.

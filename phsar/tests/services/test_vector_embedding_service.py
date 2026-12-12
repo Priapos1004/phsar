@@ -14,6 +14,8 @@ from app.services.vector_embedding_service import (
     generate_query_embedding,
 )
 
+pytestmark = pytest.mark.nodb
+
 # `_encode`'s float noise between two encodes of one text: far below what another text moves.
 ONE_TEXT = 1e-5
 

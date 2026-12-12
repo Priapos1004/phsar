@@ -79,17 +79,18 @@ ruff check . --fix    # auto-fix
 # Type check (configured in pyproject.toml)
 mypy
 
-# Tests (requires running PostgreSQL container)
+# Tests (requires running PostgreSQL container, except -m nodb)
 pytest
+pytest -m nodb                              # only the tests that never reach a database
 pytest tests/routers/test_auth.py           # single file
 pytest tests/routers/test_auth.py::test_fn  # single test
 PHSAR_TEST_DB=dev pytest                    # against the dev DB, not the suite's own
 pytest -n 4                                 # parallel; more workers contend for one Postgres
 
-# To quieten the DEBUG spam, raise the level (--log-cli-level=WARNING). Never
-# with -p no:logging: caplog ships in the plugin that flag unloads, so the tests
-# taking it ERROR out. -q does not do it either — log_cli in pytest.ini forces
-# verbosity back on.
+# To quieten the DEBUG spam, turn the live log off (-o log_cli=false; caplog still
+# works) or raise its level (--log-cli-level=WARNING). -q alone does nothing:
+# log_cli in pytest.ini forces verbosity back on. Never -p no:logging: caplog
+# ships in the plugin that flag unloads, so the tests taking it ERROR out.
 
 # Database migrations
 alembic revision --autogenerate -m "Describe change"
@@ -329,7 +330,7 @@ Ruff's and mypy's settings are in that file, each with its reason beside it, inc
 
 ## Test Config
 
-- **Backend** (`pytest.ini`): `asyncio_mode = auto`, so no `@pytest.mark.asyncio` decorators. Tests run against a real database, not mocks: their own `<DB_NAME>_test` (`<DB_NAME>_gwN_test` per worker under `-n`), rebuilt every session (`tests/_database.py`), or the dev DB under `PHSAR_TEST_DB=dev`. Each test rolls back after itself.
+- **Backend** (`pytest.ini`): `asyncio_mode = auto`, so no `@pytest.mark.asyncio` decorators. Tests run against a real database, not mocks: their own `<DB_NAME>_test` (`<DB_NAME>_gwN_test` per worker under `-n`), rebuilt by every session that selects a test not marked `nodb` (`tests/_database.py`), or the dev DB under `PHSAR_TEST_DB=dev`. A session of only `nodb` tests builds none and, off the dev DB, fails any test that opens a SQLAlchemy connection. Each test rolls back after itself.
 - **Frontend** (`vite.config.ts`): Vitest with jsdom and `@testing-library/svelte`; `resolve.conditions: ['browser']` for Svelte 5, applied in Vitest's `test` mode only (`vite.config.ts` says why). SvelteKit's `$app` modules are mocked in `src/tests/setup.ts`.
 
 ## License

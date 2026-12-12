@@ -1,4 +1,4 @@
-"""The suite's own database, rebuilt from nothing at the start of every session: dropped,
+"""The suite's own database, rebuilt from nothing (conftest decides when): dropped,
 created, migrated to head — the schema prod runs, built the way prod builds it — and
 seeded with what the tests read. Fresh each run, so rows a test committed and failed to
 clean up never reach the next."""

@@ -25,6 +25,8 @@ from app.services.galaxy_compute import (
 )
 from tests._helpers import fake_galaxy_fit
 
+pytestmark = pytest.mark.nodb
+
 _CLUSTERS = [
     (genre, demo, f"Studio {i}", source)
     for i, (genre, demo, source) in enumerate([

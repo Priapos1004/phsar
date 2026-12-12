@@ -9,7 +9,8 @@ import asyncio
 import logging
 
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, event
+from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core import maintenance
@@ -17,7 +18,7 @@ from app.core.config import settings
 from app.core.db import DATABASE_URL, async_session_maker
 from app.core.db import engine as global_engine
 from app.models.job import Job
-from tests import ON_DEV_DB, WORKER
+from tests import ON_DEV_DB
 
 # `pytest.ini`'s DEBUG live log would otherwise render numba's compiler passes during every
 # galaxy fit: hundreds of thousands of records, which cost CI tens of seconds.
@@ -31,15 +32,24 @@ def pytest_configure(config):
         raise pytest.UsageError("PHSAR_TEST_DB=dev runs serially; drop -n.")
 
 
-def pytest_sessionstart(session):
-    # Under pytest-xdist the controller (it has workers to start, `tx`) runs no tests; each
-    # worker builds its own database.
-    if not ON_DEV_DB and (WORKER or not session.config.getoption("tx")):
-        # Imported here: it loads the seeders and with them the embedding model, which the
-        # controller has no use for.
-        from tests import _database
+def pytest_collection_finish(session):
+    # After collection rather than at session start, so a run selecting only `nodb` tests
+    # builds no database. Under pytest-xdist only the workers collect: each builds its own.
+    if ON_DEV_DB:
+        return
+    if all(item.get_closest_marker("nodb") for item in session.items):
+        # Left reachable, the database the last full run built would answer a test marked
+        # `nodb` by mistake with stale rows. Every engine refuses to connect instead.
+        event.listen(Engine, "do_connect", _refuse_connection)
+        return
+    # Deferred: it loads the seeders and the embedding model.
+    from tests import _database
 
-        _database.build()
+    _database.build()
+
+
+def _refuse_connection(*_):
+    pytest.fail("this test reaches the database: drop its `nodb` mark")
 
 
 @pytest.fixture(autouse=True)
