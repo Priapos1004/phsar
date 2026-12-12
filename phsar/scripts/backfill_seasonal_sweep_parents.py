@@ -28,6 +28,7 @@ import asyncio
 from sqlalchemy import text
 
 from app.core.db import async_session_maker
+from app.daos.base_dao import rows_affected
 
 _PREVIEW_SQL = text(
     """
@@ -93,7 +94,7 @@ async def main(apply: bool) -> None:
                 "queued or running. Wait for them to finish and re-run."
             )
             return
-        updated = (await session.execute(_UPDATE_SQL)).rowcount
+        updated = rows_affected(await session.execute(_UPDATE_SQL))
         await session.commit()
         print(f"Updated {updated} rows.")
 

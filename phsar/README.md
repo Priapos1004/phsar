@@ -14,10 +14,13 @@ phsar/
 ├── Dockerfile
 ├── docker/
 │   └── entrypoint.sh     # applies alembic migrations before starting uvicorn
+├── db/
+│   └── Dockerfile        # the production database: PostgreSQL + pgvector
 ├── app/
 │   ├── core/
 │   │   ├── config.py
 │   │   ├── db.py
+│   │   ├── db_extensions.py
 │   │   ├── dependencies.py
 │   │   ├── job_versions.py
 │   │   ├── logging_config.py
@@ -187,15 +190,16 @@ phsar/
 │   ├── art/
 │   │   └── profile_pics/    # PNG originals of the theme pics — not served; convert with the cwebp lines in themes.ts
 │   ├── bun.lock
+│   ├── bunfig.toml       # holds back freshly published package versions
 │   ├── components.json
 │   ├── package.json
 │   ├── USER_FLOWS.md
 │   ├── src/
 │   │   ├── app.css
 │   │   ├── app.html
+│   │   ├── env.ts
 │   │   ├── lib/
 │   │   │   ├── api.ts
-│   │   │   ├── config.ts
 │   │   │   ├── echarts.ts
 │   │   │   ├── themes.ts
 │   │   │   ├── utils.ts
@@ -371,7 +375,6 @@ phsar/
 │   │   │       ├── backupStatus.ts
 │   │   │       ├── chartTheme.ts
 │   │   │       ├── clickThrough.ts
-│   │   │       ├── cn.ts
 │   │   │       ├── color.ts
 │   │   │       ├── discoverMoods.ts
 │   │   │       ├── download.ts
@@ -380,7 +383,6 @@ phsar/
 │   │   │       ├── galaxy.ts
 │   │   │       ├── getSeason.ts
 │   │   │       ├── hugLines.ts
-│   │   │       ├── index.ts
 │   │   │       ├── jobBadges.ts
 │   │   │       ├── jobHealth.ts
 │   │   │       ├── jobSummary.ts
@@ -427,13 +429,15 @@ phsar/
 │   │   │   │   └── add/
 │   │   │   │       └── +page.svelte
 │   │   │   ├── login/
-│   │   │   │   └── +page.svelte
+│   │   │   │   ├── +page.svelte
+│   │   │   │   └── +page.ts
 │   │   │   ├── media/
 │   │   │   │   └── +page.svelte
 │   │   │   ├── ratings/
 │   │   │   │   └── +page.svelte
 │   │   │   ├── register/
-│   │   │   │   └── +page.svelte
+│   │   │   │   ├── +page.svelte
+│   │   │   │   └── +page.ts
 │   │   │   ├── search/
 │   │   │   │   ├── +page.svelte
 │   │   │   │   └── all/
@@ -469,14 +473,17 @@ phsar/
 │   │       ├── click-through.test.ts
 │   │       ├── color.test.ts
 │   │       ├── completion-status-card.test.ts
+│   │       ├── dev-dependencies.test.ts
 │   │       ├── discover-moods.test.ts
 │   │       ├── dismissed-decisions-section.test.ts
+│   │       ├── env.test.ts
 │   │       ├── filter-lifecycle.test.ts
 │   │       ├── format-string.test.ts
 │   │       ├── galaxy-view.test.ts
 │   │       ├── galaxy.test.ts
 │   │       ├── genre-badges.test.ts
 │   │       ├── hug-lines.test.ts
+│   │       ├── import-specifiers.test.ts
 │   │       ├── job-bell.test.ts
 │   │       ├── job-detail-counters.test.ts
 │   │       ├── job-health.test.ts
@@ -525,6 +532,7 @@ phsar/
 │   │       ├── toast.test.ts
 │   │       ├── tooltip.test.ts
 │   │       ├── type-to-confirm-dialog.test.ts
+│   │       ├── watchlist-bookmark-icon.test.ts
 │   │       ├── watchlist-dialog.test.ts
 │   │       ├── watchlist-ready.test.ts
 │   │       ├── watchlist-stats.test.ts
@@ -538,7 +546,6 @@ phsar/
 │   │   ├── phsar_logo_transparent.png
 │   │   ├── profile_pics/    # theme character pics as WebP, plus thumbs/ for the settings tiles
 │   │   └── robots.txt
-│   ├── svelte.config.js
 │   ├── tsconfig.json
 │   └── vite.config.ts
 ├── alembic/
@@ -548,9 +555,13 @@ phsar/
 ├── alembic.ini
 ├── pyproject.toml
 ├── pytest.ini
-├── requirements-dev.txt    # test + lint tooling, never in the image
-├── requirements-torch.txt  # CPU torch pin, shared with the Dockerfile
-├── requirements.txt        # runtime — installed into the image
+├── requirements-dev.in     # test + lint tooling pins, never in the image
+├── requirements-dev.txt    # its lock
+├── requirements-torch.in   # CPU torch pin
+├── requirements-torch.txt  # its lock
+├── requirements.in         # runtime pins; its header says how to recompile
+├── requirements.txt        # its lock
+├── uv.toml                 # uv settings every lock shares, read by compile and install
 ├── scripts/
 │   ├── audit_cross_franchise.py
 │   ├── audit_relation_backfill.py
@@ -565,8 +576,12 @@ phsar/
     ├── _helpers.py
     ├── conftest.py
     ├── test_database_guard.py
+    ├── test_db_engine.py
+    ├── test_db_extensions.py
+    ├── test_image_builds.py
     ├── test_migrations.py
     ├── test_readme_schema.py
+    ├── test_requirements_locks.py
     ├── routers/
     │   ├── conftest.py
     │   ├── test_admin.py
@@ -1134,7 +1149,7 @@ You can now open `http://127.0.0.1:8000` to see if the API is live.
 
 ## Run Frontend
 
-From `frontend/`:
+Needs bun, and the Node major that `engines.node` in `package.json` sets. From `frontend/`:
 
 ```
 bun install

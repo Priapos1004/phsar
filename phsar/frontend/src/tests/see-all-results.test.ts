@@ -1,9 +1,9 @@
 // Pins `SeeAllResults`' `pending` contract.
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import SeeAllResults from '$lib/components/SeeAllResults.svelte';
-import type { AnimeSearchResult } from '$lib/types/api';
-import { SEE_ALL_STEP } from '$lib/utils/search';
+import SeeAllResults from '#lib/components/SeeAllResults.svelte';
+import type { AnimeSearchResult } from '#lib/types/api.ts';
+import { SEE_ALL_STEP } from '#lib/utils/search.ts';
 
 const list = (n: number) => Array.from({ length: n }, (_, i) => (
 	{ uuid: `u${i}`, title: `T${i}`, name_eng: null, name_jap: null, media_types: [] } as unknown as AnimeSearchResult

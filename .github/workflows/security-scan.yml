@@ -1,0 +1,105 @@
+name: Security Scan
+
+# Advisories land against packages nobody changed, so every job runs daily, and the
+# lockfile job on change as well.
+
+on:
+  # Scoped on pull_request too. Root CLAUDE.md's "## CI" section owns why.
+  push:
+    paths: &scanned
+      - 'phsar/frontend/bun.lock'
+      - 'phsar/requirements*.txt'
+      - '**/osv-scanner.toml'
+      - '.github/workflows/security-scan.yml'
+  pull_request:
+    paths: *scanned
+  # Off the hour: .claude/rules/ci.md owns why.
+  schedule:
+    - cron: '37 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # Any finding at any severity fails: a lock moves by a recompile, so each is fixable.
+  # Exceptions: `[[IgnoredVulns]]` (`id`, `effectiveUntil`, `reason`) in an
+  # osv-scanner.toml beside the lockfile; a key it does not know makes it skip the whole
+  # file (exit 130).
+  lockfiles:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Scan the lockfiles
+      run: |
+        docker run --rm -v "$PWD:/src" -w /src \
+          ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde \
+          scan source -L phsar/frontend/bun.lock $(printf -- '-L %s ' phsar/requirements*.txt) \
+          --format sarif --output-file osv.sarif
+
+    - name: Upload to the Security tab
+      if: ${{ !cancelled() && hashFiles('osv.sarif') != '' }}
+      uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      with:
+        sarif_file: osv.sarif
+        category: lockfiles
+
+  # The release gate's rule, and its exceptions in .grype.yaml, which the checkout brings:
+  # a finding here is one the next release would stop on.
+  images:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [phsar-backend, phsar-frontend, phsar-db]
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    # ghcr.io requires lowercase repository paths, and github.repository_owner keeps the
+    # original casing.
+    - name: Resolve the image
+      id: ref
+      env:
+        IMAGE: ${{ matrix.image }}
+      run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$IMAGE:latest" >> "$GITHUB_OUTPUT"
+
+    - name: Scan
+      uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+      with:
+        image: registry:${{ steps.ref.outputs.image }}
+        only-fixed: true
+        severity-cutoff: high
+        output-format: sarif
+        output-file: grype.sarif
+
+    - name: Upload to the Security tab
+      if: ${{ !cancelled() && hashFiles('grype.sarif') != '' }}
+      uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      with:
+        sarif_file: grype.sarif
+        category: image-${{ matrix.image }}

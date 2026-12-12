@@ -24,8 +24,8 @@
 	import type { Snippet } from "svelte";
 	import SheetPortal from "./sheet-portal.svelte";
 	import SheetOverlay from "./sheet-overlay.svelte";
-	import { cn, type WithoutChildrenOrChild } from "$lib/utils.js";
-	import { hitArea } from "$lib/styles/classes";
+	import { cn, type WithoutChildrenOrChild } from "#lib/utils.ts";
+	import { hitArea } from "#lib/styles/classes.ts";
 	import type { ComponentProps } from "svelte";
 
 	let {

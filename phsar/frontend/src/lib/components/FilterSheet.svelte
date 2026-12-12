@@ -4,18 +4,18 @@
 	// `onApply`, which comes back as the next `applied`. `SearchBar` wraps it with the query
 	// box; the galaxy map opens it alone, with no query to carry.
 	import { getContext } from 'svelte';
-	import { ensureFilterOptions } from '$lib/stores/filterOptions';
-	import { userSettings } from '$lib/stores/userSettings';
-	import { formatScoreWithStep } from '$lib/utils/formatString';
-	import TagSelect from '$lib/components/TagSelect.svelte';
-	import GenreFilterField from '$lib/components/GenreFilterField.svelte';
-	import DoubleRangeSlider from '$lib/components/DoubleRangeSlider.svelte';
-	import InfoTip from '$lib/components/InfoTip.svelte';
-	import SegmentedControl from '$lib/components/SegmentedControl.svelte';
-	import { Button } from '$lib/components/ui/button';
-	import { Checkbox } from '$lib/components/ui/checkbox';
-	import { Label } from '$lib/components/ui/label';
-	import * as Sheet from '$lib/components/ui/sheet';
+	import { ensureFilterOptions } from '#lib/stores/filterOptions.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import { formatScoreWithStep } from '#lib/utils/formatString.ts';
+	import TagSelect from '#lib/components/TagSelect.svelte';
+	import GenreFilterField from '#lib/components/GenreFilterField.svelte';
+	import DoubleRangeSlider from '#lib/components/DoubleRangeSlider.svelte';
+	import InfoTip from '#lib/components/InfoTip.svelte';
+	import SegmentedControl from '#lib/components/SegmentedControl.svelte';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import * as Sheet from '#lib/components/ui/sheet/index.ts';
 	import {
 		LIST_FILTERS,
 		MATCH_MODES,
@@ -32,9 +32,9 @@
 		type RangeKey,
 		type RatedState,
 		type ViewType,
-	} from '$lib/utils/search';
-	import type { FilterOptions } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
+	} from '#lib/utils/search.ts';
+	import type { FilterOptions } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
 		viewType: ViewType;

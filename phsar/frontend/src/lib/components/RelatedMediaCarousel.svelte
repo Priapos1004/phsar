@@ -1,16 +1,16 @@
 <script lang="ts">
-	import * as Card from '$lib/components/ui/card';
-	import { Badge } from '$lib/components/ui/badge';
-	import { formatSeason, resolveTitle, formatRelationType, formatMediaType, formatAiringStatus } from '$lib/utils/formatString';
-	import { buildDetailHref, type DetailHrefOptions } from '$lib/utils/navigation';
-	import { userSettings } from '$lib/stores/userSettings';
-	import SpoilerGuard from '$lib/components/SpoilerGuard.svelte';
-	import WatchlistBookmarkIcon from '$lib/components/WatchlistBookmarkIcon.svelte';
-	import { visibleMediaSet } from '$lib/stores/spoilerVisibility';
-	import { watchlistTags } from '$lib/stores/watchlist';
-	import ScrollRow from '$lib/components/ScrollRow.svelte';
-	import * as cls from '$lib/styles/classes';
-	import type { MediaSibling } from '$lib/types/api';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { formatSeason, resolveTitle, formatRelationType, formatMediaType, formatAiringStatus } from '#lib/utils/formatString.ts';
+	import { buildDetailHref, type DetailHrefOptions } from '#lib/utils/navigation.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
+	import WatchlistBookmarkIcon from '#lib/components/WatchlistBookmarkIcon.svelte';
+	import { visibleMediaSet } from '#lib/stores/spoilerVisibility.ts';
+	import { watchlistTags } from '#lib/stores/watchlist.ts';
+	import ScrollRow from '#lib/components/ScrollRow.svelte';
+	import * as cls from '#lib/styles/classes.ts';
+	import type { MediaSibling } from '#lib/types/api.ts';
 
 	let nameLanguage = $derived($userSettings?.name_language ?? 'english');
 

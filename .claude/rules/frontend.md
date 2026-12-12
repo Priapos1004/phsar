@@ -12,11 +12,20 @@ paths: "phsar/frontend/**"
 - Style with **theme tokens** (`bg-card`, `text-primary`, `ring-ring`), never hardcoded
   Tailwind colors — themes override tokens, so a literal color silently ignores the
   user's chosen theme.
-- API calls go through the centralized client in `$lib/api.ts`; response types live in
-  `$lib/types/api.ts`. Two deliberate exceptions use raw `fetch`, both commented in
+- API calls go through the centralized client in `lib/api.ts`; response types live in
+  `lib/types/api.ts`. Two deliberate exceptions use raw `fetch`, both commented in
   place: `MaintenanceBanner` (routing through `api.ts` would trip its own 503 handler
   and log the user out) and `shareImage.ts` (fetches cover bytes from MAL's CDN, not
   from this API).
+- **Every import names its file**, extension included: `#lib/api.ts`,
+  `#lib/components/ui/button/index.ts`. Anything under `lib/` is imported through
+  `#lib/…` (the `imports` field in `package.json`) from anywhere; only the files of one
+  shadcn `ui/` component import each other relatively. `import-specifiers.test.ts` holds
+  this, the `.js` imports `shadcn-svelte add` writes included.
+- **Every package is a devDependency** (`bun add -d`). adapter-node bundles those into
+  the build and leaves `dependencies` external, and the image ships no `node_modules`,
+  so a package under `dependencies` passes the build and fails in the container: at
+  startup, or only on the pages that load it. `dev-dependencies.test.ts` holds this.
 
 ## An animated `color-mix()` can vanish from the production bundle
 
@@ -280,10 +289,10 @@ was simply never captured.
 A deliberate departure stays bare: the next person at this browser is not owed the
 last person's page.
 
-Consuming a `next` goes through `safeReturnPath`, always — it is a URL anyone can hand
-a user, so an off-origin value is an open redirect pointed at someone who has just
-typed their password. `landAfterAuth` is the only thing that should decide where a
-successful sign-in lands; a plainer `goto` there silently drops that check.
+Consuming a `next` goes through `resolveNext`, always — it is a URL anyone can hand a
+user, so an off-origin value is an open redirect pointed at someone who has just typed
+their password. A successful sign-in lands wherever `landAfterAuth` says, never through
+a plainer `goto`.
 
 ## Restricted accounts lose the action, not the affordance
 

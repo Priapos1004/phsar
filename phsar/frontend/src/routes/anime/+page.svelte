@@ -1,37 +1,47 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { getContext } from 'svelte';
-	import { api, ApiError } from '$lib/api';
-	import { formatDuration, formatDecimalDigits, formatSeason, cleanDescription, airingStatusParts, formatEpisodeCount, isSeasonRange, resolveTitle, resolveSubtitles, decimalPlaces, roundScore, formatRelationType, formatMediaType } from '$lib/utils/formatString';
-	import { buildDetailHref, detailOrigin, searchBySource, searchByStudio } from '$lib/utils/navigation';
-	import * as Card from '$lib/components/ui/card';
-	import { Badge } from '$lib/components/ui/badge';
-	import { Button } from '$lib/components/ui/button';
-	import { Checkbox } from '$lib/components/ui/checkbox';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { Star, Tv, Calendar, Film, Layers, X, ListChecks, BookmarkPlus, BookmarkX, Trash2, CheckCircle2 } from 'lucide-svelte';
-	import * as cls from '$lib/styles/classes';
-	import { userSettings } from '$lib/stores/userSettings';
-	import type { AnimeDetail, AnimeMediaItem, AnimeRecommendation, RatingOut } from '$lib/types/api';
-	import RatingsOverview from '$lib/components/RatingsOverview.svelte';
-	import BulkRateDialog from '$lib/components/BulkRateDialog.svelte';
-	import BackLink from '$lib/components/BackLink.svelte';
-	import SearchLinks from '$lib/components/SearchLinks.svelte';
-	import GenreBadges from '$lib/components/GenreBadges.svelte';
-	import HeroScore from '$lib/components/HeroScore.svelte';
-	import SpoilerGuard from '$lib/components/SpoilerGuard.svelte';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import { refreshSpoilerVisibility } from '$lib/stores/spoilerVisibility';
-	import { computeVisibleMediaUuids } from '$lib/utils/spoilerFrontier';
-	import { MAIN_RELATIONS } from '$lib/utils/relations';
-	import { watchlistTags, watchlistAnimeColors, refreshWatchlist } from '$lib/stores/watchlist';
-	import { pushToast } from '$lib/stores/toast';
-	import BulkWatchlistDialog from '$lib/components/BulkWatchlistDialog.svelte';
-	import WatchlistBookmarkButton from '$lib/components/WatchlistBookmarkButton.svelte';
-	import WatchlistBookmarkIcon from '$lib/components/WatchlistBookmarkIcon.svelte';
-	import AnimeShare from '$lib/components/AnimeShare.svelte';
-	import RecommendationDot from '$lib/components/RecommendationDot.svelte';
-	import { invalidateRatingScores } from '$lib/stores/ratingScores';
+	import { api, ApiError } from '#lib/api.ts';
+	import { formatDuration, formatDecimalDigits, formatSeason, cleanDescription, airingStatusParts, formatEpisodeCount, isSeasonRange, resolveTitle, resolveSubtitles, decimalPlaces, roundScore, formatRelationType, formatMediaType } from '#lib/utils/formatString.ts';
+	import { buildDetailHref, detailOrigin, searchBySource, searchByStudio } from '#lib/utils/navigation.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import Star from '@lucide/svelte/icons/star';
+	import Tv from '@lucide/svelte/icons/tv';
+	import Calendar from '@lucide/svelte/icons/calendar';
+	import Film from '@lucide/svelte/icons/film';
+	import Layers from '@lucide/svelte/icons/layers';
+	import X from '@lucide/svelte/icons/x';
+	import ListChecks from '@lucide/svelte/icons/list-checks';
+	import BookmarkPlus from '@lucide/svelte/icons/bookmark-plus';
+	import BookmarkX from '@lucide/svelte/icons/bookmark-x';
+	import Trash from '@lucide/svelte/icons/trash';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import * as cls from '#lib/styles/classes.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import type { AnimeDetail, AnimeMediaItem, AnimeRecommendation, RatingOut } from '#lib/types/api.ts';
+	import RatingsOverview from '#lib/components/RatingsOverview.svelte';
+	import BulkRateDialog from '#lib/components/BulkRateDialog.svelte';
+	import BackLink from '#lib/components/BackLink.svelte';
+	import SearchLinks from '#lib/components/SearchLinks.svelte';
+	import GenreBadges from '#lib/components/GenreBadges.svelte';
+	import HeroScore from '#lib/components/HeroScore.svelte';
+	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import { refreshSpoilerVisibility } from '#lib/stores/spoilerVisibility.ts';
+	import { computeVisibleMediaUuids } from '#lib/utils/spoilerFrontier.ts';
+	import { MAIN_RELATIONS } from '#lib/utils/relations.ts';
+	import { watchlistTags, watchlistAnimeColors, refreshWatchlist } from '#lib/stores/watchlist.ts';
+	import { pushToast } from '#lib/stores/toast.ts';
+	import BulkWatchlistDialog from '#lib/components/BulkWatchlistDialog.svelte';
+	import WatchlistBookmarkButton from '#lib/components/WatchlistBookmarkButton.svelte';
+	import WatchlistBookmarkIcon from '#lib/components/WatchlistBookmarkIcon.svelte';
+	import AnimeShare from '#lib/components/AnimeShare.svelte';
+	import RecommendationDot from '#lib/components/RecommendationDot.svelte';
+	import { invalidateRatingScores } from '#lib/stores/ratingScores.ts';
 
 	const getUserRole = getContext<() => string | null>('userRole');
 	let nameLanguage = $derived($userSettings?.name_language ?? 'english');
@@ -446,7 +456,7 @@
 									text="The story has concluded. Distinct from 'Finished Airing', which only means episodes stopped broadcasting — an anime can be finished airing but still have its story ongoing (e.g. an announced sequel or an unfinished manga adaptation)."
 									class="inline-flex items-center gap-1.5 mt-1.5 ml-1.5 px-2.5 py-1 rounded-md font-semibold border {cls.badgeComplete}"
 								>
-									<CheckCircle2 class="size-3.5" />
+									<CircleCheck class="size-3.5" />
 									Story Complete
 								</Tooltip>
 							{/if}
@@ -658,7 +668,7 @@
 										variant="destructive"
 										onclick={() => { bulkDeleteError = ''; showDeleteDialog = true; }}
 									>
-										<Trash2 class="size-3.5 mr-1.5" />
+										<Trash class="size-3.5 mr-1.5" />
 										Delete Ratings
 									</Button>
 								{/if}

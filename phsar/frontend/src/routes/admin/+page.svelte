@@ -2,17 +2,17 @@
 	import { onMount, getContext } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import * as cls from '$lib/styles/classes';
-	import BackupsCard from '$lib/components/BackupsCard.svelte';
-	import MergeCandidatesCard from '$lib/components/MergeCandidatesCard.svelte';
-	import SplitCandidatesCard from '$lib/components/SplitCandidatesCard.svelte';
-	import DeleteCandidatesCard from '$lib/components/DeleteCandidatesCard.svelte';
-	import CompletionStatusCard from '$lib/components/admin/CompletionStatusCard.svelte';
-	import AdminJobsLogTab from '$lib/components/admin/AdminJobsLogTab.svelte';
-	import AdminOverviewTab from '$lib/components/admin/AdminOverviewTab.svelte';
-	import RegistrationTokensCard from '$lib/components/admin/RegistrationTokensCard.svelte';
-	import TabNav, { activeTab } from '$lib/components/TabNav.svelte';
-	import type { AdminTabKey } from '$lib/components/admin/types';
+	import * as cls from '#lib/styles/classes.ts';
+	import BackupsCard from '#lib/components/BackupsCard.svelte';
+	import MergeCandidatesCard from '#lib/components/MergeCandidatesCard.svelte';
+	import SplitCandidatesCard from '#lib/components/SplitCandidatesCard.svelte';
+	import DeleteCandidatesCard from '#lib/components/DeleteCandidatesCard.svelte';
+	import CompletionStatusCard from '#lib/components/admin/CompletionStatusCard.svelte';
+	import AdminJobsLogTab from '#lib/components/admin/AdminJobsLogTab.svelte';
+	import AdminOverviewTab from '#lib/components/admin/AdminOverviewTab.svelte';
+	import RegistrationTokensCard from '#lib/components/admin/RegistrationTokensCard.svelte';
+	import TabNav, { activeTab } from '#lib/components/TabNav.svelte';
+	import type { AdminTabKey } from '#lib/components/admin/types.ts';
 
 	const getUserRole = getContext<() => string | null>('userRole');
 

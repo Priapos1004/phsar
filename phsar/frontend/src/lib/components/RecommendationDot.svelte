@@ -3,9 +3,9 @@
 	// ranked anime's pie or verdict colour with its reasons; where the caller knows why an anime is
 	// left out, a hollow dashed ring saying why. Hollow, never filled: a grey fill is the ranked verdict.
 	import type { ComponentProps } from 'svelte';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import type { NotRanked, Recommendation } from '$lib/types/api';
-	import { FAMILY_COLOUR, NOT_RANKED, TONE_CLASS, dotBackground, header, reasonRows } from '$lib/utils/recommendation';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import type { NotRanked, Recommendation } from '#lib/types/api.ts';
+	import { FAMILY_COLOUR, NOT_RANKED, TONE_CLASS, dotBackground, header, reasonRows } from '#lib/utils/recommendation.ts';
 
 	interface Props {
 		recommendation: Recommendation | null;

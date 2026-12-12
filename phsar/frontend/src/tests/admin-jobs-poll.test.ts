@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, waitFor } from '@testing-library/svelte';
-import AdminJobsLogTab from '$lib/components/admin/AdminJobsLogTab.svelte';
-import { api } from '$lib/api';
-import { clearJobsFilter } from '$lib/stores/adminJobsFilter';
-import type { AdminJobsPage } from '$lib/types/api';
+import AdminJobsLogTab from '#lib/components/admin/AdminJobsLogTab.svelte';
+import { api } from '#lib/api.ts';
+import { clearJobsFilter } from '#lib/stores/adminJobsFilter.ts';
+import type { AdminJobsPage } from '#lib/types/api.ts';
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api.ts', () => ({
 	api: { get: vi.fn() },
 	ApiError: class extends Error {
 		status: number;

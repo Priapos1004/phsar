@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { Badge } from '$lib/components/ui/badge';
-	import { ExternalLink } from 'lucide-svelte';
-	import { resolveTitle } from '$lib/utils/formatString';
-	import { buildDetailHref } from '$lib/utils/navigation';
-	import { userSettings } from '$lib/stores/userSettings';
-	import * as cls from '$lib/styles/classes';
-	import type { UpdateSweepUmbrellaChange } from '$lib/types/api';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
+	import { resolveTitle } from '#lib/utils/formatString.ts';
+	import { buildDetailHref } from '#lib/utils/navigation.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import type { UpdateSweepUmbrellaChange } from '#lib/types/api.ts';
 
 	interface Props {
 		change: UpdateSweepUmbrellaChange;

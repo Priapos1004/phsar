@@ -13,7 +13,7 @@ right layer for it since routers depend on services and not the reverse.
 """
 
 import calendar
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,7 +42,7 @@ async def _enqueue_scheduled_sweep(
     harmless even when not_before_at is in the future: the worker
     re-checks not_before_at on wake and sleeps if the job isn't due
     yet (the 60s wakeup fallback would catch it anyway)."""
-    not_before = datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)
+    not_before = datetime.now(UTC) + timedelta(minutes=delay_minutes)
     job = make_job(
         kind,
         status=JobStatus.queued,
@@ -128,7 +128,7 @@ async def schedule_recommender(
     delay_minutes: int = Query(0, ge=0, le=1440),
     db: AsyncSession = Depends(get_db),
 ):
-    not_before = datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)
+    not_before = datetime.now(UTC) + timedelta(minutes=delay_minutes)
     job_uuid = await recommender_service.enqueue_refresh(db, not_before_at=not_before)
     if job_uuid is None:
         raise RecommenderRefreshActiveError()
@@ -149,7 +149,7 @@ async def schedule_nightly(
 ):
     """The night's jobs: what runs when, and why in this order, is
     docs/features/jobs.md, "Scheduling"."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     backup = await enqueue_backup_job(
         db, backup_schema.BackupSource.cron, label=None, requested_by_user_id=None,
     )

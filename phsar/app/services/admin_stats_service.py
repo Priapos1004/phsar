@@ -8,7 +8,7 @@ Privacy posture: aggregates only. No per-user breakdowns — the Jobs
 Log tab surfaces requested_by_user_id where it's needed for debugging,
 but the Overview tab stays leaderboard-free.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -268,7 +268,7 @@ async def get_overview_stats(db: AsyncSession) -> AdminOverviewStats:
     # One clock read for the whole response, so every number on the card is
     # as of the same instant. Catalog and activity share a 7d cutoff; job
     # health derives a cutoff per kind (see JOB_HEALTH_WINDOW_DAYS).
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     cutoff = now - timedelta(days=7)
     # Sequential awaits — AsyncSession can't multiplex.
     media_sweep_tiers = await _media_sweep_tier_breakdown(db)

@@ -1,0 +1,42 @@
+# The runtime's direct pins. Nothing installs this file: what installs is requirements.txt,
+# compiled from it with every transitive package pinned and hashed, so a rebuild installs
+# exactly the tree that was tested. After editing a pin, recompile requirements-torch.txt,
+# this file's lock and requirements-dev.txt, in that order (each constrains the next), each
+# with the command in its own header, run from this directory: uv.toml carries the settings
+# every lock shares. A test fails while a pin here and its lock disagree.
+-c requirements-torch.txt
+numpy==2.5.3
+# [asyncio] declares greenlet, which SQLAlchemy otherwise installs only on some
+# architectures — not macOS arm64, so dropping it passes CI and breaks a Mac.
+SQLAlchemy[asyncio]==2.0.59
+pydantic-settings==2.16.4
+fastapi==0.167.0
+uvicorn==0.56.0
+asyncpg==0.32.0
+alembic==1.20.1
+argon2-cffi==25.1.0
+# 0.5 reads a vector back as a list rather than a NumPy array: the galaxy load calls
+# `.tolist()` on what it reads, and merge detection's pairwise cosine would convert two
+# lists per pair. Moving is a change of its own.
+pgvector==0.4.2
+httpx==0.29.0
+tenacity==9.2.1
+sentence-transformers==5.6.0
+# Pinned here though transitive: they tokenize and run the model, so a move must be an
+# edit of its own, never a side effect of recompiling or of bumping sentence-transformers.
+# A bump to them, sentence-transformers or torch that moves the vectors re-embeds the
+# catalogue on the next boot (`embeddings_are_stale`): minutes of poor semantic results.
+transformers==5.18.0
+tokenizers==0.23.2
+PyJWT==2.15.1
+# The galaxy map's fit (`galaxy_compute`). A fitted map is stored pickled and loads only
+# under the versions that wrote it, so every library the pickle references is pinned here,
+# transitive or not; a bump refits the map at the next boot (`galaxy_service.built_from`).
+umap-learn==0.5.12
+pynndescent==0.7.0
+hdbscan==0.8.44
+scikit-learn==1.9.1
+scipy==1.17.1
+numba==0.68.1
+joblib==1.6.0
+python-multipart==0.0.34

@@ -1,9 +1,9 @@
 <script lang="ts">
-	import * as Card from '$lib/components/ui/card';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import { formatNumber, percentOf } from '$lib/utils/formatString';
-	import type { AdminSweepTierBreakdown } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import { formatNumber, percentOf } from '#lib/utils/formatString.ts';
+	import type { AdminSweepTierBreakdown } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
 		animeTiers: AdminSweepTierBreakdown;

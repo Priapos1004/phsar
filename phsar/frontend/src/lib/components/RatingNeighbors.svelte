@@ -1,14 +1,16 @@
 <script lang="ts">
-	import { Badge } from '$lib/components/ui/badge';
-	import { ensureRatingScores } from '$lib/stores/ratingScores';
-	import { getRatingAttr } from '$lib/types/api';
-	import type { RatingScoreItem } from '$lib/types/api';
-	import { selectRatingNeighbors } from '$lib/utils/ratingNeighbors';
-	import { attributeBadges, compareAttribute, type AttributeComparison } from '$lib/utils/ratingAttributes';
-	import { formatScore, resolveTitle } from '$lib/utils/formatString';
-	import { userSettings } from '$lib/stores/userSettings';
-	import * as cls from '$lib/styles/classes';
-	import { ChevronDown, ChevronUp, Star } from 'lucide-svelte';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { ensureRatingScores } from '#lib/stores/ratingScores.ts';
+	import { getRatingAttr } from '#lib/types/api.ts';
+	import type { RatingScoreItem } from '#lib/types/api.ts';
+	import { selectRatingNeighbors } from '#lib/utils/ratingNeighbors.ts';
+	import { attributeBadges, compareAttribute, type AttributeComparison } from '#lib/utils/ratingAttributes.ts';
+	import { formatScore, resolveTitle } from '#lib/utils/formatString.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronUp from '@lucide/svelte/icons/chevron-up';
+	import Star from '@lucide/svelte/icons/star';
 
 	interface Props {
 		/** The snapped score being assigned — neighbors recompute live as it moves. */

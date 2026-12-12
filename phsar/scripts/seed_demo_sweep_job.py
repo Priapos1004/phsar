@@ -33,7 +33,7 @@ Usage:
 
 import argparse
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
@@ -342,7 +342,7 @@ async def main(
             print("\n(dry-run — pass --apply to insert the job)")
             return
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         job = make_job(
             JobKind.update_sweep,
             status=JobStatus.succeeded,

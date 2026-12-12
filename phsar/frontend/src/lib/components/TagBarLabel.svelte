@@ -12,9 +12,9 @@
 	// age label silently pick up a same-named genre's description.
 	//
 	// The parent is responsible for calling `ensureGenresLoaded()` so descriptions exist.
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import { genreDescriptions } from '$lib/stores/genres';
-	import * as cls from '$lib/styles/classes';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import { genreDescriptions } from '#lib/stores/genres.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
 		name: string;

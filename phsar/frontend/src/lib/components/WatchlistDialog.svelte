@@ -1,16 +1,17 @@
 <script lang="ts">
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { Button } from '$lib/components/ui/button';
-	import { Label } from '$lib/components/ui/label';
-	import { Textarea } from '$lib/components/ui/textarea';
-	import { Bookmark, Trash2 } from 'lucide-svelte';
-	import { api, ApiError } from '$lib/api';
-	import { tags } from '$lib/stores/tags';
-	import { refreshWatchlist } from '$lib/stores/watchlist';
-	import { pushToast } from '$lib/stores/toast';
-	import WatchlistTagSelect from '$lib/components/WatchlistTagSelect.svelte';
-	import PriorityPicker from '$lib/components/PriorityPicker.svelte';
-	import type { WatchlistOut } from '$lib/types/api';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import { Textarea } from '#lib/components/ui/textarea/index.ts';
+	import Bookmark from '@lucide/svelte/icons/bookmark';
+	import Trash from '@lucide/svelte/icons/trash';
+	import { api, ApiError } from '#lib/api.ts';
+	import { tags } from '#lib/stores/tags.ts';
+	import { refreshWatchlist } from '#lib/stores/watchlist.ts';
+	import { pushToast } from '#lib/stores/toast.ts';
+	import WatchlistTagSelect from '#lib/components/WatchlistTagSelect.svelte';
+	import PriorityPicker from '#lib/components/PriorityPicker.svelte';
+	import type { WatchlistOut } from '#lib/types/api.ts';
 
 	interface Props {
 		open: boolean;
@@ -155,7 +156,7 @@
 				</Button>
 				{#if existing}
 					<Button variant="destructive" onclick={handleRemove} disabled={saving || removing}>
-						<Trash2 class="size-4 mr-1.5" />
+						<Trash class="size-4 mr-1.5" />
 						{removing ? 'Removing…' : 'Remove'}
 					</Button>
 				{/if}

@@ -12,6 +12,8 @@
  * `next` is attacker-controlled — it arrives in a URL anyone can hand a user —
  * so it is untrusted input on the way in, however it was produced.
  */
+import { match } from '$app/paths';
+import type { ReadonlyURL } from '$app/state';
 
 /** The pages that ASK for credentials, as opposed to the ones that need them. */
 const AUTH_PAGES = ['/login', '/register'];
@@ -37,30 +39,53 @@ const MAX_RETURN_PATH_LENGTH = 1800;
 /**
  * Validate a raw `next` into a same-origin path, or null.
  *
- * Resolving against `origin` and comparing the result's origin IS the check: it
- * rejects `https://evil.com`, protocol-relative `//evil.com` and the backslash
- * form `/\evil.com` in one step. The last is why a hand-rolled "starts with `/`
+ * Resolving against `origin` and comparing the result's origin rejects
+ * `https://evil.com`, protocol-relative `//evil.com` and the backslash form
+ * `/\evil.com` in one step. The last is why a hand-rolled "starts with `/`
  * but not `//`" test is not enough — for special schemes the URL parser
  * normalises `\` to `/` in the authority position, so `/\evil.com` navigates
- * off-site while passing that test.
+ * off-site while passing that test. The resolved path is held to it instead: dot
+ * segments collapse, so `/.//evil.com` keeps the origin but comes out as `//evil.com`.
  *
- * Whether the path names a real route is deliberately NOT checked. The boundary
- * that matters is the origin — a same-origin path can do nothing the user could
- * not do by typing it, and the worst case is the 404 they would have got anyway.
- * An allowlist of known routes would instead be a second copy of the route table
- * whose failure mode is silent: every route added later stops round-tripping
- * until someone remembers this file, and `/admin/jobs/[uuid]` needs patterns
- * before it can be expressed at all.
+ * Whether the path names a real route is `resolveNext`'s question. The boundary here is
+ * the origin — a same-origin path can do nothing the user could not do by typing it.
  */
 export function safeReturnPath(raw: string | null | undefined, origin: string): string | null {
 	if (!raw || raw.length > MAX_RETURN_PATH_LENGTH) return null;
 	try {
 		const resolved = new URL(raw, origin);
-		if (resolved.origin !== origin) return null;
+		if (resolved.origin !== origin || resolved.pathname.startsWith('//')) return null;
 		if (NEVER_RETURN_TO.includes(resolved.pathname)) return null;
 		// The hash is dropped rather than carried: no route reads one, and
 		// preserving it would hand back a fragment nothing here validated.
 		return `${resolved.pathname}${resolved.search}`;
+	} catch {
+		return null;
+	}
+}
+
+/** A `next` that `resolveNext` passed. `landAfterAuth` accepts nothing else. */
+export type ResolvedNext = string & { readonly __brand: 'ResolvedNext' };
+
+/**
+ * The `next` an auth page acts on: a safe path that names a route, or null.
+ *
+ * Everything an auth page derives from `next` reads this one answer, so a `next` no route
+ * matches counts as no `next` everywhere, instead of being promised on the card and then
+ * dropped at the landing (`goto` rejects such a path). A path the router
+ * cannot decode counts as unmatched rather than failing the page.
+ *
+ * The never-return list is checked again against the route the router matched, because
+ * the router accepts spellings of a path that `safeReturnPath`'s exact compare does not
+ * know (`/health/`, `/%6Cogin`). A route id equals its path only outside a route group,
+ * so those pages stay out of one.
+ */
+export async function resolveNext(url: ReadonlyURL): Promise<ResolvedNext | null> {
+	const path = safeReturnPath(url.searchParams.get('next'), url.origin);
+	if (!path) return null;
+	try {
+		const route = await match(path);
+		return route && !NEVER_RETURN_TO.includes(route.id) ? (path as ResolvedNext) : null;
 	} catch {
 		return null;
 	}
@@ -77,7 +102,7 @@ export function safeReturnPath(raw: string | null | undefined, origin: string): 
  * a safety question: `?next=%2F` is simply where a bare /login already goes, and
  * emitting it buys a noisier URL and a hint line stating the default.
  */
-export function loginUrlReturningTo(url: URL): string {
+export function loginUrlReturningTo(url: ReadonlyURL): string {
 	const target = safeReturnPath(`${url.pathname}${url.search}`, url.origin);
 	return urlWithNext('/login', target === '/' ? null : target);
 }
@@ -101,11 +126,9 @@ export function urlWithNext(base: string, next: string | null): string {
  * 401 anyway. Naming the destination is the point: a `next` can outlive the
  * user's memory of clicking the link that set it.
  *
- * This IS the route-table copy `safeReturnPath` above refuses to keep, and the
- * difference is the failure mode. A route missing from a validation allowlist
- * silently stops working; a route missing from here reads "the page you opened",
- * which is true, just less specific. A copy is affordable exactly when being
- * out of date degrades instead of breaking.
+ * This IS a copy of the route table, affordable because being out of date degrades
+ * instead of breaking: a route missing from here reads "the page you opened", which
+ * is true, just less specific.
  */
 const RETURN_LABELS: Record<string, string> = {
 	// Never produced by loginUrlReturningTo, but a hand-written `next` reaches it.

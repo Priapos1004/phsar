@@ -9,10 +9,10 @@ import {
 	formatSeasonRange,
 	isSeasonRange,
 	watchStatusLabel,
-} from '$lib/utils/formatString';
-import { meanScore } from '$lib/utils/ratingStats';
-import { MAIN_RELATIONS } from '$lib/utils/relations';
-import type { AnimeDetail, AnimeMediaItem, MediaConnected, MediaDetail, RatingOut } from '$lib/types/api';
+} from '#lib/utils/formatString.ts';
+import { meanScore } from '#lib/utils/ratingStats.ts';
+import { MAIN_RELATIONS } from '#lib/utils/relations.ts';
+import type { AnimeDetail, AnimeMediaItem, MediaConnected, MediaDetail, RatingOut } from '#lib/types/api.ts';
 
 /*
  * A card carries nothing time-relative — no air date, no countdown, no "last updated".

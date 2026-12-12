@@ -1,18 +1,21 @@
 <script lang="ts">
-	import { formatCompactNumber, formatAiringStatus, formatRelationType, formatMediaType } from '$lib/utils/formatString';
-	import { fitChipCount } from '$lib/utils/shareContent';
-	import { buildDetailHref } from '$lib/utils/navigation';
-	import { CheckCircle2, Clock, MessageSquareQuote, Star } from 'lucide-svelte';
-	import * as Card from '$lib/components/ui/card';
-	import { Badge } from '$lib/components/ui/badge';
-	import * as cls from '$lib/styles/classes';
-	import SpoilerGuard from '$lib/components/SpoilerGuard.svelte';
-	import WatchlistBookmarkIcon from '$lib/components/WatchlistBookmarkIcon.svelte';
-	import { visibleMediaSet } from '$lib/stores/spoilerVisibility';
-	import { watchlistTags, watchlistAnimeColors } from '$lib/stores/watchlist';
-	import { ratingCoverage } from '$lib/stores/ratingCoverage';
-	import { COVERAGE_STYLE } from '$lib/utils/ratingCoverage';
-	import type { RelationTypeSummary, MediaTypeSummary } from '$lib/types/api';
+	import { formatCompactNumber, formatAiringStatus, formatRelationType, formatMediaType } from '#lib/utils/formatString.ts';
+	import { fitChipCount } from '#lib/utils/shareContent.ts';
+	import { buildDetailHref } from '#lib/utils/navigation.ts';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import Clock from '@lucide/svelte/icons/clock';
+	import MessageSquareQuote from '@lucide/svelte/icons/message-square-quote';
+	import Star from '@lucide/svelte/icons/star';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
+	import WatchlistBookmarkIcon from '#lib/components/WatchlistBookmarkIcon.svelte';
+	import { visibleMediaSet } from '#lib/stores/spoilerVisibility.ts';
+	import { watchlistTags, watchlistAnimeColors } from '#lib/stores/watchlist.ts';
+	import { ratingCoverage } from '#lib/stores/ratingCoverage.ts';
+	import { COVERAGE_STYLE } from '#lib/utils/ratingCoverage.ts';
+	import type { RelationTypeSummary, MediaTypeSummary } from '#lib/types/api.ts';
 
 	interface Props {
 		info_type: 'anime' | 'media';
@@ -115,7 +118,7 @@
 
 {#snippet completeBadge(placement: string)}
 	<span class="{placement} inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-semibold border align-middle whitespace-nowrap {cls.badgeComplete}">
-		<CheckCircle2 class="size-3" /> Complete
+		<CircleCheck class="size-3" /> Complete
 	</span>
 {/snippet}
 

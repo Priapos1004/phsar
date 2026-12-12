@@ -1,12 +1,12 @@
 <script lang="ts">
-	import RatingsFilterBar from './RatingsFilterBar.svelte';
-	import RatingsBandGrid from './RatingsBandGrid.svelte';
-	import RatingsTable from './RatingsTable.svelte';
-	import { ratingsFilter } from '$lib/stores/ratingsFilter';
-	import { decimalPlaces } from '$lib/utils/formatString';
-	import { SEASON_ORDER } from '$lib/utils/getSeason';
-	import { filterItems, groupByAnime, toMediaRows, sortAnimeRows, seasonLabel, type SortKey } from '$lib/utils/ratingStats';
-	import type { RatingScoreItem } from '$lib/types/api';
+	import RatingsFilterBar from '#lib/components/ratings/RatingsFilterBar.svelte';
+	import RatingsBandGrid from '#lib/components/ratings/RatingsBandGrid.svelte';
+	import RatingsTable from '#lib/components/ratings/RatingsTable.svelte';
+	import { ratingsFilter } from '#lib/stores/ratingsFilter.ts';
+	import { decimalPlaces } from '#lib/utils/formatString.ts';
+	import { SEASON_ORDER } from '#lib/utils/getSeason.ts';
+	import { filterItems, groupByAnime, toMediaRows, sortAnimeRows, seasonLabel, type SortKey } from '#lib/utils/ratingStats.ts';
+	import type { RatingScoreItem } from '#lib/types/api.ts';
 
 	interface Props {
 		items: RatingScoreItem[];

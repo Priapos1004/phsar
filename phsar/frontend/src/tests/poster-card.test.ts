@@ -4,10 +4,10 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/svelte';
-import PosterCard from '$lib/components/PosterCard.svelte';
-import { spoilerVisibility } from '$lib/stores/spoilerVisibility';
-import { userSettings } from '$lib/stores/userSettings';
-import type { AnimeSearchResult, MediaSearchResult, Recommendation } from '$lib/types/api';
+import PosterCard from '#lib/components/PosterCard.svelte';
+import { spoilerVisibility } from '#lib/stores/spoilerVisibility.ts';
+import { userSettings } from '#lib/stores/userSettings.ts';
+import type { AnimeSearchResult, MediaSearchResult, Recommendation } from '#lib/types/api.ts';
 
 const base = { uuid: 'm1', title: 'Sequel', name_eng: null, name_jap: null, cover_image: 'https://x.test/c.jpg' };
 const media = { ...base, score: 8, scored_by: 10, is_rated: false } as unknown as MediaSearchResult;

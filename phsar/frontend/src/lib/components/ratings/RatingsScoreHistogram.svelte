@@ -1,11 +1,11 @@
 <script lang="ts">
-	import EChart from '$lib/components/EChart.svelte';
-	import { scoreColor } from '$lib/utils/chartColors';
-	import { scoreHistogram, SCORE_HISTOGRAM_WIDTH } from '$lib/utils/ratingStats';
-	import { mainSideLabel } from '$lib/utils/relations';
-	import { chartTooltipStyle } from '$lib/utils/chartTheme';
-	import { formatDecimalDigits } from '$lib/utils/formatString';
-	import type { RatingScoreItem } from '$lib/types/api';
+	import EChart from '#lib/components/EChart.svelte';
+	import { scoreColor } from '#lib/utils/chartColors.ts';
+	import { scoreHistogram, SCORE_HISTOGRAM_WIDTH } from '#lib/utils/ratingStats.ts';
+	import { mainSideLabel } from '#lib/utils/relations.ts';
+	import { chartTooltipStyle } from '#lib/utils/chartTheme.ts';
+	import { formatDecimalDigits } from '#lib/utils/formatString.ts';
+	import type { RatingScoreItem } from '#lib/types/api.ts';
 
 	const HALF = SCORE_HISTOGRAM_WIDTH / 2; // each bar spans center ± half-width
 	const STEP = 0.01; // smallest rating step — the lower edge is exclusive, so nudge it up one step

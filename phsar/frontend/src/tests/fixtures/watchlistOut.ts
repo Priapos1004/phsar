@@ -1,4 +1,4 @@
-import type { Tag, WatchlistOut } from '$lib/types/api';
+import type { Tag, WatchlistOut } from '#lib/types/api.ts';
 
 /** The default list the watchlist dialogs' suites seed the tags store with; every
  *  `watchlistOut` entry sits on it unless a test says otherwise. */

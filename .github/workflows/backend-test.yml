@@ -1,18 +1,22 @@
 name: Backend Tests
 
 on:
-  # Scoped on push, whole on pull_request. Root CLAUDE.md's "## CI" section owns why.
+  # Scoped on push, whole on pull_request. .claude/rules/ci.md owns why.
   push:
     paths:
       - 'phsar/**'
       - '!phsar/frontend/**'
       # Frontend files a backend test reads — a later pattern re-includes them.
+      - 'phsar/frontend/Dockerfile'
       - 'phsar/frontend/USER_FLOWS.md'
+      - 'phsar/frontend/package.json'
       - 'phsar/frontend/src/lib/stores/browseRefinements.ts'
       - 'phsar/frontend/src/lib/utils/ratingLimits.ts'
       - 'phsar/frontend/src/lib/utils/search.ts'
       - 'phsar/frontend/src/tests/fixtures/readiness-cases.json'
       - '.github/workflows/backend-test.yml'
+      - '.github/workflows/build-images.yml'
+      - '.github/workflows/security-scan.yml'
   pull_request:
 
 permissions:
@@ -25,21 +29,6 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: pgvector/pgvector:pg17
-        env:
-          POSTGRES_USER: testuser
-          POSTGRES_PASSWORD: testpassword
-          POSTGRES_DB: testdb
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U testuser -d testdb"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
 
     defaults:
       run:
@@ -59,66 +48,87 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    # The image production runs, built from this commit, so a pull request tests its own
+    # phsar/db, and a pin that no longer installs fails here rather than at the release.
+    # Not a service container: those start from a registry image, before any step runs.
+    - name: Start the database
+      run: |
+        docker build -t phsar-db db
+        docker run -d -p 5432:5432 -e POSTGRES_USER="$DB_USER" \
+          -e POSTGRES_PASSWORD="$DB_PASSWORD" -e POSTGRES_DB="$DB_NAME" phsar-db
 
     - name: Set up Python
       id: python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: '3.12'
 
-    # The ISO week the cached virtualenv is keyed on: requirements.txt leaves FastAPI's own
-    # dependencies unpinned and the image resolves them fresh on every build, so a cache
-    # that never expired would go on testing a resolve the image no longer ships.
-    - name: Week
-      id: week
-      run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
-
     # The installed virtualenv, not pip's download cache: unpacking the wheels — torch's
     # above all — is most of what an install costs. The interpreter is the exact one the
-    # venv links to; the requirements glob takes in torch's pin.
+    # venv links to. The compiled locks pin the whole tree, so the key needs no expiry: an
+    # unchanged lock installs the same packages however long the cache has stood.
     - name: Cache the virtualenv
       id: venv
-      uses: actions/cache@v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .venv
-        key: venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('phsar/requirements*.txt') }}-${{ steps.week.outputs.week }}
+        key: venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('phsar/requirements*.txt', 'phsar/uv.toml') }}
 
-    # Torch before requirements.txt; requirements-torch.txt explains why.
+    # The action bundles checksums only for the uv releases it predates; this one is the
+    # x86_64 Linux build's. No cache of its own: the virtualenv's above covers the install.
+    - name: Set up uv
+      if: steps.venv.outputs.cache-hit != 'true'
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: '0.13.14'
+        checksum: 7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595
+        enable-cache: false
+
+    # The same locks, hash checks and uv.toml as the image, synced in one call as README's
+    # install says.
     - name: Install dependencies
       if: steps.venv.outputs.cache-hit != 'true'
       run: |
-        python -m venv ../.venv
-        ../.venv/bin/pip install -r requirements-torch.txt
-        ../.venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+        uv venv ../.venv --python "${{ steps.python.outputs.python-path }}"
+        uv pip sync --python ../.venv --require-hashes \
+          requirements-torch.txt requirements.txt requirements-dev.txt
 
     - name: Use the virtualenv
       run: echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
     # The embedding model the suite loads at import, otherwise downloaded from the Hub
-    # on every run.
+    # on every run. Keyed on the pinned revision, so the cache is saved again only when
+    # the model moves, not on every edit to the service.
+    - name: Model revision
+      id: model
+      run: |
+        revision=$(sed -n "s/^MODEL_REVISION = '\([0-9a-f]*\)'$/\1/p" app/services/vector_embedding_service.py)
+        test -n "$revision"
+        echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
     - name: Cache the embedding model
-      uses: actions/cache@v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/huggingface
-        key: hf-${{ hashFiles('phsar/app/services/vector_embedding_service.py') }}
-        restore-keys: |
-          hf-
+        key: hf-${{ steps.model.outputs.revision }}
 
     # mypy's incremental cache: a run restores the latest and re-checks what changed.
     - name: Cache mypy
-      uses: actions/cache@v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: phsar/.mypy_cache
         key: mypy-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('phsar/requirements*.txt') }}-${{ hashFiles('phsar/app/**/*.py') }}
         restore-keys: |
           mypy-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('phsar/requirements*.txt') }}-
 
-    # The pg17 service container needs a matching pg17 client: ubuntu-latest
-    # ships postgresql-client-16, and pg_dump refuses to dump a newer server
-    # ("server version mismatch"). Install the v17 client from PGDG and put it
-    # first on PATH so the backup tests' bare `pg_dump`/`pg_restore` calls
-    # resolve to v17 — keeping CI's client + server aligned with prod (pg17).
+    # The backup tests call a bare `pg_dump`/`pg_restore`, which must be the server's major,
+    # as they are in the image: pg_dump refuses a newer server ("server version mismatch").
+    # The runner's own client is whatever its Ubuntu release ships, so the v17 client comes
+    # from PGDG and goes first on PATH.
     - name: Install PostgreSQL 17 client
       run: |
         curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
@@ -128,6 +138,11 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y postgresql-client-17
         echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+    # Over TCP: the image's first-start initialisation runs a server on the socket only, and
+    # restarts it before the port opens.
+    - name: Wait for the database
+      run: timeout 60 sh -c 'until pg_isready -q -h "$DB_HOST" -p "$DB_PORT"; do sleep 1; done'
 
     - name: Type check
       run: mypy

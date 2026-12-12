@@ -38,9 +38,8 @@ round-trip for that reason, not two designs.
 
 ## The route and the origin
 
-Consuming a `?next=` goes through `safeReturnPath`, always — `rules/frontend.md`
-states that invariant and tabulates which helper each kind of departure uses;
-`returnTo.ts` argues the validation and why it refuses to keep a route allowlist.
+Consuming a `?next=` follows the invariant `rules/frontend.md` states, which also
+tabulates which helper each kind of departure uses; `returnTo.ts` argues the validation.
 A path carries its own `?tab=`, so restoring one restores the section a user was
 looking at, not just the page.
 
@@ -109,6 +108,7 @@ No carrier can break a page by being wrong, which is what makes the set safe to
 extend:
 
 - a `next` that fails validation → a bare `/login`
+- a `next` naming no route → treated as no `next`, so the sign-in lands on `/`
 - an unrecognised `from` → the search token, or no back button
 - a `focus` matching nothing rendered → the list lands at the top
 - a stash that is foreign, stale, or unparseable → the controls start clean

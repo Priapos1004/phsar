@@ -6,8 +6,6 @@
  * have the frontend restart-loop over an outage no restart of it can repair,
  * while it is still serving pages correctly.
  */
-import { json } from '@sveltejs/kit';
-import { env } from '$env/dynamic/public';
+import { PUBLIC_APP_VERSION } from '$app/env/public';
 
-export const GET = () =>
-	json({ status: 'ok', version: env.PUBLIC_APP_VERSION || 'dev' });
+export const GET = () => Response.json({ status: 'ok', version: PUBLIC_APP_VERSION });

@@ -2,12 +2,12 @@
 	// A browse page's rows, top to bottom, as the backend lays them out (docs/features/browse.md).
 	import { getContext, onMount } from 'svelte';
 	import { page as route } from '$app/state';
-	import { ApiError } from '$lib/api';
-	import BrowseCarousel from '$lib/components/BrowseCarousel.svelte';
-	import { browsePage } from '$lib/stores/browseRows';
-	import { ensureRatingCoverage } from '$lib/stores/ratingCoverage';
-	import type { BrowseCarousel as Carousel, BrowsePageKey } from '$lib/types/api';
-	import { consumeFocus, splitCarouselFocus } from '$lib/utils/scrollFocus';
+	import { ApiError } from '#lib/api.ts';
+	import BrowseCarousel from '#lib/components/BrowseCarousel.svelte';
+	import { browsePage } from '#lib/stores/browseRows.ts';
+	import { ensureRatingCoverage } from '#lib/stores/ratingCoverage.ts';
+	import type { BrowseCarousel as Carousel, BrowsePageKey } from '#lib/types/api.ts';
+	import { consumeFocus, splitCarouselFocus } from '#lib/utils/scrollFocus.ts';
 
 	// `carousels` when the page already has them — Discover's come with today's mood.
 	let { page, carousels: given }: { page: BrowsePageKey; carousels?: Carousel[] } = $props();

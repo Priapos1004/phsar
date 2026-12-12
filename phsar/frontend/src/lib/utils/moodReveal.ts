@@ -5,7 +5,7 @@
  * same frames.
  */
 import { cubicInOut, cubicOut, quadOut } from 'svelte/easing';
-import { BAT, type RevealKind, type MoodLook } from './discoverMoods';
+import { BAT, type RevealKind, type MoodLook } from '#lib/utils/discoverMoods.ts';
 
 /** The reveal's beats, in ms from its start. */
 export const BEAT = {

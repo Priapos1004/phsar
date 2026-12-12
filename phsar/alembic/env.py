@@ -16,6 +16,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'a
 from app import models  # Import models so Alembic sees them  # noqa: F401
 from app.core.config import settings
 from app.core.db import Base
+from app.core.db_extensions import update_extensions
 
 # Alembic Config object
 config = context.config
@@ -74,6 +75,11 @@ async def run_migrations_online():
     )
 
     async with connectable.connect() as connection:
+        # First, so a migration may use what a new extension version adds: this run is the
+        # backend's start in production and `alembic upgrade head` on a dev volume. Committed
+        # apart from the migrations, so one that fails does not undo it.
+        async with connection.begin():
+            await update_extensions(connection)
         await connection.run_sync(do_run_migrations)
     # The test suite runs alembic in-process, where an undisposed pool outlives its loop.
     await connectable.dispose()

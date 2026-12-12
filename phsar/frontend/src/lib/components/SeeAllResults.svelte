@@ -3,13 +3,13 @@
 	// owns the layout, the slicing and the return to a tile.
 	import type { Snippet } from 'svelte';
 	import { page } from '$app/state';
-	import BackLink from '$lib/components/BackLink.svelte';
-	import PosterCard from '$lib/components/PosterCard.svelte';
-	import SortControl from '$lib/components/SortControl.svelte';
-	import * as cls from '$lib/styles/classes';
-	import type { AnimeSearchResult, MediaSearchResult } from '$lib/types/api';
-	import type { DetailHrefOptions } from '$lib/utils/navigation';
-	import { consumeFocus, pageCovering, revealFocused } from '$lib/utils/scrollFocus';
+	import BackLink from '#lib/components/BackLink.svelte';
+	import PosterCard from '#lib/components/PosterCard.svelte';
+	import SortControl from '#lib/components/SortControl.svelte';
+	import * as cls from '#lib/styles/classes.ts';
+	import type { AnimeSearchResult, MediaSearchResult } from '#lib/types/api.ts';
+	import type { DetailHrefOptions } from '#lib/utils/navigation.ts';
+	import { consumeFocus, pageCovering, revealFocused } from '#lib/utils/scrollFocus.ts';
 	import {
 		effectiveSort,
 		SEE_ALL_LIMIT,
@@ -18,7 +18,7 @@
 		type SortDir,
 		type SortKey,
 		type ViewType,
-	} from '$lib/utils/search';
+	} from '#lib/utils/search.ts';
 
 	interface Props {
 		/** Where the back link goes. */

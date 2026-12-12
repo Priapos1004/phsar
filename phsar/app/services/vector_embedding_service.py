@@ -15,12 +15,16 @@ from app.models.rating_search import RatingSearch
 logger = logging.getLogger(__name__)
 
 MODEL_NAME = 'intfloat/multilingual-e5-small'
+# A commit of the model's repository, so a download fetches the weights the stored vectors
+# were encoded with. Moving it is a model change: docs/features/search.md's "Embeddings"
+# says what follows.
+MODEL_REVISION = '614241f622f53c4eeff9890bdc4f31cfecc418b3'
 # Cache first: the model is pinned, so asking the Hub whether it changed only costs a
 # request and a warning every boot. A fresh machine's first run falls back to the download.
 try:
-    model = SentenceTransformer(MODEL_NAME, local_files_only=True)
+    model = SentenceTransformer(MODEL_NAME, revision=MODEL_REVISION, local_files_only=True)
 except OSError:
-    model = SentenceTransformer(MODEL_NAME)
+    model = SentenceTransformer(MODEL_NAME, revision=MODEL_REVISION)
 
 # One encode at a time. Encodes run on worker threads (`_run_encode`), and the tokenizer
 # and torch's native kernels are not safe to drive from several at once: concurrent

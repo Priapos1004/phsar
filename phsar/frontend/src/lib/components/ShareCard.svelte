@@ -30,12 +30,12 @@
 	 * treat any addition here as taking room from something else rather than as free.
 	 */
 	import { onMount, tick } from 'svelte';
-	import AttributeRadar from '$lib/components/AttributeRadar.svelte';
-	import AttributeBadges from '$lib/components/AttributeBadges.svelte';
-	import * as cls from '$lib/styles/classes';
-	import { formatScoreWithStep, formatShortDate } from '$lib/utils/formatString';
-	import { SHARE_CARD_HEIGHT, SHARE_CARD_WIDTH } from '$lib/utils/shareImage';
-	import { fitChipCount, shareChips, type ShareBadge, type ShareBadgeTone, type ShareCardBody } from '$lib/utils/shareContent';
+	import AttributeRadar from '#lib/components/AttributeRadar.svelte';
+	import AttributeBadges from '#lib/components/AttributeBadges.svelte';
+	import * as cls from '#lib/styles/classes.ts';
+	import { formatScoreWithStep, formatShortDate } from '#lib/utils/formatString.ts';
+	import { SHARE_CARD_HEIGHT, SHARE_CARD_WIDTH } from '#lib/utils/shareImage.ts';
+	import { fitChipCount, shareChips, type ShareBadge, type ShareBadgeTone, type ShareCardBody } from '#lib/utils/shareContent.ts';
 
 	interface Props {
 		/** Already resolved to the viewer's name-language setting. */

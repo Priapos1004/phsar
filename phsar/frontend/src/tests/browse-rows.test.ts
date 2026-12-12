@@ -6,23 +6,23 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api.ts', () => ({
 	api: { get: vi.fn(), post: vi.fn() },
 	ApiError: class ApiError extends Error {},
 }));
 
-import { api } from '$lib/api';
+import { api } from '#lib/api.ts';
 import {
 	browsePage, browseRow, carouselResults, clearBrowseRows, discoverMoods, dropPersonalRows, knownStep, refinedFromDefaults,
 	searchRows, settledSearch, spinMood, verifiedToken,
-} from '$lib/stores/browseRows';
-import { NO_REFINEMENT } from '$lib/stores/browseRefinements';
-import type { BrowseCarousel } from '$lib/types/api';
-import { bumpCatalogueChanged } from '$lib/stores/jobs';
-import { applyFilterLifecycle } from '$lib/utils/filterLifecycle';
-import { invalidateRatingScores } from '$lib/stores/ratingScores';
-import { refreshWatchlist } from '$lib/stores/watchlist';
-import type { MediaSearchFilters } from '$lib/utils/search';
+} from '#lib/stores/browseRows.ts';
+import { NO_REFINEMENT } from '#lib/stores/browseRefinements.ts';
+import type { BrowseCarousel } from '#lib/types/api.ts';
+import { bumpCatalogueChanged } from '#lib/stores/jobs.ts';
+import { applyFilterLifecycle } from '#lib/utils/filterLifecycle.ts';
+import { invalidateRatingScores } from '#lib/stores/ratingScores.ts';
+import { refreshWatchlist } from '#lib/stores/watchlist.ts';
+import type { MediaSearchFilters } from '#lib/utils/search.ts';
 
 const get = api.get as unknown as ReturnType<typeof vi.fn>;
 const post = api.post as unknown as ReturnType<typeof vi.fn>;

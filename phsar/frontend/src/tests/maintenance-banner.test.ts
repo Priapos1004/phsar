@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
-import MaintenanceBanner from '../lib/components/MaintenanceBanner.svelte';
-import { catalogueChanged, onBump } from '$lib/stores/jobs';
+import MaintenanceBanner from '#lib/components/MaintenanceBanner.svelte';
+import { catalogueChanged, onBump } from '#lib/stores/jobs.ts';
 
 describe('MaintenanceBanner', () => {
 	const originalFetch = globalThis.fetch;

@@ -1,15 +1,26 @@
-from typing import Any, Generic, TypeVar
+from typing import Any, cast
 
-from sqlalchemy import UnaryExpression, delete, distinct, func, inspect, select
+from sqlalchemy import (
+    CursorResult,
+    Result,
+    UnaryExpression,
+    delete,
+    distinct,
+    func,
+    inspect,
+    select,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.sqltypes import Float, Integer, Numeric
 
 from app.exceptions import FieldDoesNotExistError, NonNumericFieldError
 from app.models.base import BaseModel
 
-# BaseModel rather than Base: `recency_order` and `get_by_id` read `model.id`,
-# which only BaseModel declares.
-T = TypeVar("T", bound=BaseModel)
+
+def rows_affected(result: Result[Any]) -> int:
+    """The rows an UPDATE, DELETE or INSERT touched. `AsyncSession.execute` types every result
+    as a plain `Result`, which has no `rowcount`; a DML statement's is a `CursorResult`."""
+    return cast(CursorResult[Any], result).rowcount
 
 
 def recency_order(model: type[BaseModel], column: str = "modified_at") -> tuple[UnaryExpression[Any], UnaryExpression[Any]]:
@@ -38,7 +49,9 @@ def recency_order(model: type[BaseModel], column: str = "modified_at") -> tuple[
     """
     return (getattr(model, column).desc(), model.id.desc())
 
-class BaseDAO(Generic[T]):
+# Bound to BaseModel rather than Base: `recency_order` and `get_by_id` read `model.id`,
+# which only BaseModel declares.
+class BaseDAO[T: BaseModel]:
     def __init__(self, model: type[T]):
         self.model = model
 

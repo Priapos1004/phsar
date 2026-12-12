@@ -18,14 +18,15 @@
  * instead, which populates the registry before any caller here can run.
  */
 import { get } from 'svelte/store';
-import { browser } from '$app/environment';
-import { token } from '$lib/stores/auth';
+import { browser } from '$app/env';
+import type { ReadonlyURL } from '$app/state';
+import { token } from '#lib/stores/auth.ts';
 import {
 	restoreAllPersistedFilters,
 	snapshotAllPersistedFilters,
-} from '$lib/stores/persistedFilter';
-import { loginUrlReturningTo } from '$lib/utils/returnTo';
-import { subFromToken } from '$lib/utils/sessionTimeout';
+} from '#lib/stores/persistedFilter.ts';
+import { loginUrlReturningTo, type ResolvedNext } from '#lib/utils/returnTo.ts';
+import { subFromToken } from '#lib/utils/sessionTimeout.ts';
 
 const RESUME_KEY = 'phsar.resume';
 
@@ -147,7 +148,7 @@ export function consumeResume(owner: string | null): ResumeVerdict {
  * Safe on the no-token path: `subFromToken(null)` is null and `stashResume`
  * writes nothing, leaving just the route to carry.
  */
-export function captureReturnTarget(url: URL): string {
+export function captureReturnTarget(url: ReadonlyURL): string {
 	stashResume(subFromToken(get(token)));
 	return loginUrlReturningTo(url);
 }
@@ -163,6 +164,6 @@ export function captureReturnTarget(url: URL): string {
  * is a policy, and a third entry point must not be able to omit it by writing a
  * plainer `goto`.
  */
-export function landAfterAuth(accessToken: string, next: string | null): string {
+export function landAfterAuth(accessToken: string, next: ResolvedNext | null): string {
 	return consumeResume(subFromToken(accessToken)) === 'foreign' ? '/' : (next ?? '/');
 }

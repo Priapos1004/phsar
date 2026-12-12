@@ -1,7 +1,7 @@
-import { api } from '$lib/api';
-import type { RatingScoreItem } from '$lib/types/api';
-import { invalidateRatingCoverage } from '$lib/stores/ratingCoverage';
-import { dropPersonalRows } from '$lib/stores/browseRows';
+import { api } from '#lib/api.ts';
+import type { RatingScoreItem } from '#lib/types/api.ts';
+import { invalidateRatingCoverage } from '#lib/stores/ratingCoverage.ts';
+import { dropPersonalRows } from '#lib/stores/browseRows.ts';
 
 /**
  * Session cache for `GET /ratings/scores` — the user's whole rating set.

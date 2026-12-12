@@ -1,10 +1,12 @@
 <script lang="ts" generics="T extends { uuid: string; dismissed_at: string | null }">
-	import { api, ApiError } from '$lib/api';
-	import { Button } from '$lib/components/ui/button';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import { ChevronRight, ChevronDown, RotateCcw } from 'lucide-svelte';
-	import { bumpCurationRefresh, curationRefresh, onBump } from '$lib/stores/jobs';
-	import { formatShortDateTime } from '$lib/utils/formatString';
+	import { api, ApiError } from '#lib/api.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import { bumpCurationRefresh, curationRefresh, onBump } from '#lib/stores/jobs.ts';
+	import { formatShortDateTime } from '#lib/utils/formatString.ts';
 	import { onDestroy } from 'svelte';
 	import type { Snippet } from 'svelte';
 

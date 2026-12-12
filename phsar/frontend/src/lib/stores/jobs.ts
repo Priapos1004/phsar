@@ -1,6 +1,6 @@
 import { get, writable } from 'svelte/store';
-import type { Job } from '$lib/types/api';
-import { createBumpStore } from './_bumpStore';
+import type { Job } from '#lib/types/api.ts';
+import { createBumpStore } from '#lib/stores/_bumpStore.ts';
 
 // Anything that enqueues a job bumps this so the bell refetches /jobs/mine
 // immediately, instead of waiting for its 30s idle poll.
@@ -56,6 +56,5 @@ export function reconcileOptimisticJobs(fetched: Job[]): void {
 	optimisticJobs.set(next);
 }
 
-// Re-export onBump from the shared module so existing callers that import
-// it from `$lib/stores/jobs` keep working without a rename.
-export { onBump } from './_bumpStore';
+// Re-exported so callers take `onBump` from here, not from the underscore-private `_bumpStore.ts`.
+export { onBump } from '#lib/stores/_bumpStore.ts';

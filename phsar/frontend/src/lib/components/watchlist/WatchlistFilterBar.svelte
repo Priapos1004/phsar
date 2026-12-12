@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { Ban } from 'lucide-svelte';
-	import * as Card from '$lib/components/ui/card';
-	import { Button } from '$lib/components/ui/button';
-	import { Label } from '$lib/components/ui/label';
-	import GrainToggle from '$lib/components/GrainToggle.svelte';
-	import ViewToggle from '$lib/components/ViewToggle.svelte';
-	import InfoTip from '$lib/components/InfoTip.svelte';
-	import SegmentedControl from '$lib/components/SegmentedControl.svelte';
-	import { watchlistFilter, type WatchlistFilterState } from '$lib/stores/watchlistFilter';
-	import { tags } from '$lib/stores/tags';
-	import { contrastText } from '$lib/utils/color';
-	import { PRIORITY_ACCENT, PRIORITY_OPTIONS, READY_FILTERS, READY_KEY, WATCHTIME_FILTERS } from '$lib/utils/watchlist';
-	import * as cls from '$lib/styles/classes';
+	import Ban from '@lucide/svelte/icons/ban';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import GrainToggle from '#lib/components/GrainToggle.svelte';
+	import ViewToggle from '#lib/components/ViewToggle.svelte';
+	import InfoTip from '#lib/components/InfoTip.svelte';
+	import SegmentedControl from '#lib/components/SegmentedControl.svelte';
+	import { watchlistFilter, type WatchlistFilterState } from '#lib/stores/watchlistFilter.ts';
+	import { tags } from '#lib/stores/tags.ts';
+	import { contrastText } from '#lib/utils/color.ts';
+	import { PRIORITY_ACCENT, PRIORITY_OPTIONS, READY_FILTERS, READY_KEY, WATCHTIME_FILTERS } from '#lib/utils/watchlist.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	// Prune deleted tags from the selection so a filter that pointed at a now-deleted
 	// list collapses back to "all" (an empty selection) instead of showing nothing.

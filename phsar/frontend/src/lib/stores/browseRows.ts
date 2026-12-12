@@ -1,14 +1,14 @@
-import { api } from '$lib/api';
+import { api } from '#lib/api.ts';
 import type {
 	AnimeSearchResult, BrowseCarousel, BrowsePageKey, DiscoverToday, DiscoverMoods, MediaSearchResult,
-} from '$lib/types/api';
+} from '#lib/types/api.ts';
 import {
 	fetchAnimeSearchResults, fetchSearchResults, readsOwnData, sameOrder, type MediaSearchFilters, type ViewType,
-} from '$lib/utils/search';
+} from '#lib/utils/search.ts';
 import {
 	isSetActive, NO_REFINEMENT, refinedSearch, WIDEN_BELOW, widened, type Refinement, type Step,
-} from './browseRefinements';
-import { catalogueChanged, onBump } from './jobs';
+} from '#lib/stores/browseRefinements.ts';
+import { catalogueChanged, onBump } from '#lib/stores/jobs.ts';
 
 /**
  * Session cache for what Browse fetched or worked out today.

@@ -1,0 +1,38 @@
+name: pgvector Pin
+
+# pgvector comes from PGDG's apt repository at the version phsar/db/Dockerfile pins, which
+# nothing else watches: this fails once PGDG carries a newer build. Root CLAUDE.md's
+# "## CI" section owns why this is its own workflow.
+
+on:
+  # Off the hour: .claude/rules/ci.md owns why.
+  schedule:
+    - cron: '37 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pgvector:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Compare the pin with PGDG's newest build
+      run: |
+        base=$(sed -n 's/^FROM \([^ ]*\) AS runtime$/\1/p' phsar/db/Dockerfile)
+        pinned=$(sed -n 's/^ARG PGVECTOR_VERSION=//p' phsar/db/Dockerfile)
+        newest=$(docker run --rm "$base" sh -c \
+          'apt-get update -qq && apt-cache policy "postgresql-$PG_MAJOR-pgvector"' \
+          | sed -n 's/^ *Candidate: //p')
+        [[ -n $base && -n $pinned && -n $newest ]] ||
+          { echo "::error::Could not read base ($base), pin ($pinned) or PGDG's newest ($newest)"; exit 1; }
+        if dpkg --compare-versions "$newest" gt "$pinned"; then
+          echo "::error file=phsar/db/Dockerfile::PGDG has pgvector $newest; the image pins $pinned"
+          exit 1
+        fi
+        echo "pgvector $pinned is PGDG's newest"

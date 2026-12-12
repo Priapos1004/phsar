@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -85,7 +85,7 @@ def _stored(line: Line) -> dict[str, Any]:
 
 
 def named(
-    line: dict[str, Any], lists: dict[int, str], groups: dict[int, str | None], anime: dict[int, tuple[UUID, str]],
+    line: dict[str, Any], lists: Mapping[int, str], groups: Mapping[int, str | None], anime: Mapping[int, tuple[UUID, str]],
 ) -> dict[str, Any]:
     """A stored line with its ids read into what `recommendation_schema.ReasonLine` shows, and its
     family (docs/features/recommender.md, "Verdicts, the hot tier and reasons"). An id gone since

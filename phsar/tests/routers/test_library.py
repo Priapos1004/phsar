@@ -10,7 +10,7 @@ test_watchlist_service.py. This endpoint is unpaginated and capped at 50, so a
 third copy here would assert the helper rather than anything /library/recent owns.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app.models.anime import Anime
 
@@ -27,7 +27,7 @@ async def test_recent_returns_newest_first(client, user_auth_headers, db_session
     two rows would take the transaction-start time and tie exactly, and the
     assertion would be riding the id tiebreak instead of the sort column.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     older = Anime(mal_id=83001, title="Library Older", created_at=now + timedelta(days=1))
     newer = Anime(mal_id=83002, title="Library Newer", created_at=now + timedelta(days=2))
     db_session.add_all([older, newer])

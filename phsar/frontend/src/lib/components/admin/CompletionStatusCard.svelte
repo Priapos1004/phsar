@@ -1,18 +1,21 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { api, ApiError } from '$lib/api';
-	import { Button } from '$lib/components/ui/button';
-	import * as Card from '$lib/components/ui/card';
-	import * as Select from '$lib/components/ui/select';
-	import SearchInput from '$lib/components/SearchInput.svelte';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import { Check, CheckCircle2, RefreshCw, X } from 'lucide-svelte';
-	import { fetchAnimeSearchResults } from '$lib/utils/search';
-	import { resolveTitle, formatShortDate } from '$lib/utils/formatString';
-	import { buildDetailHref } from '$lib/utils/navigation';
-	import { userSettings } from '$lib/stores/userSettings';
-	import type { AnimeSearchResult, FinishedAnimeItem } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
+	import { api, ApiError } from '#lib/api.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Select from '#lib/components/ui/select/index.ts';
+	import SearchInput from '#lib/components/SearchInput.svelte';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import Check from '@lucide/svelte/icons/check';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import X from '@lucide/svelte/icons/x';
+	import { fetchAnimeSearchResults } from '#lib/utils/search.ts';
+	import { resolveTitle, formatShortDate } from '#lib/utils/formatString.ts';
+	import { buildDetailHref } from '#lib/utils/navigation.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import type { AnimeSearchResult, FinishedAnimeItem } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	let finished = $state<FinishedAnimeItem[]>([]);
 	// `loading` flips off after the first fetch and stays off; later fetches only
@@ -151,7 +154,7 @@
 		<img {src} {alt} class="w-9 h-12 rounded object-cover shrink-0 bg-muted" loading="lazy" />
 	{:else}
 		<div class="w-9 h-12 rounded bg-muted shrink-0 flex items-center justify-center">
-			<CheckCircle2 class="size-4 text-muted-foreground/40" />
+			<CircleCheck class="size-4 text-muted-foreground/40" />
 		</div>
 	{/if}
 {/snippet}
@@ -161,7 +164,7 @@
 		<!-- The action on the title's line, as on the Curation tab's cards. -->
 		<div class="flex items-center justify-between gap-2">
 			<Card.Title class="flex items-center gap-2">
-				<CheckCircle2 class="size-5 text-emerald-600" />
+				<CircleCheck class="size-5 text-emerald-600" />
 				Story Completion
 				<span class="rounded-full {cls.badgeComplete} text-xs font-semibold px-2 py-0.5">
 					{finished.length}
@@ -198,7 +201,7 @@
 							</a>
 							{#if finishedUuids.has(r.uuid)}
 								<span class="inline-flex items-center gap-1 text-xs text-emerald-600 shrink-0">
-									<CheckCircle2 class="size-3.5" /> Marked
+									<CircleCheck class="size-3.5" /> Marked
 								</span>
 							{:else}
 								<Button size="sm" variant="secondary" onclick={() => mark(r.uuid)} disabled={busyUuid === r.uuid}>

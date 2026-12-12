@@ -4,7 +4,7 @@
 	// place — the hero row's actions have to stay visually aligned, and a tap-target or
 	// hover change applied to only one of them is exactly how they drift apart.
 	import type { Snippet } from 'svelte';
-	import Tooltip from '$lib/components/Tooltip.svelte';
+	import Tooltip from '#lib/components/Tooltip.svelte';
 
 	interface Props {
 		tooltip: string;

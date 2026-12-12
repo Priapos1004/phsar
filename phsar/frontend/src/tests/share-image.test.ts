@@ -5,7 +5,7 @@ import {
 	isIosLike,
 	sharePayload,
 	shareFileName,
-} from '$lib/utils/shareImage';
+} from '#lib/utils/shareImage.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 

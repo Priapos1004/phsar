@@ -6,12 +6,13 @@
 	// it goes — so a contradiction, a tautology or a group that changes nothing is said out
 	// loud (`checkGenres`) rather than simplified away, which would make blocks vanish from
 	// the user's search.
-	import { Plus, X } from 'lucide-svelte';
-	import ExpressionText from '$lib/components/ExpressionText.svelte';
-	import Notice from '$lib/components/Notice.svelte';
-	import SegmentedControl from '$lib/components/SegmentedControl.svelte';
-	import TagSelect from '$lib/components/TagSelect.svelte';
-	import * as cls from '$lib/styles/classes';
+	import Plus from '@lucide/svelte/icons/plus';
+	import X from '@lucide/svelte/icons/x';
+	import ExpressionText from '#lib/components/ExpressionText.svelte';
+	import Notice from '#lib/components/Notice.svelte';
+	import SegmentedControl from '#lib/components/SegmentedControl.svelte';
+	import TagSelect from '#lib/components/TagSelect.svelte';
+	import * as cls from '#lib/styles/classes.ts';
 	import {
 		MATCH_MODES,
 		MAX_GENRE_GROUPS,
@@ -20,7 +21,7 @@
 		isEmptyGroup,
 		type GenreFilter,
 		type GenreGroup,
-	} from '$lib/utils/search';
+	} from '#lib/utils/search.ts';
 
 	interface Props {
 		value: GenreFilter | null | undefined;

@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { Badge } from '$lib/components/ui/badge';
-	import { ExternalLink } from 'lucide-svelte';
-	import { formatRelationType, isRatingField } from '$lib/utils/formatString';
-	import { mediaChangeTitle, TONE_RANK, type ChangeTone as Tone } from '$lib/utils/mediaChangeSort';
-	import { buildDetailHref } from '$lib/utils/navigation';
-	import { userSettings } from '$lib/stores/userSettings';
-	import * as cls from '$lib/styles/classes';
-	import type { UpdateSweepMediaChange, UpdateSweepFieldChange, UpdateSweepM2MDrift } from '$lib/types/api';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
+	import { formatRelationType, isRatingField } from '#lib/utils/formatString.ts';
+	import { mediaChangeTitle, TONE_RANK, type ChangeTone as Tone } from '#lib/utils/mediaChangeSort.ts';
+	import { buildDetailHref } from '#lib/utils/navigation.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import type { UpdateSweepMediaChange, UpdateSweepFieldChange, UpdateSweepM2MDrift } from '#lib/types/api.ts';
 
 	interface Props {
 		change: UpdateSweepMediaChange;

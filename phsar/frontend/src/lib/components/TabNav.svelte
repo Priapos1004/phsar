@@ -1,7 +1,9 @@
 <script lang="ts" module>
+	import type { ReadonlyURL } from '$app/state';
+
 	/** The `?tab=` the URL names, or `fallback` for a missing or unknown one — so a stale
 	 *  bookmark or a retired key never lands on a blank page. */
-	export function activeTab<K extends string>(url: URL, tabs: readonly { key: K }[], fallback: K): K {
+	export function activeTab<K extends string>(url: ReadonlyURL, tabs: readonly { key: K }[], fallback: K): K {
 		const raw = url.searchParams.get('tab');
 		return tabs.find((t) => t.key === raw)?.key ?? fallback;
 	}

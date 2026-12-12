@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
-import JobDetailCounters from '../lib/components/admin/JobDetailCounters.svelte';
-import type { UpdateSweepCounters } from '../lib/types/api';
+import JobDetailCounters from '#lib/components/admin/JobDetailCounters.svelte';
+import type { UpdateSweepCounters } from '#lib/types/api.ts';
 
 function makeCounters(overrides: Partial<UpdateSweepCounters> = {}): UpdateSweepCounters {
 	return {

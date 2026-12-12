@@ -1,7 +1,7 @@
 <script lang="ts">
-	import WatchlistCard from './WatchlistCard.svelte';
-	import { PRIORITY_ACCENT } from '$lib/utils/watchlist';
-	import { toPriorityBands, type WatchlistGrain, type WatchlistRow } from '$lib/utils/watchlistStats';
+	import WatchlistCard from '#lib/components/watchlist/WatchlistCard.svelte';
+	import { PRIORITY_ACCENT } from '#lib/utils/watchlist.ts';
+	import { toPriorityBands, type WatchlistGrain, type WatchlistRow } from '#lib/utils/watchlistStats.ts';
 
 	interface Props {
 		rows: WatchlistRow[];

@@ -1,7 +1,7 @@
 import { derived, writable } from 'svelte/store';
-import { api } from '$lib/api';
-import type { AnimeRatingCoverage } from '$lib/types/api';
-import { coverageTier, type CoverageTier } from '$lib/utils/ratingCoverage';
+import { api } from '#lib/api.ts';
+import type { AnimeRatingCoverage } from '#lib/types/api.ts';
+import { coverageTier, type CoverageTier } from '#lib/utils/ratingCoverage.ts';
 
 /**
  * anime UUID → the caller's rated state for it, which the galaxy's hover card names;

@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import EChart from '$lib/components/EChart.svelte';
-	import SegmentedControl from '$lib/components/SegmentedControl.svelte';
-	import { getThemedChartColorPalette } from '$lib/utils/chartColors';
-	import { buildDetailHref } from '$lib/utils/navigation';
-	import { ratingSequence, movingAverage, cumulativeWatchTime } from '$lib/utils/ratingStats';
-	import { chartTooltipStyle, paddedAxisMin } from '$lib/utils/chartTheme';
-	import { formatDuration, formatDurationCompact, formatDecimalDigits, formatScoreWithStep, resolveTitle, escapeHtml } from '$lib/utils/formatString';
-	import { userSettings } from '$lib/stores/userSettings';
-	import type { RatingScoreItem } from '$lib/types/api';
+	import EChart from '#lib/components/EChart.svelte';
+	import SegmentedControl from '#lib/components/SegmentedControl.svelte';
+	import { getThemedChartColorPalette } from '#lib/utils/chartColors.ts';
+	import { buildDetailHref } from '#lib/utils/navigation.ts';
+	import { ratingSequence, movingAverage, cumulativeWatchTime } from '#lib/utils/ratingStats.ts';
+	import { chartTooltipStyle, paddedAxisMin } from '#lib/utils/chartTheme.ts';
+	import { formatDuration, formatDurationCompact, formatDecimalDigits, formatScoreWithStep, resolveTitle, escapeHtml } from '#lib/utils/formatString.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import type { RatingScoreItem } from '#lib/types/api.ts';
 
 	interface Props {
 		items: RatingScoreItem[];

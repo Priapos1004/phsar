@@ -4,15 +4,15 @@
 	// mood's colour stands in for `--primary` inside this tab only, so the navbar and the
 	// tab bar above keep the theme and switching tabs never changes the page's look.
 	import { getContext, onMount, tick } from 'svelte';
-	import { dev } from '$app/environment';
+	import { dev } from '$app/env';
 	import { page } from '$app/state';
-	import { ApiError } from '$lib/api';
-	import BrowsePageRows from '$lib/components/BrowsePageRows.svelte';
-	import DiscoverWheel from '$lib/components/DiscoverWheel.svelte';
-	import MoodParticles from '$lib/components/MoodParticles.svelte';
-	import MoodReveal from '$lib/components/MoodReveal.svelte';
-	import { discoverMoods, previewMood, spinMood, type DiscoverState } from '$lib/stores/browseRows';
-	import { moodLook } from '$lib/utils/discoverMoods';
+	import { ApiError } from '#lib/api.ts';
+	import BrowsePageRows from '#lib/components/BrowsePageRows.svelte';
+	import DiscoverWheel from '#lib/components/DiscoverWheel.svelte';
+	import MoodParticles from '#lib/components/MoodParticles.svelte';
+	import MoodReveal from '#lib/components/MoodReveal.svelte';
+	import { discoverMoods, previewMood, spinMood, type DiscoverState } from '#lib/stores/browseRows.ts';
+	import { moodLook } from '#lib/utils/discoverMoods.ts';
 
 	const getUserRole = getContext<() => string | null>('userRole');
 	let isGuest = $derived(getUserRole?.() === 'restricted_user');

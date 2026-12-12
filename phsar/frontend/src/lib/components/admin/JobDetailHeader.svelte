@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { Badge } from '$lib/components/ui/badge';
-	import * as Card from '$lib/components/ui/card';
-	import { ArrowLeft, ExternalLink } from 'lucide-svelte';
-	import { formatJobDuration, formatJobKind, formatShortDateTime } from '$lib/utils/formatString';
-	import { STATUS_BADGE } from '$lib/utils/jobBadges';
-	import { hrefWithFocus } from '$lib/utils/scrollFocus';
-	import type { AdminJobResponse } from '$lib/types/api';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
+	import { formatJobDuration, formatJobKind, formatShortDateTime } from '#lib/utils/formatString.ts';
+	import { STATUS_BADGE } from '#lib/utils/jobBadges.ts';
+	import { hrefWithFocus } from '#lib/utils/scrollFocus.ts';
+	import type { AdminJobResponse } from '#lib/types/api.ts';
 
 	interface Props {
 		job: AdminJobResponse;

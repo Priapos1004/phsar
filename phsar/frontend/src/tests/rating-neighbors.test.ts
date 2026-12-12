@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { selectRatingNeighbors } from '$lib/utils/ratingNeighbors';
-import type { RatingScoreItem } from '$lib/types/api';
+import { selectRatingNeighbors } from '#lib/utils/ratingNeighbors.ts';
+import type { RatingScoreItem } from '#lib/types/api.ts';
 
 function item(
 	o: Partial<RatingScoreItem> & { media_uuid: string; anime_uuid: string; rating: number },

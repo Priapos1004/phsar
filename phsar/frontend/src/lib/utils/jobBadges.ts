@@ -1,4 +1,4 @@
-import type { JobStatus } from '$lib/types/api';
+import type { JobStatus } from '#lib/types/api.ts';
 
 // Single source of truth for status pill colors across the admin Jobs
 // Log table (rows + children expander) and the detail page header.

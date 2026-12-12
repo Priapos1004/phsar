@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Badge } from '$lib/components/ui/badge';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import * as cls from '$lib/styles/classes';
-	import { genreDescriptions, ensureGenresLoaded } from '$lib/stores/genres';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import * as cls from '#lib/styles/classes.ts';
+	import { genreDescriptions, ensureGenresLoaded } from '#lib/stores/genres.ts';
 
 	interface Props {
 		/** Genre names to render. Renders nothing when empty. */

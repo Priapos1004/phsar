@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { RATING_ATTRIBUTE_OPTIONS } from '$lib/types/api';
-	import { QUALITY_COLORS } from '$lib/utils/chartColors';
-	import { tally } from '$lib/utils/ratingAttributes';
-	import type { RatingOut, RatingScoreItem } from '$lib/types/api';
+	import { RATING_ATTRIBUTE_OPTIONS } from '#lib/types/api.ts';
+	import { QUALITY_COLORS } from '#lib/utils/chartColors.ts';
+	import { tally } from '#lib/utils/ratingAttributes.ts';
+	import type { RatingOut, RatingScoreItem } from '#lib/types/api.ts';
 
 	interface Props {
 		// Accepts either shape — only the 11 attribute keys are read (via getRatingAttr),

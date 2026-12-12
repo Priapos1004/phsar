@@ -1,7 +1,7 @@
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.daos.base_dao import BaseDAO
+from app.daos.base_dao import BaseDAO, rows_affected
 from app.models.users import RoleType, Users
 
 
@@ -31,4 +31,4 @@ class UserDAO(BaseDAO[Users]):
             .values(hashed_password=new_hash)
         )
         result = await db.execute(stmt)
-        return getattr(result, "rowcount", 0) == 1
+        return rows_affected(result) == 1

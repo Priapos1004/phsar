@@ -1,16 +1,16 @@
 <script lang="ts">
     import { goto } from '$app/navigation';
-    import { page } from '$app/state';
-    import { token } from '$lib/stores/auth';
+    import type { PageProps } from './$types';
+    import { token } from '#lib/stores/auth.ts';
     import { fly } from 'svelte/transition';
-    import { api, ApiError } from '$lib/api';
-    import type { TokenResponse } from '$lib/types/api';
-    import { describeReturn, safeReturnPath, urlWithNext } from '$lib/utils/returnTo';
-    import { landAfterAuth } from '$lib/utils/resumeSession';
-    import { Button } from '$lib/components/ui/button';
-    import { Input } from '$lib/components/ui/input';
-    import { Label } from '$lib/components/ui/label';
-    import * as Card from '$lib/components/ui/card';
+    import { api, ApiError } from '#lib/api.ts';
+    import type { TokenResponse } from '#lib/types/api.ts';
+    import { describeReturn, urlWithNext } from '#lib/utils/returnTo.ts';
+    import { landAfterAuth } from '#lib/utils/resumeSession.ts';
+    import { Button } from '#lib/components/ui/button/index.ts';
+    import { Input } from '#lib/components/ui/input/index.ts';
+    import { Label } from '#lib/components/ui/label/index.ts';
+    import * as Card from '#lib/components/ui/card/index.ts';
 
     let username = $state('');
     let password = $state('');
@@ -19,7 +19,8 @@
 
     // Whatever set this — an expired session, a maintenance bounce, or a link
     // someone was sent. `null` simply means "go home after signing in".
-    let next = $derived(safeReturnPath(page.url.searchParams.get('next'), page.url.origin));
+    let { data }: PageProps = $props();
+    let next = $derived(data.next);
 
     async function handleLogin(e: Event) {
         e.preventDefault();
@@ -27,14 +28,14 @@
         loading = true;
 
         try {
-            const data = await api.postForm<TokenResponse>(
+            const tokens = await api.postForm<TokenResponse>(
                 '/auth/login',
                 new URLSearchParams({ username, password })
             );
-            token.set(data.access_token);
-            // replaceState so browser-back from the restored page doesn't come
+            token.set(tokens.access_token);
+            // `replace` so browser-back from the restored page doesn't come
             // back to a login form the user has already passed.
-            goto(landAfterAuth(data.access_token, next), { replaceState: true });
+            goto(landAfterAuth(tokens.access_token, next), { replace: true });
         } catch (err) {
             if (err instanceof ApiError) {
                 // 503 is the maintenance gate — the global MaintenanceBanner

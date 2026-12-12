@@ -1,10 +1,10 @@
-import { API_URL } from '$lib/config';
+import { PUBLIC_API_BASE_URL as API_URL } from '$app/env/public';
 import { get } from 'svelte/store';
-import { token } from '$lib/stores/auth';
-import { bumpMaintenanceRefresh } from '$lib/stores/maintenance';
-import { triggerBlobDownload } from '$lib/utils/download';
-import { isAuthPage } from '$lib/utils/returnTo';
-import { captureReturnTarget } from '$lib/utils/resumeSession';
+import { token } from '#lib/stores/auth.ts';
+import { bumpMaintenanceRefresh } from '#lib/stores/maintenance.ts';
+import { triggerBlobDownload } from '#lib/utils/download.ts';
+import { isAuthPage } from '#lib/utils/returnTo.ts';
+import { captureReturnTarget } from '#lib/utils/resumeSession.ts';
 
 class ApiError extends Error {
 	status: number;

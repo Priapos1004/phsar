@@ -1,7 +1,7 @@
 from sqlalchemy import delete, distinct, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.daos.base_dao import BaseDAO
+from app.daos.base_dao import BaseDAO, rows_affected
 from app.models.studio import Studio
 
 
@@ -18,7 +18,7 @@ class StudioDAO(BaseDAO[Studio]):
         taxonomy, so an unused genre is a valid filter option, not pollution."""
         stmt = delete(Studio).where(~Studio.media_studio.any())
         result = await db.execute(stmt)
-        return result.rowcount or 0
+        return rows_affected(result)
 
     async def get_distinct_used_studios(self, db: AsyncSession) -> list[str]:
         """

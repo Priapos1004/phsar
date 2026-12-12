@@ -6,7 +6,7 @@ from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.daos.base_dao import BaseDAO, recency_order
+from app.daos.base_dao import BaseDAO, recency_order, rows_affected
 from app.daos.media_projections import (
     anime_identity_columns,
     media_genre_names,
@@ -277,7 +277,7 @@ class RatingDAO(BaseDAO[Ratings]):
         )
         result = await db.execute(stmt)
         await db.flush()
-        return result.rowcount
+        return rows_affected(result)
 
     async def get_by_media_uuid_and_user(self, db: AsyncSession, media_uuid: UUID, user_id: int) -> Ratings | None:
         stmt = (

@@ -1,13 +1,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
-import ShareCard from '$lib/components/ShareCard.svelte';
-import type { ShareCardBody } from '$lib/utils/shareContent';
-import type { RatingOut } from '$lib/types/api';
+import ShareCard from '#lib/components/ShareCard.svelte';
+import type { ShareCardBody } from '#lib/utils/shareContent.ts';
+import type { RatingOut } from '#lib/types/api.ts';
 
 // The card always mounts a radar, and jsdom has neither canvas nor ResizeObserver — so the
 // ECharts loader is stubbed to never resolve. `EChart` then never calls `init`, which keeps
 // that out of the assertions below rather than leaving it to lose a race with teardown.
-vi.mock('$lib/echarts', () => ({ getEcharts: () => new Promise(() => {}) }));
+vi.mock('#lib/echarts.ts', () => ({ getEcharts: () => new Promise(() => {}) }));
 
 /**
  * These assertions are about the card's own composition — text, meta lines, score

@@ -2,9 +2,10 @@
 	// A search box with its icon and a ✕ that empties it — an input like any other, so
 	// `oninput` hears it. The ✕ leaves with the text it clears, so it hands focus to the box
 	// first (rules/frontend.md, "A control that removes itself hands focus on first").
-	import { Input } from '$lib/components/ui/input';
-	import { Search, X } from 'lucide-svelte';
-	import * as cls from '$lib/styles/classes';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import Search from '@lucide/svelte/icons/search';
+	import X from '@lucide/svelte/icons/x';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
 		value: string;

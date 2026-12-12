@@ -4,9 +4,9 @@
 // anime-level list AND every statistics chart from these — no per-user backend
 // stats endpoint, no scipy (the regression + correlation are closed-form below).
 
-import { RATING_ATTRIBUTE_OPTIONS, isAttrRated, getRatingAttr, type RatingScoreItem, type WatchStatus } from '$lib/types/api';
-import { formatRelationType, formatSeason } from '$lib/utils/formatString';
-import { MAIN_RELATIONS } from '$lib/utils/relations';
+import { RATING_ATTRIBUTE_OPTIONS, isAttrRated, getRatingAttr, type RatingScoreItem, type WatchStatus } from '#lib/types/api.ts';
+import { formatRelationType, formatSeason } from '#lib/utils/formatString.ts';
+import { MAIN_RELATIONS } from '#lib/utils/relations.ts';
 
 /** Display + match key for a media's season, e.g. "Spring 2021"; null when undated. */
 export function seasonLabel(it: RatingScoreItem): string | null {

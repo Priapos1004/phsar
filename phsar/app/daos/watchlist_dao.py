@@ -6,7 +6,7 @@ from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.daos.base_dao import BaseDAO, recency_order
+from app.daos.base_dao import BaseDAO, recency_order, rows_affected
 from app.daos.media_projections import (
     anime_identity_columns,
     media_genre_names,
@@ -290,7 +290,7 @@ class WatchlistDAO(BaseDAO[Watchlist]):
         )
         result = await db.execute(stmt)
         await db.flush()
-        return result.rowcount
+        return rows_affected(result)
 
     # --- Tag-scoped operations (back the Tags tab counts + delete/empty guards) ---
 
@@ -340,7 +340,7 @@ class WatchlistDAO(BaseDAO[Watchlist]):
             .values(tag_id=to_tag_id)
         )
         await db.flush()
-        return result.rowcount
+        return rows_affected(result)
 
     async def delete_all_by_user_and_tag_id(
         self, db: AsyncSession, user_id: int, tag_id: int
@@ -352,4 +352,4 @@ class WatchlistDAO(BaseDAO[Watchlist]):
             )
         )
         await db.flush()
-        return result.rowcount
+        return rows_affected(result)

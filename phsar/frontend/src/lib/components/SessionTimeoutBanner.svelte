@@ -12,16 +12,16 @@
 	 */
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
-	import { token } from '$lib/stores/auth';
-	import { api, ApiError } from '$lib/api';
+	import { token } from '#lib/stores/auth.ts';
+	import { api, ApiError } from '#lib/api.ts';
 	import {
 		evaluateSession,
 		expFromToken,
 		formatCountdown,
 		TICK_MS,
-	} from '$lib/utils/sessionTimeout';
-	import type { TokenResponse } from '$lib/types/api';
-	import Notice from './Notice.svelte';
+	} from '#lib/utils/sessionTimeout.ts';
+	import type { TokenResponse } from '#lib/types/api.ts';
+	import Notice from '#lib/components/Notice.svelte';
 
 	let { onExpire }: { onExpire: () => void } = $props();
 

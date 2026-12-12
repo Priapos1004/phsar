@@ -1,7 +1,13 @@
 # syntax=docker/dockerfile:1
 
+# Every stage's base image, held to `engines.node` by phsar/tests/test_image_builds.py.
+ARG NODE_MAJOR=26
+
 # ---------- Builder ----------
-FROM oven/bun:1.3.11 AS builder
+# Node runs the build, as it runs the app; bun only installs. Its tag is held to
+# `packageManager` by phsar/tests/test_image_builds.py.
+FROM node:${NODE_MAJOR}-slim AS builder
+COPY --from=oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 /usr/local/bin/bun /usr/local/bin/bun
 
 WORKDIR /build
 
@@ -10,27 +16,31 @@ RUN bun install --frozen-lockfile
 
 COPY . .
 
-# PUBLIC_API_BASE_URL and PUBLIC_APP_VERSION are both read at runtime via
-# $env/dynamic/public — nothing needs to be baked into the build.
 RUN bun run build
 
-# Trim dependencies down to what the node runtime needs.
-RUN rm -rf node_modules && bun install --frozen-lockfile --production
-
 # ---------- Runtime ----------
-FROM node:22-slim AS runtime
+FROM node:${NODE_MAJOR}-slim AS runtime
 
 ARG PUBLIC_APP_VERSION=dev
 ENV NODE_ENV=production \
     PORT=3000 \
     PUBLIC_APP_VERSION=${PUBLIC_APP_VERSION}
 
-# node:22-slim ships with a non-root "node" user at UID 1000 — reuse it
+# `upgrade` brings in the fixes Debian publishes between two base-image rebuilds. npm
+# uninstalls itself: the app never runs it, and it bundles packages of its own.
+RUN apt-get update && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm uninstall -g --no-update-notifier npm \
+    && rm -rf /root/.npm
+
+# The node image ships with a non-root "node" user at UID 1000 — reuse it
 # rather than creating a new user.
 WORKDIR /app
 
+# No node_modules, so the app brings no package of its own. That rests on
+# .claude/rules/frontend.md's "Every package is a devDependency". package.json stays for
+# its `"type": "module"`, which is what lets node load the build as ESM.
 COPY --from=builder --chown=node:node /build/build ./build
-COPY --from=builder --chown=node:node /build/node_modules ./node_modules
 COPY --from=builder --chown=node:node /build/package.json ./
 
 USER node

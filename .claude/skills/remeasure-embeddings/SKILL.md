@@ -1,6 +1,6 @@
 ---
 name: remeasure-embeddings
-description: Re-measure every constant calibrated on the search embedding model after a change to what a stored vector is built from — the model, its query/passage prefixes, the case fold, the encode length, or the text `encode_description` joins. Covers the description and notes margins, merge detection's DESC_THRESHOLD, the ranking-test fixtures, Discover's description rows and the encode cost.
+description: Re-measure every constant calibrated on the search embedding model after a change to what a stored vector is built from — the model or the commit it is pinned to (`MODEL_REVISION`), its query/passage prefixes, the case fold, the encode length, or the text `encode_description` joins. Covers the description and notes margins, merge detection's DESC_THRESHOLD, the ranking-test fixtures, Discover's description rows and the encode cost.
 ---
 
 # Re-measure after an embedding change

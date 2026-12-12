@@ -1,9 +1,18 @@
 name: Build & Push Images
 
-# Builds backend + frontend images on any tag matching v* (including previews
+# Builds every image in the matrix below on any tag matching v* (including previews
 # like v0.13.0-rc1) and pushes them to ghcr.io. Coolify pulls the tagged image
 # instead of building on the VM — the 2 vCPU / 4 GB VM can't survive a bun
 # SvelteKit build (OOM kill at exit code 137 after ~40 min of swap thrash).
+#
+# All or nothing: each image is pushed untagged, by digest, and scanned from the
+# registry, and the release job tags the images only once every scan has passed and all
+# have started together. A tag therefore never names an image that failed either; the
+# tag step says what a run that fails while tagging leaves.
+#
+# A scan exception is an `ignore` entry (`vulnerability`, `reason`) in a .grype.yaml at the
+# repo root, which security-scan.yml's image scan reads too. Grype's rules carry no
+# expiry, so the reason says what lifts it.
 #
 # To cut a preview from any feature branch:
 #   git tag v0.13.0-rc1 && git push origin v0.13.0-rc1
@@ -27,7 +36,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
+      # Every image's findings in one run, rather than only the first image's.
       fail-fast: false
       matrix:
         include:
@@ -39,50 +50,145 @@ jobs:
             context: ./phsar/frontend
             dockerfile: ./phsar/frontend/Dockerfile
             image: phsar-frontend
+          - name: db
+            context: ./phsar/db
+            dockerfile: ./phsar/db/Dockerfile
+            image: phsar-db
+    # One output per image, each the image's full reference by digest. Each leg sets only
+    # its own; an empty value never overwrites one that another leg set.
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      backend: ${{ matrix.name == 'backend' && format('{0}@{1}', steps.ver.outputs.image, steps.build.outputs.digest) || '' }}
+      frontend: ${{ matrix.name == 'frontend' && format('{0}@{1}', steps.ver.outputs.image, steps.build.outputs.digest) || '' }}
+      db: ${{ matrix.name == 'db' && format('{0}@{1}', steps.ver.outputs.image, steps.build.outputs.digest) || '' }}
     steps:
-      - name: Resolve version and lowercase owner
+      # ghcr.io requires lowercase repository paths, and github.repository_owner keeps the
+      # original casing.
+      - name: Resolve the tag and the image name
         id: ver
-        # ghcr.io requires lowercase repository paths; github.repository_owner
-        # returns the original casing.
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          IMAGE: ${{ matrix.image }}
         run: |
-          echo "value=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
-          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+          [[ "$TAG" =~ ^v[0-9][0-9A-Za-z.-]*$ ]] || { echo "::error::Not a release tag: $TAG"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$IMAGE" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ steps.ver.outputs.tag }}
+          persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # Build args not declared in a given Dockerfile produce a harmless
-      # BuildKit warning — passing both here keeps the matrix symmetric.
+      # BuildKit warning — passing them all here keeps the matrix symmetric.
       # PUBLIC_API_BASE_URL is read at runtime from the container env, so it
       # is not passed here; set it on the Coolify service instead.
-      - uses: docker/build-push-action@v6
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
-          push: true
           platforms: linux/amd64
-          # Stable tags (no hyphen, e.g. v0.13.0) also publish :latest so
-          # Coolify can pin to :latest and auto-pull on redeploy. Preview tags
-          # (v0.13.0-rc1) never overwrite :latest — so a preview build can't
-          # silently ship to prod.
-          tags: |
-            ghcr.io/${{ steps.ver.outputs.owner }}/${{ matrix.image }}:${{ steps.ver.outputs.value }}
-            ${{ !contains(steps.ver.outputs.value, '-') && format('ghcr.io/{0}/{1}:latest', steps.ver.outputs.owner, matrix.image) || '' }}
+          outputs: type=image,name=${{ steps.ver.outputs.image }},push-by-digest=true,name-canonical=true,push=true
           build-args: |
-            APP_VERSION=${{ steps.ver.outputs.value }}
-            PUBLIC_APP_VERSION=${{ steps.ver.outputs.value }}
+            APP_VERSION=${{ steps.ver.outputs.tag }}
+            PUBLIC_APP_VERSION=${{ steps.ver.outputs.tag }}
           # Registry-backed buildx cache — stored in ghcr.io under a separate
           # :buildcache tag per image, so it doesn't count against the 10 GB
           # GitHub Actions cache quota and gets overwritten in place on every
           # build instead of accumulating layer blobs.
-          cache-from: type=registry,ref=ghcr.io/${{ steps.ver.outputs.owner }}/${{ matrix.image }}:buildcache
-          cache-to: type=registry,ref=ghcr.io/${{ steps.ver.outputs.owner }}/${{ matrix.image }}:buildcache,mode=max
+          cache-from: type=registry,ref=${{ steps.ver.outputs.image }}:buildcache
+          cache-to: type=registry,ref=${{ steps.ver.outputs.image }}:buildcache,mode=max
+          # A `runtime` stage that runs `apt-get upgrade` has to rebuild every time, or a cached
+          # layer ships last release's packages again; one that runs nothing rebuilds for free,
+          # so every image's last stage carries the name.
+          no-cache-filters: runtime
+
+      # Fixable findings only: one with no fix is nothing a release can act on, and would
+      # hold every release until upstream ships one. `registry:` reads the image pushed
+      # above rather than pulling it into the runner's daemon first.
+      - name: Scan
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: registry:${{ steps.ver.outputs.image }}@${{ steps.build.outputs.digest }}
+          only-fixed: true
+          severity-cutoff: high
+          output-format: table
+          output-file: grype.txt
+
+      - name: Findings to the run summary
+        if: ${{ !cancelled() && hashFiles('grype.txt') != '' }}
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          { echo "### $IMAGE"; echo '```'; cat grype.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+      BACKEND: ${{ needs.build.outputs.backend }}
+      FRONTEND: ${{ needs.build.outputs.frontend }}
+      DB: ${{ needs.build.outputs.db }}
+      COMPOSE_FILE: docker-compose.yml:smoke.yml
+    steps:
+      # For docker-compose.yml, which the smoke run starts the images through.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The scanned images, started as production starts them, on the example env's
+      # placeholder secrets. `--wait` holds until every container reports healthy, which
+      # for the backend and the frontend is their own HEALTHCHECK on /health. /health renders
+      # no page, so the curl fetches /login: a missing package can fail only the pages that
+      # load it (frontend.md, "Every package is a devDependency").
+      - name: Smoke run
+        run: |
+          cp phsar/.env.example .env
+          cat > smoke.yml <<EOF
+          services:
+            db: {image: "$DB"}
+            backend: {image: "$BACKEND"}
+            frontend: {image: "$FRONTEND"}
+          EOF
+          docker compose pull -q
+          docker compose up --no-build --wait --wait-timeout 300
+          curl -fsS -o /dev/null http://localhost:3000/login
+
+      - name: Smoke run logs
+        if: failure()
+        run: |
+          { echo '### Smoke run'; echo '```'; docker compose logs --no-color --tail 200; echo '```'; } |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Stable tags (no hyphen, e.g. v0.13.0) also publish :latest so Coolify can pin to
+      # :latest and auto-pull on redeploy. Preview tags (v0.13.0-rc1) never overwrite
+      # :latest — so a preview build can't silently ship to prod.
+      #
+      # One registry call per image, in deploy order, so a run that fails partway leaves
+      # only a mix a deploy passes through too. Rerunning the job finishes it.
+      - name: Tag the images
+        run: |
+          for ref in "$DB" "$BACKEND" "$FRONTEND"; do
+            tags=(-t "${ref%@*}:$TAG")
+            [[ "$TAG" == *-* ]] || tags+=(-t "${ref%@*}:latest")
+            docker buildx imagetools create "${tags[@]}" "$ref"
+          done

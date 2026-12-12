@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import TagSelect from '$lib/components/TagSelect.svelte';
+import TagSelect from '#lib/components/TagSelect.svelte';
 
 describe('TagSelect', () => {
 	// Guards where focus lands when a picked option leaves; the why is on TagSelect's option mousedown.

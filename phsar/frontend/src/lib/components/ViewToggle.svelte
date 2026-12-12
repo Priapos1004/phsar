@@ -2,8 +2,9 @@
 	// The Grid / Table pills of the ratings and watchlist lists — one component, so a fix
 	// reaches both, as GrainToggle is for anime/media. Below 360px the icons drop, so the pills
 	// and the grain toggle keep one line.
-	import { LayoutGrid, Table as TableIcon } from 'lucide-svelte';
-	import * as cls from '$lib/styles/classes';
+	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+	import TableIcon from '@lucide/svelte/icons/table';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
 		view: 'grid' | 'table';

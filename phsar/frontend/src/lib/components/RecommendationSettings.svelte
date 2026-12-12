@@ -5,20 +5,20 @@
 	// use pinned above it, so a search can be compared against it. It stays folded behind
 	// Change until wanted: a list of every rating is a lot to show.
 	import { untrack } from 'svelte';
-	import { api, ApiError } from '$lib/api';
-	import * as Card from '$lib/components/ui/card';
-	import { Button } from '$lib/components/ui/button';
-	import { Label } from '$lib/components/ui/label';
-	import { Separator } from '$lib/components/ui/separator';
-	import { Switch } from '$lib/components/ui/switch';
-	import InfoTip from '$lib/components/InfoTip.svelte';
-	import SearchInput from '$lib/components/SearchInput.svelte';
-	import { Check } from 'lucide-svelte';
-	import * as cls from '$lib/styles/classes';
-	import { dropPersonalRows } from '$lib/stores/browseRows';
-	import { pushToast } from '$lib/stores/toast';
-	import type { HistoryStart, HistoryStartRating, UserSettings, UserSettingsUpdate } from '$lib/types/api';
-	import { formatShortDate, resolveTitle } from '$lib/utils/formatString';
+	import { api, ApiError } from '#lib/api.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import { Separator } from '#lib/components/ui/separator/index.ts';
+	import { Switch } from '#lib/components/ui/switch/index.ts';
+	import InfoTip from '#lib/components/InfoTip.svelte';
+	import SearchInput from '#lib/components/SearchInput.svelte';
+	import Check from '@lucide/svelte/icons/check';
+	import * as cls from '#lib/styles/classes.ts';
+	import { dropPersonalRows } from '#lib/stores/browseRows.ts';
+	import { pushToast } from '#lib/stores/toast.ts';
+	import type { HistoryStart, HistoryStartRating, UserSettings, UserSettingsUpdate } from '#lib/types/api.ts';
+	import { formatShortDate, resolveTitle } from '#lib/utils/formatString.ts';
 
 	interface Props {
 		settings: UserSettings;

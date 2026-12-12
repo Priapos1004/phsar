@@ -7,8 +7,9 @@
 	// A tile's ring, outline or hover scale draws outside it and the scroller clips every side,
 	// so the track pads it and the scroller cancels that sideways (`-mx-1`, `scroll-px-1` for snapping).
 	import type { Snippet } from 'svelte';
-	import { ChevronLeft, ChevronRight } from 'lucide-svelte';
-	import { cn } from '$lib/utils';
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import { cn } from '#lib/utils.ts';
 
 	const ARROW =
 		'absolute top-[40%] -translate-y-1/2 z-10 flex size-9 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur hover:bg-black/80 transition pointer-coarse:hidden';

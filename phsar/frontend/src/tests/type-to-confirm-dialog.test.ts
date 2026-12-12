@@ -5,7 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import TypeToConfirmDialog from '$lib/components/TypeToConfirmDialog.svelte';
+import TypeToConfirmDialog from '#lib/components/TypeToConfirmDialog.svelte';
 
 const description = createRawSnippet(() => ({ render: () => '<span>Everything goes.</span>' }));
 

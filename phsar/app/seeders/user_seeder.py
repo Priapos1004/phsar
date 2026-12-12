@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.security import get_password_hash
+from app.daos.base_dao import rows_affected
 from app.daos.user_dao import UserDAO
 from app.models.tag import Tag
 from app.models.user_settings import SpoilerLevel, UserSettings
@@ -104,14 +105,10 @@ async def purge_restricted_user_spoiler_cache(db: AsyncSession):
         delete(UserVisibleMedia).where(UserVisibleMedia.user_id.in_(restricted_ids))
     )
     await db.commit()
-    if reset.rowcount:
-        logger.info(
-            "Reset %d restricted-user spoiler_level value(s) to off.", reset.rowcount,
-        )
-    if result.rowcount:
-        logger.info(
-            "Purged %d restricted-user spoiler-cache row(s).", result.rowcount,
-        )
+    if reset_count := rows_affected(reset):
+        logger.info("Reset %d restricted-user spoiler_level value(s) to off.", reset_count)
+    if purged := rows_affected(result):
+        logger.info("Purged %d restricted-user spoiler-cache row(s).", purged)
 
 
 async def backfill_user_settings(db: AsyncSession):

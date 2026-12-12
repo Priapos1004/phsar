@@ -1,6 +1,6 @@
 import type { EChartsOption } from 'echarts';
-import { scoreColor } from '$lib/utils/chartColors';
-import { formatDecimalDigits } from '$lib/utils/formatString';
+import { scoreColor } from '#lib/utils/chartColors.ts';
+import { formatDecimalDigits } from '#lib/utils/formatString.ts';
 
 /**
  * Shared ECharts tooltip config so chart hovers match the app `Tooltip` component

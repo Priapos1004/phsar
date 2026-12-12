@@ -19,7 +19,8 @@
  * The arithmetic is split from the DOM work because jsdom has no layout: the
  * centring itself is only verifiable in a browser.
  */
-import { replaceState } from '$app/navigation';
+import { goto } from '$app/navigation';
+import { navigating, type ReadonlyURL } from '$app/state';
 
 export const FOCUS_PARAM = 'focus';
 
@@ -137,18 +138,21 @@ function pinCentred(el: HTMLElement): void {
  *
  * Stripping is what stops a refresh from re-scrolling: this is a one-shot
  * instruction from a back link, not state the page should keep. It is cosmetic,
- * so a `replaceState` the router refuses must not cost the scroll it was
+ * so an address-bar update the router refuses must not cost the scroll it was
  * tidying up after.
+ *
+ * The strip waits for the navigation in flight, if there is one: a shallow `goto`
+ * takes that navigation's place, and a list calling this from `onMount` would
+ * otherwise end the navigation that brought it before its scroll reset and its
+ * `afterNavigate` hooks ran.
  */
-export function consumeFocus(url: URL): string | null {
+export function consumeFocus(url: ReadonlyURL): string | null {
 	const uuid = url.searchParams.get(FOCUS_PARAM);
 	if (!uuid) return null;
-	const stripped = new URL(url);
+	const stripped = new URL(url.href);
 	stripped.searchParams.delete(FOCUS_PARAM);
-	try {
-		replaceState(`${stripped.pathname}${stripped.search}`, {});
-	} catch {
-		// See above — the scroll is the feature, the tidy URL is not.
-	}
+	Promise.resolve(navigating.complete)
+		.then(() => goto(`${stripped.pathname}${stripped.search}`, { shallow: true, replace: true }))
+		.catch(() => {});
 	return uuid;
 }

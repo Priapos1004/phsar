@@ -14,12 +14,15 @@
 # JOBS_SWEEP_MAX_PER_RUN — silently does nothing, which is the one thing
 # compose-parity exists to catch. The `environment:` block still wins over it, so
 # the container-specific overrides below (DB_HOST above all) stay authoritative.
+#
+# build-images.yml's release gate starts every tag's images through this file, so a change
+# that stops the stack starting fails the next tag.
 
 name: phsar
 
 services:
   db:
-    image: pgvector/pgvector:pg17
+    build: ./phsar/db
     environment:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -28,8 +31,10 @@ services:
       - pgdata:/var/lib/postgresql/data
     # No ports: exposed — db is internal-only on the docker network.
     # Same posture as production.
+    # Over TCP, as the backend connects: the image's first-start initialisation runs a
+    # server on the socket only, which a socket check would already call ready.
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "${DB_USER}", "-d", "${DB_NAME}"]
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "${DB_USER}", "-d", "${DB_NAME}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -70,8 +75,7 @@ services:
       args:
         PUBLIC_APP_VERSION: ${APP_VERSION:-dev}
     environment:
-      # Read at runtime via $env/dynamic/public, so this can be swapped per
-      # deployment without rebuilding the image.
+      # Declared in phsar/frontend/src/env.ts.
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-http://localhost:8000}
       PUBLIC_APP_VERSION: ${APP_VERSION:-dev}
     depends_on:

@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
-import GenreBadges from '$lib/components/GenreBadges.svelte';
-import { api } from '$lib/api';
+import GenreBadges from '#lib/components/GenreBadges.svelte';
+import { api } from '#lib/api.ts';
 
-vi.mock('$lib/api', () => ({ api: { get: vi.fn() } }));
+vi.mock('#lib/api.ts', () => ({ api: { get: vi.fn() } }));
 
 describe('GenreBadges', () => {
 	beforeEach(() => vi.mocked(api.get).mockResolvedValue([]));

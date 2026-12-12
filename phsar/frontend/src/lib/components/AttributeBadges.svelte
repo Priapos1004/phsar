@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { AnimeMediaItem, RatingOut } from '$lib/types/api';
-	import { BADGE_KEYS, aggregateBadges } from '$lib/utils/ratingAttributes';
+	import type { AnimeMediaItem, RatingOut } from '#lib/types/api.ts';
+	import { BADGE_KEYS, aggregateBadges } from '#lib/utils/ratingAttributes.ts';
 
 	interface Props {
 		ratings: RatingOut[];

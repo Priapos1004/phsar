@@ -1,19 +1,19 @@
 <script lang="ts">
 	import { onMount, getContext } from 'svelte';
-	import { Plus } from 'lucide-svelte';
-	import { api, ApiError } from '$lib/api';
-	import { Input } from '$lib/components/ui/input';
-	import { Button } from '$lib/components/ui/button';
-	import * as Card from '$lib/components/ui/card';
-	import { bumpJobsRefresh, catalogueChanged, onBump } from '$lib/stores/jobs';
-	import { pushToast } from '$lib/stores/toast';
-	import { userSettings } from '$lib/stores/userSettings';
-	import { watchlistAnimeColors } from '$lib/stores/watchlist';
-	import WatchlistBookmarkIcon from '$lib/components/WatchlistBookmarkIcon.svelte';
-	import { formatShortDate, resolveTitle } from '$lib/utils/formatString';
-	import { buildDetailHref } from '$lib/utils/navigation';
-	import * as cls from '$lib/styles/classes';
-	import type { Job } from '$lib/types/api';
+	import Plus from '@lucide/svelte/icons/plus';
+	import { api, ApiError } from '#lib/api.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { bumpJobsRefresh, catalogueChanged, onBump } from '#lib/stores/jobs.ts';
+	import { pushToast } from '#lib/stores/toast.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import { watchlistAnimeColors } from '#lib/stores/watchlist.ts';
+	import WatchlistBookmarkIcon from '#lib/components/WatchlistBookmarkIcon.svelte';
+	import { formatShortDate, resolveTitle } from '#lib/utils/formatString.ts';
+	import { buildDetailHref } from '#lib/utils/navigation.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import type { Job } from '#lib/types/api.ts';
 
 	const MIN_QUERY_LENGTH = 4;
 

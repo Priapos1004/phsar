@@ -1,16 +1,17 @@
 <script lang="ts">
-	import { ArrowDown, ArrowUp } from 'lucide-svelte';
-	import * as Card from '$lib/components/ui/card';
-	import { Button } from '$lib/components/ui/button';
-	import { Label } from '$lib/components/ui/label';
-	import TagSelect from '$lib/components/TagSelect.svelte';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import SegmentedControl from '$lib/components/SegmentedControl.svelte';
-	import GrainToggle from '$lib/components/GrainToggle.svelte';
-	import ViewToggle from '$lib/components/ViewToggle.svelte';
-	import { ratingsFilter } from '$lib/stores/ratingsFilter';
-	import { AGE_RATING_LABELS } from '$lib/utils/formatString';
-	import * as cls from '$lib/styles/classes';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import TagSelect from '#lib/components/TagSelect.svelte';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import SegmentedControl from '#lib/components/SegmentedControl.svelte';
+	import GrainToggle from '#lib/components/GrainToggle.svelte';
+	import ViewToggle from '#lib/components/ViewToggle.svelte';
+	import { ratingsFilter } from '#lib/stores/ratingsFilter.ts';
+	import { AGE_RATING_LABELS } from '#lib/utils/formatString.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
 		genreOptions: string[];

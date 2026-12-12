@@ -5,9 +5,9 @@
  * The colours are literals on purpose, like `COVERAGE_STYLE`: the map is night sky on the
  * dark page surface under every theme, and its hues are picked for contrast against it.
  */
-import type { GalaxySector, GalaxyStar } from '$lib/types/api';
-import { getThemedChartColorPalette } from '$lib/utils/chartColors';
-import { COVERAGE_STYLE, type CoverageTier } from '$lib/utils/ratingCoverage';
+import type { GalaxySector, GalaxyStar } from '#lib/types/api.ts';
+import { getThemedChartColorPalette } from '#lib/utils/chartColors.ts';
+import { COVERAGE_STYLE, type CoverageTier } from '#lib/utils/ratingCoverage.ts';
 
 /** What colours the stars: `mine` is My progress, `own` My scores. */
 export type GalaxyColour = 'sector' | 'score' | 'mine' | 'own';
@@ -395,7 +395,7 @@ export function nebulaPixels(
 	win: MapWindow,
 	width: number,
 	veilTint: [number, number, number]
-): { pixels: Uint8ClampedArray; width: number; height: number } {
+): { pixels: Uint8ClampedArray<ArrayBuffer>; width: number; height: number } {
 	const [dx, dy] = [win.x[1] - win.x[0], win.y[1] - win.y[0]];
 	const height = Math.max(1, Math.round((width * dy) / dx));
 	const n = width * height;

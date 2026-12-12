@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { uniformEntryFields } from '$lib/utils/watchlist';
+import { uniformEntryFields } from '#lib/utils/watchlist.ts';
 
 /** The two fields the bulk dialog prefills from — `WatchlistOut`'s wider shape is
  *  irrelevant to the decision, so the helper takes only what it reads. */

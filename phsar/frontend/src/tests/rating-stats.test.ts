@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { RATING_ATTRIBUTE_OPTIONS, type RatingScoreItem, type WatchStatus } from '$lib/types/api';
+import { RATING_ATTRIBUTE_OPTIONS, type RatingScoreItem, type WatchStatus } from '#lib/types/api.ts';
 import {
 	groupByAnime,
 	toMediaRows,
@@ -20,7 +20,7 @@ import {
 	cumulativeWatchTime,
 	totalWatchTime,
 	watchedSeconds,
-} from '$lib/utils/ratingStats';
+} from '#lib/utils/ratingStats.ts';
 
 function item(o: Partial<RatingScoreItem> & { media_uuid: string; anime_uuid: string; rating: number }): RatingScoreItem {
 	return {

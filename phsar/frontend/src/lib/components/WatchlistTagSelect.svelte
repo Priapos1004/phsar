@@ -2,8 +2,8 @@
 	// Single-select dropdown of the user's watchlist tags, each with its color swatch.
 	// Shared by WatchlistDialog + BulkWatchlistDialog (the drift source the codebase
 	// closes by extraction, cf. AttributeSelect for the rating pair).
-	import * as Select from '$lib/components/ui/select';
-	import { tags } from '$lib/stores/tags';
+	import * as Select from '#lib/components/ui/select/index.ts';
+	import { tags } from '#lib/stores/tags.ts';
 
 	interface Props {
 		value: string | undefined;

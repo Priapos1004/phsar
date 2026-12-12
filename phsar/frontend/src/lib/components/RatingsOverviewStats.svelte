@@ -1,9 +1,9 @@
 <script lang="ts">
-	import EChart from '$lib/components/EChart.svelte';
-	import { Badge } from '$lib/components/ui/badge';
-	import { scoreGaugeOption } from '$lib/utils/chartTheme';
-	import { percentOf } from '$lib/utils/formatString';
-	import * as cls from '$lib/styles/classes';
+	import EChart from '#lib/components/EChart.svelte';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { scoreGaugeOption } from '#lib/utils/chartTheme.ts';
+	import { percentOf } from '#lib/utils/formatString.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
 		avgScore: number;

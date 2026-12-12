@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import Text, case, cast, func, or_, select, update
@@ -10,7 +10,7 @@ from sqlalchemy.orm import defer, selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.job_versions import LIST_OMITTED_SUMMARY_KEYS
-from app.daos.base_dao import BaseDAO, recency_order
+from app.daos.base_dao import BaseDAO, recency_order, rows_affected
 from app.models.job import Job, JobKind, JobStatus
 
 # `result_summary` with the Jobs Log's detail-only keys removed. Which keys
@@ -109,7 +109,7 @@ class JobDAO(BaseDAO[Job]):
         if job is None:
             return None
         job.status = JobStatus.running
-        job.started_at = datetime.now(timezone.utc)
+        job.started_at = datetime.now(UTC)
         await db.flush()
         return job
 
@@ -152,7 +152,7 @@ class JobDAO(BaseDAO[Job]):
         user + created_at DESC, kind='user_scrape') so the lookup stays
         O(in-window-rows) even for users with thousands of historical
         scrapes."""
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+        cutoff = datetime.now(UTC) - timedelta(hours=hours)
         stmt = (
             select(func.count(Job.id))
             .where(Job.requested_by_user_id == user_id)
@@ -292,7 +292,7 @@ class JobDAO(BaseDAO[Job]):
         result_summary: dict | None = None,
     ) -> None:
         job.status = JobStatus.succeeded
-        job.finished_at = datetime.now(timezone.utc)
+        job.finished_at = datetime.now(UTC)
         if result_summary is not None:
             job.result_summary = result_summary
         await db.flush()
@@ -307,7 +307,7 @@ class JobDAO(BaseDAO[Job]):
         result_summary: dict | None = None,
     ) -> None:
         job.status = JobStatus.failed
-        job.finished_at = datetime.now(timezone.utc)
+        job.finished_at = datetime.now(UTC)
         job.error_message = error_message[:2000]
         # Stash retryable + error_category in result_summary so the bell
         # can read them without needing separate columns. retryable
@@ -335,11 +335,11 @@ class JobDAO(BaseDAO[Job]):
             .values(
                 status=JobStatus.failed,
                 error_message="App restarted mid-job",
-                finished_at=datetime.now(timezone.utc),
+                finished_at=datetime.now(UTC),
             )
         )
         result = await db.execute(stmt)
-        return result.rowcount or 0
+        return rows_affected(result)
 
     async def audited_refreshes(self, db: AsyncSession, limit: int) -> Sequence[Row]:
         """The last `limit` succeeded recommender refreshes that carry an audit, newest first:
@@ -364,7 +364,7 @@ class JobDAO(BaseDAO[Job]):
         query out for 3 days.
         """
         normalized = query.strip().lower()
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+        cutoff = datetime.now(UTC) - timedelta(hours=hours)
         stmt = (
             select(Job)
             .where(Job.kind == JobKind.user_scrape)

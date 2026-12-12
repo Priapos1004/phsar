@@ -2,18 +2,19 @@
 	// The recommender's quality across users, from the nightly refresh's audit
 	// (docs/features/recommender.md, "The audit"): drift over the refreshes the backend sends, and the
 	// last one's watch-through and priors check.
-	import { ChevronDown, ChevronRight } from 'lucide-svelte';
-	import * as Card from '$lib/components/ui/card';
-	import EChart from '$lib/components/EChart.svelte';
-	import SegmentedControl from '$lib/components/SegmentedControl.svelte';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import RecommenderWatchThrough from '$lib/components/admin/RecommenderWatchThrough.svelte';
-	import RecommenderPriorsTable from '$lib/components/admin/RecommenderPriorsTable.svelte';
-	import { getThemedChartColorPalette } from '$lib/utils/chartColors';
-	import { formatShortDate } from '$lib/utils/formatString';
-	import { DRIFT_GROUPS, DRIFT_METRICS, driftOption, worstTip, type DriftMetric } from '$lib/utils/recommenderAudit';
-	import type { AdminRecommenderOverview } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import EChart from '#lib/components/EChart.svelte';
+	import SegmentedControl from '#lib/components/SegmentedControl.svelte';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import RecommenderWatchThrough from '#lib/components/admin/RecommenderWatchThrough.svelte';
+	import RecommenderPriorsTable from '#lib/components/admin/RecommenderPriorsTable.svelte';
+	import { getThemedChartColorPalette } from '#lib/utils/chartColors.ts';
+	import { formatShortDate } from '#lib/utils/formatString.ts';
+	import { DRIFT_GROUPS, DRIFT_METRICS, driftOption, worstTip, type DriftMetric } from '#lib/utils/recommenderAudit.ts';
+	import type { AdminRecommenderOverview } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	let { overview }: { overview: AdminRecommenderOverview } = $props();
 

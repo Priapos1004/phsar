@@ -9,19 +9,19 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api.ts', () => ({
 	api: { get: vi.fn() },
 	ApiError: class ApiError extends Error {}
 }));
 
 import { get as storeGet } from 'svelte/store';
-import { api } from '$lib/api';
+import { api } from '#lib/api.ts';
 import {
 	ratingCoverage,
 	ensureRatingCoverage,
 	invalidateRatingCoverage,
 	clearRatingCoverage
-} from '$lib/stores/ratingCoverage';
+} from '#lib/stores/ratingCoverage.ts';
 
 const apiGet = api.get as unknown as ReturnType<typeof vi.fn>;
 const entry = (uuid: string, state = 'all') => [{ anime_uuid: uuid, state }];

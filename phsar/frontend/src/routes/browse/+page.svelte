@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import TabNav, { activeTab } from '$lib/components/TabNav.svelte';
-	import BrowsePageRows from '$lib/components/BrowsePageRows.svelte';
-	import DiscoverTab from '$lib/components/DiscoverTab.svelte';
-	import GalaxyTab from '$lib/components/GalaxyTab.svelte';
-	import * as cls from '$lib/styles/classes';
+	import TabNav, { activeTab } from '#lib/components/TabNav.svelte';
+	import BrowsePageRows from '#lib/components/BrowsePageRows.svelte';
+	import DiscoverTab from '#lib/components/DiscoverTab.svelte';
+	import GalaxyTab from '#lib/components/GalaxyTab.svelte';
+	import * as cls from '#lib/styles/classes.ts';
 
 	const TABS = [
 		{ key: 'news', label: 'News' },

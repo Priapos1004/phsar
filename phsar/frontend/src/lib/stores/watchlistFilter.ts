@@ -1,5 +1,5 @@
-import type { TagMode, WatchlistSortKey, WatchtimeKey, WatchlistFilterState } from '$lib/utils/watchlistStats';
-import type { ReadyFilterKey } from '$lib/utils/watchlistReady';
+import type { TagMode, WatchlistSortKey, WatchtimeKey, WatchlistFilterState } from '#lib/utils/watchlistStats.ts';
+import type { ReadyFilterKey } from '#lib/utils/watchlistReady.ts';
 import {
 	createPersistedFilter,
 	DIRECTION_KEYS,
@@ -8,7 +8,7 @@ import {
 	pickNumbers,
 	pickStrings,
 	VIEW_KEYS,
-} from './persistedFilter';
+} from '#lib/stores/persistedFilter.ts';
 
 export type WatchlistTabKey = 'watchlists' | 'tags' | 'stats';
 

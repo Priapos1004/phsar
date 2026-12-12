@@ -1,10 +1,10 @@
 <script lang="ts">
-	import EChart from '$lib/components/EChart.svelte';
-	import { formatSeason, formatScoreWithStep, formatRelationType, formatMediaType, resolveTitle, escapeHtml } from '$lib/utils/formatString';
-	import { getThemedRelationTypeColors, RELATION_TYPE_ORDER, CHART_COLORS } from '$lib/utils/chartColors';
-	import { chartTooltipStyle } from '$lib/utils/chartTheme';
-	import { userSettings } from '$lib/stores/userSettings';
-	import type { AnimeMediaItem, RatingOut } from '$lib/types/api';
+	import EChart from '#lib/components/EChart.svelte';
+	import { formatSeason, formatScoreWithStep, formatRelationType, formatMediaType, resolveTitle, escapeHtml } from '#lib/utils/formatString.ts';
+	import { getThemedRelationTypeColors, RELATION_TYPE_ORDER, CHART_COLORS } from '#lib/utils/chartColors.ts';
+	import { chartTooltipStyle } from '#lib/utils/chartTheme.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import type { AnimeMediaItem, RatingOut } from '#lib/types/api.ts';
 
 	interface MediaWithRating {
 		media: AnimeMediaItem;

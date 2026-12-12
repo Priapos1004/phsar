@@ -7,7 +7,7 @@
 	// between values before it breaks inside one. `keywordClass` sets apart the words a genre
 	// expression is built from. The Reads line colours them; a chip leaves them plain, its text
 	// already the theme colour and its capital AND / OR already apart.
-	import type { Term } from '$lib/utils/search';
+	import type { Term } from '#lib/utils/search.ts';
 
 	let { parts, keywordClass = '' }: { parts: Term[][]; keywordClass?: string } = $props();
 </script>

@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import SearchBar from '$lib/components/SearchBar.svelte';
-import { token } from '$lib/stores/auth';
-import { clearFilterOptions } from '$lib/stores/filterOptions';
-import type { GenreFilter, MediaSearchFilters } from '$lib/utils/search';
-import { jsonResponse } from './fixtures/response';
+import SearchBar from '#lib/components/SearchBar.svelte';
+import { token } from '#lib/stores/auth.ts';
+import { clearFilterOptions } from '#lib/stores/filterOptions.ts';
+import type { GenreFilter, MediaSearchFilters } from '#lib/utils/search.ts';
+import { jsonResponse } from './fixtures/response.ts';
 
 const OPTIONS = {
 	genre_name: ['Action', 'Comedy', 'Drama'],
@@ -73,7 +73,7 @@ describe('SearchBar', () => {
 		render(SearchBar, { props: { onSearch } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Description' }));
 		expect(onSearch).not.toHaveBeenCalled();
-		expect(screen.getByPlaceholderText('Describe a story...')).toBeInTheDocument();
+		expect(screen.getByPlaceholderText('Describe a story, a character, a theme...')).toBeInTheDocument();
 
 		await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'time travel' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Title' }));

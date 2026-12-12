@@ -2,32 +2,36 @@
 import base64
 import json
 import zlib
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
-from passlib.context import CryptContext
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
 
 from app.core.config import settings
 from app.exceptions import DecompressionError
 from app.models.users import RoleType
 
-pwd_context = CryptContext(
-    schemes=["argon2"],
-    deprecated="auto",
-    argon2__type="ID",              # Make the variant explicit (Argon2id)
-)
+# Argon2id with argon2-cffi's defaults (RFC 9106's low-memory profile). Raising them needs no
+# migration: `needs_rehash` then flags every older hash, and the next login rewrites it. At
+# these settings a hash is about 100 ms of CPU and 64 MiB, its lanes on parallel threads.
+_hasher = PasswordHasher()
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
+    """False for a wrong password and for a stored hash argon2 cannot read, so neither 500s."""
+    try:
+        return _hasher.verify(hashed_password, plain_password)
+    except (VerificationError, InvalidHashError):
+        return False
 
 def get_password_hash(password: str) -> str:
-    return pwd_context.hash(password)
+    return _hasher.hash(password)
 
 # One fixed dummy hash to equalize timing when user doesn't exist
 DUMMY_HASH = get_password_hash("not-the-right-password")
 
 def needs_rehash(hashed_password: str) -> bool:
-    return pwd_context.needs_update(hashed_password)
+    return _hasher.check_needs_rehash(hashed_password)
 
 def compress_and_encode(data: dict) -> str:
     compressed = zlib.compress(json.dumps(data).encode("utf-8"))
@@ -48,9 +52,9 @@ def create_token(data: dict, secret_key: str, extra_info: dict | None = None) ->
 
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
     if expires_delta:
-        expire = datetime.now(timezone.utc) + expires_delta
+        expire = datetime.now(UTC) + expires_delta
     else:
-        expire = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+        expire = datetime.now(UTC) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     return create_token(data, secret_key=settings.SECRET_KEY, extra_info={"exp": expire})
 
 def create_user_access_token(username: str, role: RoleType) -> str:

@@ -7,7 +7,7 @@ maintenance-allowlist for the cron retry case. Shared cron_client +
 CRON_AUTH_HEADER live in tests/routers/conftest.py.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import select
@@ -33,7 +33,7 @@ async def test_schedule_seasonal_rejects_wrong_token(cron_client):
 
 @pytest.mark.asyncio
 async def test_schedule_seasonal_creates_job_and_sets_banner(cron_client, db_session):
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     resp = await cron_client.post(URL + "?delay_minutes=20", headers=GOOD_HEADER)
     assert resp.status_code == 200, resp.text
     body = resp.json()

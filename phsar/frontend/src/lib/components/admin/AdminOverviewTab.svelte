@@ -1,15 +1,15 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, ApiError } from '$lib/api';
-	import * as Card from '$lib/components/ui/card';
-	import SweepTiersCard from '$lib/components/admin/SweepTiersCard.svelte';
-	import RecommenderCard from '$lib/components/admin/RecommenderCard.svelte';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import { formatJobKind, formatNumber, percentOf } from '$lib/utils/formatString';
-	import { byWindow } from '$lib/utils/jobHealth';
-	import { catalogueChanged, onBump } from '$lib/stores/jobs';
-	import type { AdminOverviewStats } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
+	import { api, ApiError } from '#lib/api.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import SweepTiersCard from '#lib/components/admin/SweepTiersCard.svelte';
+	import RecommenderCard from '#lib/components/admin/RecommenderCard.svelte';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import { formatJobKind, formatNumber, percentOf } from '#lib/utils/formatString.ts';
+	import { byWindow } from '#lib/utils/jobHealth.ts';
+	import { catalogueChanged, onBump } from '#lib/stores/jobs.ts';
+	import type { AdminOverviewStats } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	let stats = $state<AdminOverviewStats | null>(null);
 	let loading = $state(true);

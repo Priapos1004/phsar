@@ -10,7 +10,7 @@ Auth uses the shared JOBS_CRON_TOKEN, the same bearer as the individual schedule
 and /backups/auto.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
@@ -27,15 +27,15 @@ URL = "/admin/jobs/schedule-nightly"
 
 # Pinned weekday-fixed timestamps so the test doesn't drift with the calendar.
 # Both are exact midnight UTC so any delay_minutes math stays clean.
-SUNDAY_FIXED = datetime(2026, 5, 17, 0, 0, 0, tzinfo=timezone.utc)  # weekday() == 6
-MONDAY_FIXED = datetime(2026, 5, 18, 0, 0, 0, tzinfo=timezone.utc)  # weekday() == 0
+SUNDAY_FIXED = datetime(2026, 5, 17, 0, 0, 0, tzinfo=UTC)  # weekday() == 6
+MONDAY_FIXED = datetime(2026, 5, 18, 0, 0, 0, tzinfo=UTC)  # weekday() == 0
 
 
 @pytest.fixture
 def freeze_admin_clock(monkeypatch):
     """Returns a setter that pins the wall clock the admin router sees.
 
-    The endpoint reads `datetime.now(timezone.utc)` to pick the Sunday
+    The endpoint reads `datetime.now(UTC)` to pick the Sunday
     branch and to derive `not_before_at`. Monkey-patching the module-
     level `datetime` is the smallest seam — wrapping the call in an
     injectable helper just for tests would add production complexity

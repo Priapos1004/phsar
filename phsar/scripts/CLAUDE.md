@@ -54,10 +54,10 @@ python -m scripts.audit_relation_backfill
 
 ## The dev database is a restored prod dump
 
-The dev DB is **`pgvector/pgvector:pg17`** (matching prod), loaded from a
-production dump rather than a hand-scraped catalog. Query plans, index choices
-and page-load timings are only worth measuring at prod shape, so any change
-gated on a plan check needs this database to mean anything.
+The dev DB runs **prod's own image, built from `phsar/db`**, loaded from a production dump
+rather than a hand-scraped catalog. Query plans, index choices and page-load timings are
+only worth measuring at prod shape, so any change gated on a plan check needs this
+database to mean anything.
 
 ### 🎯 Use postgresql@17 everywhere — @15 breaks two different things
 
@@ -86,10 +86,11 @@ Two consequences, and the second is easy to misread as a regression:
 ```bash
 # Credentials come from phsar/.env — DB_USER / DB_PASSWORD / DB_NAME.
 docker rm -f anime-postgres && docker volume rm pgdata
+docker build -t phsar-db phsar/db
 docker run --name anime-postgres \
   -e POSTGRES_USER=<DB_USER> -e POSTGRES_PASSWORD=<DB_PASSWORD> \
   -e POSTGRES_DB=<DB_NAME> -v pgdata:/var/lib/postgresql/data \
-  -p 5432:5432 -d pgvector/pgvector:pg17
+  -p 5432:5432 -d phsar-db
 
 PGB=/opt/homebrew/opt/postgresql@17/bin
 export PGPASSWORD=$(grep '^DB_PASSWORD=' phsar/.env | cut -d= -f2-)

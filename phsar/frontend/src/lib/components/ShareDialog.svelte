@@ -13,13 +13,15 @@
 	 */
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { Button } from '$lib/components/ui/button';
-	import { Download, RefreshCw, Share2 } from 'lucide-svelte';
-	import ShareCard from '$lib/components/ShareCard.svelte';
-	import SegmentedControl from '$lib/components/SegmentedControl.svelte';
-	import { getEcharts } from '$lib/echarts';
-	import { triggerBlobDownload } from '$lib/utils/download';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import Download from '@lucide/svelte/icons/download';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import Share2 from '@lucide/svelte/icons/share-2';
+	import ShareCard from '#lib/components/ShareCard.svelte';
+	import SegmentedControl from '#lib/components/SegmentedControl.svelte';
+	import { getEcharts } from '#lib/echarts.ts';
+	import { triggerBlobDownload } from '#lib/utils/download.ts';
 	import {
 		canShareFiles,
 		captureCardPng,
@@ -27,8 +29,8 @@
 		isIosLike,
 		shareFile,
 		shareFileName,
-	} from '$lib/utils/shareImage';
-	import { RATING_LABEL, type ShareVariant, type ShareVariantContent } from '$lib/utils/shareContent';
+	} from '#lib/utils/shareImage.ts';
+	import { RATING_LABEL, type ShareVariant, type ShareVariantContent } from '#lib/utils/shareContent.ts';
 
 	interface Props {
 		open: boolean;

@@ -2,11 +2,12 @@
 	// A carousel's see-all (docs/features/browse.md).
 	import { getContext } from 'svelte';
 	import { page } from '$app/state';
-	import { ArrowRight, RotateCcw } from 'lucide-svelte';
-	import * as cls from '$lib/styles/classes';
-	import { ApiError } from '$lib/api';
-	import PillToggle from '$lib/components/PillToggle.svelte';
-	import SeeAllResults from '$lib/components/SeeAllResults.svelte';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import * as cls from '#lib/styles/classes.ts';
+	import { ApiError } from '#lib/api.ts';
+	import PillToggle from '#lib/components/PillToggle.svelte';
+	import SeeAllResults from '#lib/components/SeeAllResults.svelte';
 	import {
 		browseRefinements,
 		filterSetGroups,
@@ -17,12 +18,12 @@
 		selectInGroup,
 		type Refinement,
 		type Step,
-	} from '$lib/stores/browseRefinements';
-	import { browseCarousel, carouselResults, knownStep, refinedFromDefaults } from '$lib/stores/browseRows';
-	import { ensureRatingCoverage } from '$lib/stores/ratingCoverage';
-	import type { AnimeSearchResult, BrowseCarousel, BrowseFilterSet } from '$lib/types/api';
-	import { buildDetailHref, carouselOrigin, navigateToSearch } from '$lib/utils/navigation';
-	import { pinnedSeason, readsOwnData, SEE_ALL_LIMIT, type SortDir, type SortKey } from '$lib/utils/search';
+	} from '#lib/stores/browseRefinements.ts';
+	import { browseCarousel, carouselResults, knownStep, refinedFromDefaults } from '#lib/stores/browseRows.ts';
+	import { ensureRatingCoverage } from '#lib/stores/ratingCoverage.ts';
+	import type { AnimeSearchResult, BrowseCarousel, BrowseFilterSet } from '#lib/types/api.ts';
+	import { buildDetailHref, carouselOrigin, navigateToSearch } from '#lib/utils/navigation.ts';
+	import { pinnedSeason, readsOwnData, SEE_ALL_LIMIT, type SortDir, type SortKey } from '#lib/utils/search.ts';
 
 	const GUEST_HINT = 'Guest accounts have no ratings or watchlist';
 

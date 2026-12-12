@@ -3,7 +3,6 @@ pg_dump / pg_restore / psql. They inject a fake subprocess runner via the
 seam in app.services._pg_subprocess so we can exercise non-zero returncodes,
 timeouts, and corrupt-archive stderr without an actual Postgres install."""
 
-import asyncio
 from pathlib import Path
 
 import pytest
@@ -32,7 +31,7 @@ class _FakeProcess:
         if self._hang:
             # Raise directly so the test exercises run_capture's kill/wait
             # path without burning real wall-clock time on asyncio.wait_for.
-            raise asyncio.TimeoutError()
+            raise TimeoutError()
         return self._stdout, self._stderr
 
     def kill(self) -> None:

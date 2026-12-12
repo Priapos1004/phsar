@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { aggregateBadges, BADGE_KEYS } from '$lib/utils/ratingAttributes';
-import { PER_CHOICE_KEYS } from '$lib/utils/ratingStats';
-import { RATING_ATTRIBUTE_OPTIONS } from '$lib/types/api';
-import type { AnimeMediaItem, RatingOut } from '$lib/types/api';
+import { aggregateBadges, BADGE_KEYS } from '#lib/utils/ratingAttributes.ts';
+import { PER_CHOICE_KEYS } from '#lib/utils/ratingStats.ts';
+import { RATING_ATTRIBUTE_OPTIONS } from '#lib/types/api.ts';
+import type { AnimeMediaItem, RatingOut } from '#lib/types/api.ts';
 
 // Each fixture is a run of media carrying one attribute, so a test reads as the
 // distribution it is asserting. `main`/`side` build a media list in the chronological

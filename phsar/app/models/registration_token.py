@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     DateTime,
@@ -28,7 +28,7 @@ class RegistrationToken(BaseModel):
 
     @hybrid_property
     def is_expired(self) -> bool:
-        return self.expires_on < datetime.now(timezone.utc)
+        return self.expires_on < datetime.now(UTC)
 
     @is_expired.inplace.expression
     @classmethod

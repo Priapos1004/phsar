@@ -3,19 +3,19 @@
 	import { goto } from '$app/navigation';
 	// Aliased: `page` is this component's own AdminJobsPage.
 	import { page as appPage } from '$app/state';
-	import { api, ApiError } from '$lib/api';
-	import { Button } from '$lib/components/ui/button';
-	import * as Card from '$lib/components/ui/card';
-	import * as Select from '$lib/components/ui/select';
-	import { Badge } from '$lib/components/ui/badge';
-	import { Label } from '$lib/components/ui/label';
-	import { ChevronRight } from 'lucide-svelte';
-	import { JOB_KIND_LABELS, SEASON_SWEEP_KINDS, formatJobDuration, formatJobKind, formatShortDateTime } from '$lib/utils/formatString';
-	import { STATUS_BADGE } from '$lib/utils/jobBadges';
-	import { deleteCandidatesRaised, hentaiRemoved, payloadSummary, probeAttachedMedia, refreshErrorTypes, refreshFailures, rowTintClass, unknownGenreTags, unknownMalValues } from '$lib/utils/jobSummary';
-	import { jobsFilter, sanitizeKind, sanitizeStatus } from '$lib/stores/adminJobsFilter';
-	import { consumeFocus, revealFocused } from '$lib/utils/scrollFocus';
-	import type { AdminJobResponse, AdminJobsPage, JobKind, JobStatus } from '$lib/types/api';
+	import { api, ApiError } from '#lib/api.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Select from '#lib/components/ui/select/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import { JOB_KIND_LABELS, SEASON_SWEEP_KINDS, formatJobDuration, formatJobKind, formatShortDateTime } from '#lib/utils/formatString.ts';
+	import { STATUS_BADGE } from '#lib/utils/jobBadges.ts';
+	import { deleteCandidatesRaised, hentaiRemoved, payloadSummary, probeAttachedMedia, refreshErrorTypes, refreshFailures, rowTintClass, unknownGenreTags, unknownMalValues } from '#lib/utils/jobSummary.ts';
+	import { jobsFilter, sanitizeKind, sanitizeStatus } from '#lib/stores/adminJobsFilter.ts';
+	import { consumeFocus, revealFocused } from '#lib/utils/scrollFocus.ts';
+	import type { AdminJobResponse, AdminJobsPage, JobKind, JobStatus } from '#lib/types/api.ts';
 
 	// The admin page eager-mounts every tab, so this component keeps running
 	// while hidden. `visible` is what stops the timers below from polling on

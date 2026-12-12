@@ -1,0 +1,7 @@
+# A version becomes installable once it has been public for a week: a hijacked release is
+# usually caught and pulled within hours or days. Only resolving reads it (`bun add`,
+# `bun update`); an install from bun.lock, as CI and the image run, takes the locked
+# versions whatever their age. A security fix younger than a week goes in by name under
+# `minimumReleaseAgeExcludes` and comes out again once it has aged.
+[install]
+minimumReleaseAge = 604800

@@ -1,11 +1,12 @@
 <script lang="ts">
 	// The sort menu and its direction arrow, over any search's params: the search page and
 	// the see-all pages. The caller applies the change — a new token, or a stored choice.
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import * as Select from '$lib/components/ui/select';
-	import { ArrowDown, ArrowUp } from 'lucide-svelte';
-	import * as cls from '$lib/styles/classes';
-	import { effectiveSort, offeredSorts, type MediaSearchFilters, type SortDir, type SortKey } from '$lib/utils/search';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import * as Select from '#lib/components/ui/select/index.ts';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import * as cls from '#lib/styles/classes.ts';
+	import { effectiveSort, offeredSorts, type MediaSearchFilters, type SortDir, type SortKey } from '#lib/utils/search.ts';
 
 	interface Props {
 		params: MediaSearchFilters;

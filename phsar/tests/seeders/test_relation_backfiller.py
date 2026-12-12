@@ -8,7 +8,7 @@ reads through the live catalog, so inserts share the unique-mal_id
 namespace.
 """
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -69,7 +69,7 @@ async def _anime_with_media(db, *, anime_mal_id: int, anime_title: str, media_sp
         db.add(MediaRelationEdges(
             media_id=media.id,
             edges=spec.get("edges", []),
-            last_fetched_at=spec.get("last_fetched_at", datetime.now(timezone.utc)),
+            last_fetched_at=spec.get("last_fetched_at", datetime.now(UTC)),
         ))
     await db.flush()
     return anime

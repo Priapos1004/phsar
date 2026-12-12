@@ -6,7 +6,7 @@ import {
 	sanitizeStatus,
 	jobsFilter,
 	clearJobsFilter,
-} from '$lib/stores/adminJobsFilter';
+} from '#lib/stores/adminJobsFilter.ts';
 
 describe('sanitizeKind / sanitizeStatus', () => {
 	it('passes through known values', () => {

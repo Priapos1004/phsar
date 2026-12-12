@@ -7,9 +7,9 @@ Thank you for your interest in contributing to Phsar! This project is licensed u
 1. **Fork** the repository
 2. **Clone** your fork and create a new branch from `main`
 3. **Set up** the development environment (see [README](README.md) + [phsar/README.md](phsar/README.md) for the full walkthrough):
-   - Backend: a virtual environment with the `phsar/requirements*.txt` files installed as the README does it — the order matters
+   - Backend: a virtual environment with the `phsar/requirements*.txt` files installed as the README does it
    - Frontend: `cd phsar/frontend && bun install`
-   - Database: start a PostgreSQL container with pgvector (see [phsar/README.md](phsar/README.md)) — it must be running for the app and the backend tests
+   - Database: build and start the `phsar/db` image (see [README](README.md)) — it must be running for the app and the backend tests
 4. **Create a `.env` file** in `phsar/` (see README for required variables)
 5. **Apply migrations**: `cd phsar && alembic upgrade head`
 

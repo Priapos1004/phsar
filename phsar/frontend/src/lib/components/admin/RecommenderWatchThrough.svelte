@@ -1,12 +1,12 @@
 <script lang="ts">
 	// One night's watch-through, wherever the audit is shown. Each bar is a share of the offered
 	// picks.
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import { FAMILY_COLOUR } from '$lib/utils/recommendation';
-	import { FAMILY_LABEL, FAMILY_TIP, PLACE_TIP, WATCH_TIP } from '$lib/utils/recommenderAudit';
-	import { percentOf } from '$lib/utils/formatString';
-	import type { RecommendationFamily, RecommenderWatchThrough } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import { FAMILY_COLOUR } from '#lib/utils/recommendation.ts';
+	import { FAMILY_LABEL, FAMILY_TIP, PLACE_TIP, WATCH_TIP } from '#lib/utils/recommenderAudit.ts';
+	import { percentOf } from '#lib/utils/formatString.ts';
+	import type { RecommendationFamily, RecommenderWatchThrough } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	let { watch }: { watch: RecommenderWatchThrough } = $props();
 

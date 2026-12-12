@@ -1,34 +1,34 @@
 <script lang="ts">
     import { page } from '$app/state';
     import { get } from 'svelte/store';
-    import { token } from '$lib/stores/auth';
-    import { userSettings } from '$lib/stores/userSettings';
-    import { spoilerVisibility, refreshSpoilerVisibility } from '$lib/stores/spoilerVisibility';
-    import { refreshWatchlist, clearWatchlist } from '$lib/stores/watchlist';
-    import { refreshTags, clearTags } from '$lib/stores/tags';
-    import { clearRatingScores } from '$lib/stores/ratingScores';
-    import { clearBrowseRows } from '$lib/stores/browseRows';
-  import { clearRatingCoverage } from '$lib/stores/ratingCoverage';
-    import { resetAllPersistedFilters } from '$lib/stores/persistedFilter';
-    import { applyFilterLifecycle } from '$lib/utils/filterLifecycle';
-    import { captureReturnTarget, clearResume } from '$lib/utils/resumeSession';
-    import { isAuthPage } from '$lib/utils/returnTo';
+    import { token } from '#lib/stores/auth.ts';
+    import { userSettings } from '#lib/stores/userSettings.ts';
+    import { spoilerVisibility, refreshSpoilerVisibility } from '#lib/stores/spoilerVisibility.ts';
+    import { refreshWatchlist, clearWatchlist } from '#lib/stores/watchlist.ts';
+    import { refreshTags, clearTags } from '#lib/stores/tags.ts';
+    import { clearRatingScores } from '#lib/stores/ratingScores.ts';
+    import { clearBrowseRows } from '#lib/stores/browseRows.ts';
+  import { clearRatingCoverage } from '#lib/stores/ratingCoverage.ts';
+    import { resetAllPersistedFilters } from '#lib/stores/persistedFilter.ts';
+    import { applyFilterLifecycle } from '#lib/utils/filterLifecycle.ts';
+    import { captureReturnTarget, clearResume } from '#lib/utils/resumeSession.ts';
+    import { isAuthPage } from '#lib/utils/returnTo.ts';
     import { afterNavigate } from '$app/navigation';
     import { onMount, setContext } from 'svelte';
     import { jwtDecode } from 'jwt-decode';
-    import { api } from '$lib/api';
-    import NavBar from '$lib/components/NavBar.svelte';
-    import MaintenanceBanner from '$lib/components/MaintenanceBanner.svelte';
-    import SessionTimeoutBanner from '$lib/components/SessionTimeoutBanner.svelte';
-    import TokenExpiryDialog from '$lib/components/TokenExpiryDialog.svelte';
-    import LoadingScreen from '$lib/components/LoadingScreen.svelte';
-    import VersionFooter from '$lib/components/VersionFooter.svelte';
-    import ToastHost from '$lib/components/ToastHost.svelte';
-    import { getThemeCssClass, isValidTheme } from '$lib/themes';
+    import { api } from '#lib/api.ts';
+    import NavBar from '#lib/components/NavBar.svelte';
+    import MaintenanceBanner from '#lib/components/MaintenanceBanner.svelte';
+    import SessionTimeoutBanner from '#lib/components/SessionTimeoutBanner.svelte';
+    import TokenExpiryDialog from '#lib/components/TokenExpiryDialog.svelte';
+    import LoadingScreen from '#lib/components/LoadingScreen.svelte';
+    import VersionFooter from '#lib/components/VersionFooter.svelte';
+    import ToastHost from '#lib/components/ToastHost.svelte';
+    import { getThemeCssClass, isValidTheme } from '#lib/themes.ts';
     import '../app.css';
     import type { Snippet } from 'svelte';
-    import type { UserSettings } from '$lib/types/api';
-    import * as cls from '$lib/styles/classes';
+    import type { UserSettings } from '#lib/types/api.ts';
+    import * as cls from '#lib/styles/classes.ts';
 
     let { children }: { children: Snippet } = $props();
 
@@ -63,9 +63,10 @@
     // destination reads a store this touches — while clearing beforehand would
     // invalidate the outgoing page's still-mounted derived chain and re-render
     // the whole grid (expanding it back to unfiltered) one tick before it
-    // unmounts. `enter` is a first load, not a navigation away from anything.
-    afterNavigate(({ type, to }) => {
-      if (type !== 'enter' && to) applyFilterLifecycle(to.url.pathname);
+    // unmounts. `enter` is a first load, not a navigation away from anything, and a
+    // shallow one (the `?focus=` strip) never leaves the page.
+    afterNavigate(({ type, to, shallow }) => {
+      if (type !== 'enter' && !shallow && to) applyFilterLifecycle(to.url.pathname);
     });
 
     interface DecodedToken {

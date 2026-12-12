@@ -17,8 +17,8 @@ import {
 	shownGroup,
 	soleRegions,
 	type MapWindow
-} from '$lib/utils/galaxy';
-import type { GalaxySector, GalaxyStar } from '$lib/types/api';
+} from '#lib/utils/galaxy.ts';
+import type { GalaxySector, GalaxyStar } from '#lib/types/api.ts';
 
 const sector = (number: number, x: number, y: number): GalaxySector => ({ uuid: `s${number}`, number, name: '', x, y });
 

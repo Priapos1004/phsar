@@ -1,20 +1,24 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, ApiError } from '$lib/api';
-	import { Button } from '$lib/components/ui/button';
-	import * as Card from '$lib/components/ui/card';
-	import { Badge } from '$lib/components/ui/badge';
-	import { Label } from '$lib/components/ui/label';
-	import { Checkbox } from '$lib/components/ui/checkbox';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import TypeToConfirmDialog from '$lib/components/TypeToConfirmDialog.svelte';
-	import DismissedDecisionsSection from '$lib/components/admin/DismissedDecisionsSection.svelte';
-	import { Trash2, X, RefreshCw, Search, AlertTriangle } from 'lucide-svelte';
-	import { bumpCatalogueChanged, bumpCurationRefresh } from '$lib/stores/jobs';
-	import { buildDetailHref } from '$lib/utils/navigation';
-	import { formatMediaType, formatShortDate, resolveTitle } from '$lib/utils/formatString';
-	import { userSettings } from '$lib/stores/userSettings';
-	import type { DeleteBackfillResult, DeleteCandidateListItem } from '$lib/types/api';
+	import { api, ApiError } from '#lib/api.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import TypeToConfirmDialog from '#lib/components/TypeToConfirmDialog.svelte';
+	import DismissedDecisionsSection from '#lib/components/admin/DismissedDecisionsSection.svelte';
+	import Trash from '@lucide/svelte/icons/trash';
+	import X from '@lucide/svelte/icons/x';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import Search from '@lucide/svelte/icons/search';
+	import TriangleExclamationPoint from '@lucide/svelte/icons/triangle-exclamation-point';
+	import { bumpCatalogueChanged, bumpCurationRefresh } from '#lib/stores/jobs.ts';
+	import { buildDetailHref } from '#lib/utils/navigation.ts';
+	import { formatMediaType, formatShortDate, resolveTitle } from '#lib/utils/formatString.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import type { DeleteBackfillResult, DeleteCandidateListItem } from '#lib/types/api.ts';
 
 	let nameLanguage = $derived($userSettings?.name_language ?? 'english');
 
@@ -252,7 +256,7 @@
 							<p class="text-xs text-muted-foreground">{scopeLine(c)}</p>
 							{#if userData}
 								<p class="text-xs font-medium text-amber-400 flex items-center gap-1">
-									<AlertTriangle class="size-3 shrink-0" />
+									<TriangleExclamationPoint class="size-3 shrink-0" />
 									Deleting destroys {userData}
 								</p>
 							{/if}
@@ -294,7 +298,7 @@
 											size="sm"
 											onclick={() => openRemove(c)}
 										>
-											<Trash2 class="size-4 mr-1" /> Delete
+											<Trash class="size-4 mr-1" /> Delete
 										</Button>
 									{/snippet}
 								</Tooltip>
@@ -354,7 +358,7 @@
 		{@const userData = userDataLine(removeTarget)}
 		{#if userData}
 			<p class="text-sm font-medium text-destructive flex items-start gap-1.5">
-				<AlertTriangle class="size-4 shrink-0 mt-0.5" />
+				<TriangleExclamationPoint class="size-4 shrink-0 mt-0.5" />
 				<span>This also deletes {userData}, including watch history.</span>
 			</p>
 		{/if}

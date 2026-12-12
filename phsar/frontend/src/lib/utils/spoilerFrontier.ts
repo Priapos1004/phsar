@@ -7,7 +7,7 @@
  * alternative_version — retellings extend the story, so they gate too).
  */
 
-import { SEASON_ORDER } from '$lib/utils/getSeason';
+import { SEASON_ORDER } from '#lib/utils/getSeason.ts';
 
 const ANCHOR_TYPES = new Set(['main', 'alternative_version']);
 

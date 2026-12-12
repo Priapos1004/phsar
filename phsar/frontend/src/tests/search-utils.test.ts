@@ -20,10 +20,10 @@ import {
 	type GenreFilter,
 	type GenreGroup,
 	type MediaSearchFilters,
-} from '$lib/utils/search';
-import type { AnimeSearchResult, MediaSearchResult } from '$lib/types/api';
-import { sliderGrid, thumbValue, toGrid } from '$lib/components/DoubleRangeSlider.svelte';
-import { api } from '$lib/api';
+} from '#lib/utils/search.ts';
+import type { AnimeSearchResult, MediaSearchResult } from '#lib/types/api.ts';
+import { sliderGrid, thumbValue, toGrid } from '#lib/components/DoubleRangeSlider.svelte';
+import { api } from '#lib/api.ts';
 
 const BASE: MediaSearchFilters = { query: '', search_type: 'title' };
 

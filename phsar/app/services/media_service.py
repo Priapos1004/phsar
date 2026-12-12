@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -108,7 +108,7 @@ async def persist_media_with_links(
     # is empty. If a future caller omits relation_edges entirely, the
     # sidecar stays None-stamped so the lifespan backfiller picks it up.
     last_fetched_at = (
-        datetime.now(timezone.utc) if relation_edges is not None else None
+        datetime.now(UTC) if relation_edges is not None else None
     )
     media_obj.relation_edges = MediaRelationEdges(
         edges=[list(edge) for edge in (relation_edges or [])],

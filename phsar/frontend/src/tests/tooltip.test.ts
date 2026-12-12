@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import Tooltip from '$lib/components/Tooltip.svelte';
+import Tooltip from '#lib/components/Tooltip.svelte';
 import TooltipLinkTest from './TooltipLinkTest.svelte';
 
 const label = createRawSnippet(() => ({ render: () => '<span>Label</span>' }));

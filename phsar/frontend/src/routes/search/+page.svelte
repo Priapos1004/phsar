@@ -1,12 +1,13 @@
 <script lang="ts">
-	import SearchBar from '$lib/components/SearchBar.svelte';
-	import GrainToggle from '$lib/components/GrainToggle.svelte';
-	import Notice from '$lib/components/Notice.svelte';
-	import SortControl from '$lib/components/SortControl.svelte';
-	import InfoTip from '$lib/components/InfoTip.svelte';
-	import ExpressionText from '$lib/components/ExpressionText.svelte';
-	import { hugLines } from '$lib/utils/hugLines';
-	import { AlertTriangle, X } from 'lucide-svelte';
+	import SearchBar from '#lib/components/SearchBar.svelte';
+	import GrainToggle from '#lib/components/GrainToggle.svelte';
+	import Notice from '#lib/components/Notice.svelte';
+	import SortControl from '#lib/components/SortControl.svelte';
+	import InfoTip from '#lib/components/InfoTip.svelte';
+	import ExpressionText from '#lib/components/ExpressionText.svelte';
+	import { hugLines } from '#lib/utils/hugLines.ts';
+	import TriangleExclamationPoint from '@lucide/svelte/icons/triangle-exclamation-point';
+	import X from '@lucide/svelte/icons/x';
 	import { page } from '$app/state';
 	import {
 		GUEST_STRIPPED_NOTICE,
@@ -21,18 +22,18 @@
 		type SortDir,
 		type SortKey,
 		type ViewType,
-	} from '$lib/utils/search';
+	} from '#lib/utils/search.ts';
 	import { getContext } from 'svelte';
-	import { searchRows, verifiedToken } from '$lib/stores/browseRows';
-	import { ensureRatingCoverage } from '$lib/stores/ratingCoverage';
-	import { navigateToSearch, searchHref } from '$lib/utils/navigation';
-	import { formatDuration, formatSeason, formatSeasonRange, resolveTitle } from '$lib/utils/formatString';
-	import { defaultSearchView, userSettings } from '$lib/stores/userSettings';
-	import type { MediaSearchResult, AnimeSearchResult } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
-	import MediaInfo from '$lib/components/MediaInfo.svelte';
-	import SkeletonCard from '$lib/components/SkeletonMediaInfo.svelte';
-	import { consumeFocus, pageCovering, revealFocused } from '$lib/utils/scrollFocus';
+	import { searchRows, verifiedToken } from '#lib/stores/browseRows.ts';
+	import { ensureRatingCoverage } from '#lib/stores/ratingCoverage.ts';
+	import { navigateToSearch, searchHref } from '#lib/utils/navigation.ts';
+	import { formatDuration, formatSeason, formatSeasonRange, resolveTitle } from '#lib/utils/formatString.ts';
+	import { defaultSearchView, userSettings } from '#lib/stores/userSettings.ts';
+	import type { MediaSearchResult, AnimeSearchResult } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import MediaInfo from '#lib/components/MediaInfo.svelte';
+	import SkeletonCard from '#lib/components/SkeletonMediaInfo.svelte';
+	import { consumeFocus, pageCovering, revealFocused } from '#lib/utils/scrollFocus.ts';
 
 	let nameLanguage = $derived($userSettings?.name_language ?? 'english');
 
@@ -218,7 +219,7 @@
 						<ExpressionText parts={chip.parts} />
 					</button>
 					{#if chip.warning}
-						<InfoTip label="Why {chip.label} may not filter" text={chip.warning} icon={AlertTriangle} />
+						<InfoTip label="Why {chip.label} may not filter" text={chip.warning} icon={TriangleExclamationPoint} />
 					{/if}
 					<button
 						type="button"

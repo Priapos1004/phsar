@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { getEcharts } from '$lib/echarts';
+	import { getEcharts } from '#lib/echarts.ts';
 	import type { EChartsOption } from 'echarts';
 
 	interface Props {

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import LibraryAddPage from '../routes/library/add/+page.svelte';
 
-vi.mock('$lib/stores/auth', async () => {
+vi.mock('#lib/stores/auth.ts', async () => {
 	const { writable } = await import('svelte/store');
 	return { token: writable('fake-token') };
 });
@@ -107,7 +107,7 @@ describe('Library Add page', () => {
 		render(LibraryAddPage);
 		await vi.waitFor(() => expect(recentMock).toHaveBeenCalledTimes(1));
 
-		const { bumpCatalogueChanged } = await import('../lib/stores/jobs');
+		const { bumpCatalogueChanged } = await import('#lib/stores/jobs.ts');
 		bumpCatalogueChanged();
 		await vi.waitFor(() => {
 			expect(recentMock).toHaveBeenCalledTimes(2);

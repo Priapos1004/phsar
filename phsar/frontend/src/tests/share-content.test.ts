@@ -7,8 +7,8 @@ import {
 	SHARE_SYNOPSIS_MAX_CHARS,
 	fitChipCount,
 	shareSynopsis,
-} from '$lib/utils/shareContent';
-import type { AnimeDetail, AnimeMediaItem, MediaDetail, RatingOut } from '$lib/types/api';
+} from '#lib/utils/shareContent.ts';
+import type { AnimeDetail, AnimeMediaItem, MediaDetail, RatingOut } from '#lib/types/api.ts';
 
 // Only the catalog/rating fields the builders read are populated, so the fixtures stay
 // legible; the partial casts keep them from having to mirror the whole DTOs.

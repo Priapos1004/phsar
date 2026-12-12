@@ -1,22 +1,22 @@
 <script lang="ts">
 	import { MediaQuery } from 'svelte/reactivity';
-	import * as Card from '$lib/components/ui/card';
-	import { Badge } from '$lib/components/ui/badge';
-	import EChart from '$lib/components/EChart.svelte';
-	import Notice from '$lib/components/Notice.svelte';
-	import RatingsScoreHistogram from './RatingsScoreHistogram.svelte';
-	import RatingsAlignmentChart from './RatingsAlignmentChart.svelte';
-	import RatingsTagChart from './RatingsTagChart.svelte';
-	import RatingsAttributeAnalysis from './RatingsAttributeAnalysis.svelte';
-	import RatingsActivityChart from './RatingsActivityChart.svelte';
-	import * as cls from '$lib/styles/classes';
-	import { formatDurationCompact } from '$lib/utils/formatString';
-	import { scoreGaugeOption } from '$lib/utils/chartTheme';
-	import { totalWatchTime } from '$lib/utils/ratingStats';
-	import { ratingsFilter } from '$lib/stores/ratingsFilter';
-	import type { StatsSection } from './types';
-	import type { RatingScoreItem } from '$lib/types/api';
-	import { hasAnyAttribute } from '$lib/utils/ratingAttributes';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import EChart from '#lib/components/EChart.svelte';
+	import Notice from '#lib/components/Notice.svelte';
+	import RatingsScoreHistogram from '#lib/components/ratings/RatingsScoreHistogram.svelte';
+	import RatingsAlignmentChart from '#lib/components/ratings/RatingsAlignmentChart.svelte';
+	import RatingsTagChart from '#lib/components/ratings/RatingsTagChart.svelte';
+	import RatingsAttributeAnalysis from '#lib/components/ratings/RatingsAttributeAnalysis.svelte';
+	import RatingsActivityChart from '#lib/components/ratings/RatingsActivityChart.svelte';
+	import * as cls from '#lib/styles/classes.ts';
+	import { formatDurationCompact } from '#lib/utils/formatString.ts';
+	import { scoreGaugeOption } from '#lib/utils/chartTheme.ts';
+	import { totalWatchTime } from '#lib/utils/ratingStats.ts';
+	import { ratingsFilter } from '#lib/stores/ratingsFilter.ts';
+	import type { StatsSection } from '#lib/components/ratings/types.ts';
+	import type { RatingScoreItem } from '#lib/types/api.ts';
+	import { hasAnyAttribute } from '#lib/utils/ratingAttributes.ts';
 
 	interface Props {
 		items: RatingScoreItem[];

@@ -1,11 +1,11 @@
 <script lang="ts">
-	import SearchBar from '$lib/components/SearchBar.svelte';
-	import BrowsePageRows from '$lib/components/BrowsePageRows.svelte';
-	import { navigateToSearch } from '$lib/utils/navigation';
-	import { defaultSearchView } from '$lib/stores/userSettings';
-	import type { MediaSearchFilters } from '$lib/utils/search';
-	import * as cls from '$lib/styles/classes';
-    import InfoDiashow from '$lib/components/InfoDiashow.svelte';
+	import SearchBar from '#lib/components/SearchBar.svelte';
+	import BrowsePageRows from '#lib/components/BrowsePageRows.svelte';
+	import { navigateToSearch } from '#lib/utils/navigation.ts';
+	import { defaultSearchView } from '#lib/stores/userSettings.ts';
+	import type { MediaSearchFilters } from '#lib/utils/search.ts';
+	import * as cls from '#lib/styles/classes.ts';
+    import InfoDiashow from '#lib/components/InfoDiashow.svelte';
 
 	let defaultView = $derived($defaultSearchView);
 

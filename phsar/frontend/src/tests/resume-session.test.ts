@@ -14,16 +14,17 @@ import {
 	pickKey,
 	pickStrings,
 	resetAllPersistedFilters,
-} from '$lib/stores/persistedFilter';
-import { token } from '$lib/stores/auth';
+} from '#lib/stores/persistedFilter.ts';
+import { token } from '#lib/stores/auth.ts';
 import {
 	captureReturnTarget,
 	clearResume,
 	consumeResume,
 	landAfterAuth,
 	stashResume,
-} from '$lib/utils/resumeSession';
-import { fakeJwt } from './fixtures/jwt';
+} from '#lib/utils/resumeSession.ts';
+import type { ResolvedNext } from '#lib/utils/returnTo.ts';
+import { fakeJwt } from './fixtures/jwt.ts';
 
 interface Demo {
 	view: 'grid' | 'table';
@@ -209,6 +210,9 @@ describe('captureReturnTarget', () => {
 });
 
 describe('landAfterAuth', () => {
+	// What `resolveNext` would hand over; resolving is return-to.test.ts's subject.
+	const resolved = (path: string) => path as ResolvedNext;
+
 	beforeEach(() => {
 		sessionStorage.clear();
 		resetAllPersistedFilters();
@@ -218,7 +222,7 @@ describe('landAfterAuth', () => {
 		demo.set(FILLED);
 		expireSessionFor('sam');
 
-		expect(landAfterAuth(fakeJwt({ sub: 'sam' }), '/watchlist')).toBe('/watchlist');
+		expect(landAfterAuth(fakeJwt({ sub: 'sam' }), resolved('/watchlist'))).toBe('/watchlist');
 		expect(get(demo)).toEqual(FILLED);
 	});
 
@@ -228,7 +232,7 @@ describe('landAfterAuth', () => {
 		demo.set(FILLED);
 		expireSessionFor('sam');
 
-		expect(landAfterAuth(fakeJwt({ sub: 'alex' }), '/watchlist')).toBe('/');
+		expect(landAfterAuth(fakeJwt({ sub: 'alex' }), resolved('/watchlist'))).toBe('/');
 		expect(get(demo)).toEqual(DEFAULTS);
 	});
 
@@ -238,22 +242,19 @@ describe('landAfterAuth', () => {
 		expireSessionFor('sam');
 		vi.advanceTimersByTime(THREE_HOURS + 1);
 
-		expect(landAfterAuth(fakeJwt({ sub: 'sam' }), '/watchlist')).toBe('/watchlist');
+		expect(landAfterAuth(fakeJwt({ sub: 'sam' }), resolved('/watchlist'))).toBe('/watchlist');
 	});
 
 	it('honours a next with no stash at all — the shared-link case', () => {
-		expect(landAfterAuth(fakeJwt({ sub: 'sam' }), '/anime?uuid=abc')).toBe('/anime?uuid=abc');
+		expect(landAfterAuth(fakeJwt({ sub: 'sam' }), resolved('/anime?uuid=abc'))).toBe('/anime?uuid=abc');
 	});
 
-	it.each([
-		['no next is offered', null, '/'],
-		['an undecodable token arrives', null, '/'],
-	])('falls back to home when %s', (_label, next, expected) => {
-		expect(landAfterAuth(fakeJwt({ sub: 'sam' }), next)).toBe(expected);
+	it('falls back to home when no next is offered', () => {
+		expect(landAfterAuth(fakeJwt({ sub: 'sam' }), null)).toBe('/');
 	});
 
 	it('treats an undecodable token as a stranger', () => {
 		expireSessionFor('sam');
-		expect(landAfterAuth('not-a-jwt', '/watchlist')).toBe('/');
+		expect(landAfterAuth('not-a-jwt', resolved('/watchlist'))).toBe('/');
 	});
 });

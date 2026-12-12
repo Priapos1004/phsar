@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { byWindow } from '../lib/utils/jobHealth';
-import type { AdminJobKindStats, JobKind } from '../lib/types/api';
+import { byWindow } from '#lib/utils/jobHealth.ts';
+import type { AdminJobKindStats, JobKind } from '#lib/types/api.ts';
 
 const row = (kind: string, window_days: number): AdminJobKindStats => ({
 	kind: kind as JobKind,

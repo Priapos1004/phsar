@@ -4,13 +4,13 @@ import {
 	TONE_RANK,
 	sortMediaChanges,
 	type ChangeTone,
-} from '../lib/utils/mediaChangeSort';
+} from '#lib/utils/mediaChangeSort.ts';
 import type {
 	NameLanguage,
 	UpdateSweepMediaChange,
 	UpdateSweepFieldChange,
 	UpdateSweepM2MDrift,
-} from '../lib/types/api';
+} from '#lib/types/api.ts';
 
 function change(over: Partial<UpdateSweepMediaChange> = {}): UpdateSweepMediaChange {
 	return {

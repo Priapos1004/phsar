@@ -1,6 +1,6 @@
 import { writable, derived } from 'svelte/store';
-import { api } from '$lib/api';
-import type { SpoilerVisibility } from '$lib/types/api';
+import { api } from '#lib/api.ts';
+import type { SpoilerVisibility } from '#lib/types/api.ts';
 
 export const spoilerVisibility = writable<SpoilerVisibility | null>(null);
 

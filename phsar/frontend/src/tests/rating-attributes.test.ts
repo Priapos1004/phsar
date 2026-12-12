@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { compareAttribute, hasAnyAttribute, QUALITY_ATTR_KEYS } from '$lib/utils/ratingAttributes';
-import type { RatingOut } from '$lib/types/api';
+import { compareAttribute, hasAnyAttribute, QUALITY_ATTR_KEYS } from '#lib/utils/ratingAttributes.ts';
+import type { RatingOut } from '#lib/types/api.ts';
 
 // Only the attribute keys are read, so a partial cast keeps the fixtures readable.
 const withAttrs = (o: Partial<RatingOut>) => [o as RatingOut];

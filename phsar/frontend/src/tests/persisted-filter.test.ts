@@ -8,7 +8,7 @@ import {
 	resetAllPersistedFilters,
 	restoreAllPersistedFilters,
 	snapshotAllPersistedFilters,
-} from '$lib/stores/persistedFilter';
+} from '#lib/stores/persistedFilter.ts';
 
 interface Demo {
 	view: 'grid' | 'table';

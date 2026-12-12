@@ -1,11 +1,11 @@
 <script lang="ts">
 	// One night's priors check, wherever the audit is shown. The explanations sit on the column
 	// heads and on each factor's first row, not on every row (rules/frontend.md, "Tooltips").
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import { formatMultiplier } from '$lib/utils/recommendation';
-	import { FACTOR, PRIOR_TIPS, gapClass } from '$lib/utils/recommenderAudit';
-	import type { RecommenderPriorCheck, RecommenderPriors } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import { formatMultiplier } from '#lib/utils/recommendation.ts';
+	import { FACTOR, PRIOR_TIPS, gapClass } from '#lib/utils/recommenderAudit.ts';
+	import type { RecommenderPriorCheck, RecommenderPriors } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	let { priors }: { priors: RecommenderPriors } = $props();
 

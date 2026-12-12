@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import MergeCandidatesCard from '../lib/components/MergeCandidatesCard.svelte';
-import type { MergeCandidateListItem } from '../lib/types/api';
+import MergeCandidatesCard from '#lib/components/MergeCandidatesCard.svelte';
+import type { MergeCandidateListItem } from '#lib/types/api.ts';
 import { get } from 'svelte/store';
-import { catalogueChanged } from '$lib/stores/jobs';
-import { jsonResponse } from './fixtures/response';
+import { catalogueChanged } from '#lib/stores/jobs.ts';
+import { jsonResponse } from './fixtures/response.ts';
 
-vi.mock('$lib/stores/auth', async () => {
+vi.mock('#lib/stores/auth.ts', async () => {
 	const { writable } = await import('svelte/store');
 	return { token: writable('fake-token') };
 });

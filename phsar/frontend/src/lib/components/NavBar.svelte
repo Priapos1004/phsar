@@ -1,9 +1,9 @@
 <script lang="ts">
     import { page } from '$app/state';
-    import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
-    import JobBell from '$lib/components/JobBell.svelte';
-    import * as cls from '$lib/styles/classes';
-    import { isWithin } from '$lib/utils/filterLifecycle';
+    import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+    import JobBell from '#lib/components/JobBell.svelte';
+    import * as cls from '#lib/styles/classes.ts';
+    import { isWithin } from '#lib/utils/filterLifecycle.ts';
 
     interface Props {
         isAuthenticated: boolean;

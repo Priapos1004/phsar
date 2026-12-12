@@ -3,7 +3,7 @@ new map, a failed fit leaving the live map alone, when a rebuild is due — and 
 child process, since the fit's isolation rests on it."""
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import delete, func, select
@@ -207,7 +207,7 @@ async def test_nothing_is_placed_onto_a_map_on_its_way_out(db_session, catalogue
 
 
 # This quarter's refit date is 2026-04-15.
-NOW = datetime(2026, 5, 2, tzinfo=timezone.utc)
+NOW = datetime(2026, 5, 2, tzinfo=UTC)
 
 
 async def _waiting_rebuilds(db_session) -> int:
@@ -217,7 +217,7 @@ async def _waiting_rebuilds(db_session) -> int:
 @pytest.mark.parametrize(("fitted_at", "model", "enqueued"), [
     (None, None, 1),  # no map: a first deploy or a fresh database
     (NOW - timedelta(days=1), MODEL_NAME, 0),
-    (datetime(2026, 4, 14, tzinfo=timezone.utc), MODEL_NAME, 1),  # before this quarter's refit date
+    (datetime(2026, 4, 14, tzinfo=UTC), MODEL_NAME, 1),  # before this quarter's refit date
     (NOW - timedelta(days=1), "another-model", 1),  # the boot re-embedded the vectors under it
 ])
 async def test_a_rebuild_is_enqueued_when_the_map_is_due(
@@ -250,11 +250,11 @@ async def test_no_rebuild_on_a_catalogue_too_small_to_fit(db_session, catalogue,
 
 
 @pytest.mark.parametrize(("now", "refit"), [
-    (datetime(2026, 1, 10, tzinfo=timezone.utc), datetime(2025, 10, 15, tzinfo=timezone.utc)),
-    (datetime(2026, 1, 15, tzinfo=timezone.utc), datetime(2026, 1, 15, tzinfo=timezone.utc)),
-    (datetime(2026, 3, 31, 23, tzinfo=timezone.utc), datetime(2026, 1, 15, tzinfo=timezone.utc)),
-    (datetime(2026, 4, 14, 23, tzinfo=timezone.utc), datetime(2026, 1, 15, tzinfo=timezone.utc)),
-    (datetime(2026, 12, 31, tzinfo=timezone.utc), datetime(2026, 10, 15, tzinfo=timezone.utc)),
+    (datetime(2026, 1, 10, tzinfo=UTC), datetime(2025, 10, 15, tzinfo=UTC)),
+    (datetime(2026, 1, 15, tzinfo=UTC), datetime(2026, 1, 15, tzinfo=UTC)),
+    (datetime(2026, 3, 31, 23, tzinfo=UTC), datetime(2026, 1, 15, tzinfo=UTC)),
+    (datetime(2026, 4, 14, 23, tzinfo=UTC), datetime(2026, 1, 15, tzinfo=UTC)),
+    (datetime(2026, 12, 31, tzinfo=UTC), datetime(2026, 10, 15, tzinfo=UTC)),
 ])
 def test_the_refit_date_is_the_latest_quarterly_fifteenth(now, refit):
     assert galaxy_service.refit_date(now) == refit

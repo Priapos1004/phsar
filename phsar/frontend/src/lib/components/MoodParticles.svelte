@@ -2,7 +2,7 @@
 	// A mood's ambient layer: its glyph drifting over whatever holds the layer — or, for a
 	// mood whose particles fly, its bat crossing it with its wings beating. Pure CSS, sized in
 	// container units so the keyframes fit whatever size of banner holds them.
-	import { BAT, particles, type ParticleMotion } from '$lib/utils/discoverMoods';
+	import { BAT, particles, type ParticleMotion } from '#lib/utils/discoverMoods.ts';
 
 	interface Props {
 		glyph: string;

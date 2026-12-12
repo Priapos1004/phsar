@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import JobBell from '../lib/components/JobBell.svelte';
-import type { Job } from '../lib/types/api';
+import JobBell from '#lib/components/JobBell.svelte';
+import type { Job } from '#lib/types/api.ts';
 
-vi.mock('$lib/stores/auth', async () => {
+vi.mock('#lib/stores/auth.ts', async () => {
 	const { writable } = await import('svelte/store');
 	return { token: writable('fake-token') };
 });
@@ -40,11 +40,11 @@ describe('JobBell', () => {
 		// No seen UUIDs — every finished job counts as unseen by default.
 		sessionStorage.removeItem('phsar.bellSeenJobs');
 		// Clear in-memory optimistic queue so per-test state doesn't bleed.
-		const { optimisticJobs } = await import('../lib/stores/jobs');
+		const { optimisticJobs } = await import('#lib/stores/jobs.ts');
 		optimisticJobs.set([]);
 		// Reset the shared global toast slot so a completion toast from one
 		// test isn't observed by the next.
-		const { activeToast } = await import('../lib/stores/toast');
+		const { activeToast } = await import('#lib/stores/toast.ts');
 		activeToast.set(null);
 		vi.useFakeTimers();
 	});
@@ -284,7 +284,7 @@ describe('JobBell', () => {
 		render(JobBell);
 		await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
-		const { bumpJobsRefresh } = await import('../lib/stores/jobs');
+		const { bumpJobsRefresh } = await import('#lib/stores/jobs.ts');
 		bumpJobsRefresh();
 		await vi.waitFor(() => {
 			expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -306,7 +306,7 @@ describe('JobBell', () => {
 		mockJobsResponse([succeeded]);
 
 		const { get } = await import('svelte/store');
-		const { catalogueChanged, bumpJobsRefresh } = await import('../lib/stores/jobs');
+		const { catalogueChanged, bumpJobsRefresh } = await import('#lib/stores/jobs.ts');
 		const baseline = get(catalogueChanged);
 
 		render(JobBell);
@@ -489,7 +489,7 @@ describe('JobBell', () => {
 		render(JobBell);
 		await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
 
-		const { addOptimisticJob } = await import('../lib/stores/jobs');
+		const { addOptimisticJob } = await import('#lib/stores/jobs.ts');
 		addOptimisticJob(
 			makeJob({
 				kind: 'backup',
@@ -523,7 +523,7 @@ describe('JobBell', () => {
 		globalThis.fetch = fetchMock;
 
 		const { addOptimisticJob, bumpJobsRefresh, optimisticJobs } = await import(
-			'../lib/stores/jobs'
+			'#lib/stores/jobs.ts'
 		);
 		const { get } = await import('svelte/store');
 
@@ -574,7 +574,7 @@ describe('JobBell', () => {
 		mockJobsResponse([succeeded]);
 
 		const { get } = await import('svelte/store');
-		const { backupSaved, bumpJobsRefresh } = await import('../lib/stores/jobs');
+		const { backupSaved, bumpJobsRefresh } = await import('#lib/stores/jobs.ts');
 		const baseline = get(backupSaved);
 
 		render(JobBell);
@@ -653,7 +653,7 @@ describe('JobBell', () => {
 			.mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve([succeeded]) });
 		globalThis.fetch = fetchMock;
 
-		const { activeToast } = await import('../lib/stores/toast');
+		const { activeToast } = await import('#lib/stores/toast.ts');
 		const { get } = await import('svelte/store');
 
 		render(JobBell);
@@ -683,7 +683,7 @@ describe('JobBell', () => {
 			.mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve([failed]) });
 		globalThis.fetch = fetchMock;
 
-		const { activeToast } = await import('../lib/stores/toast');
+		const { activeToast } = await import('#lib/stores/toast.ts');
 		const { get } = await import('svelte/store');
 
 		render(JobBell);
@@ -700,7 +700,7 @@ describe('JobBell', () => {
 		mockJobsResponse([
 			makeJob({ status: 'succeeded', finished_at: '2026-05-09T10:01:00Z' }),
 		]);
-		const { activeToast } = await import('../lib/stores/toast');
+		const { activeToast } = await import('#lib/stores/toast.ts');
 		const { get } = await import('svelte/store');
 
 		render(JobBell);

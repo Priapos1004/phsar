@@ -1,6 +1,6 @@
 import { writable } from 'svelte/store';
-import { api } from '$lib/api';
-import type { Tag } from '$lib/types/api';
+import { api } from '#lib/api.ts';
+import type { Tag } from '#lib/types/api.ts';
 
 // The current user's watchlist tags (default tag first). Cached so the dialogs
 // can preselect the default and the overview page's filter/Tags tab share one

@@ -19,7 +19,7 @@ helpers and is purely a discovery pass that hands off to user_scrape.
 
 import logging
 import math
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import NamedTuple
 
 import httpx
@@ -857,7 +857,7 @@ async def _refresh_one_anime(
       a settled tier-4 media back to weekly polling — but does fire
       embedding regen + umbrella reclassification so search stays current.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     volatile_changed = False
     raw_payloads: dict[int, dict] = {}
     media_changes: list[dict] = []
@@ -1043,7 +1043,7 @@ def _advance_anime_freshness(
     """Per-anime probe clock. Skipping this call after a probe failure keeps
     the anime in tier 3/4 for the next sweep — the tier query reads
     last_checked_at."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if anime.freshness is None:
         anime.freshness = AnimeFreshness(last_checked_at=now, stable_check_count=0)
         return
@@ -1092,7 +1092,7 @@ def _qualifies_for_relations_probe(anime: Anime, is_currently_airing: bool) -> b
     last_probe = anime.freshness.last_checked_at
     if last_probe is None:
         return True
-    return last_probe < datetime.now(timezone.utc) - timedelta(days=PROBE_CADENCE_DAYS)
+    return last_probe < datetime.now(UTC) - timedelta(days=PROBE_CADENCE_DAYS)
 
 
 async def _probe_relations_for_anime(

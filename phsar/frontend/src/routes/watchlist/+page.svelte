@@ -1,21 +1,21 @@
 <script lang="ts">
 	import { onMount, getContext } from 'svelte';
 	import { page } from '$app/state';
-	import { consumeFocus, revealFocused } from '$lib/utils/scrollFocus';
-	import { api, ApiError } from '$lib/api';
-	import { ensureRatingScores } from '$lib/stores/ratingScores';
-	import { userSettings } from '$lib/stores/userSettings';
-	import type { WatchlistItem, RatingScoreItem } from '$lib/types/api';
-	import type { WatchlistTabKey } from '$lib/stores/watchlistFilter';
-	import { watchlistSummary, type WatchlistSummary } from '$lib/utils/watchlistStats';
-	import { loginUrlReturningTo } from '$lib/utils/returnTo';
-	import TabNav, { activeTab } from '$lib/components/TabNav.svelte';
-	import WatchlistListTab from '$lib/components/watchlist/WatchlistListTab.svelte';
-	import WatchlistTagsTab from '$lib/components/watchlist/WatchlistTagsTab.svelte';
-	import WatchlistStatsTab from '$lib/components/watchlist/WatchlistStatsTab.svelte';
-	import Notice from '$lib/components/Notice.svelte';
-	import { Button } from '$lib/components/ui/button';
-	import * as cls from '$lib/styles/classes';
+	import { consumeFocus, revealFocused } from '#lib/utils/scrollFocus.ts';
+	import { api, ApiError } from '#lib/api.ts';
+	import { ensureRatingScores } from '#lib/stores/ratingScores.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import type { WatchlistItem, RatingScoreItem } from '#lib/types/api.ts';
+	import type { WatchlistTabKey } from '#lib/stores/watchlistFilter.ts';
+	import { watchlistSummary, type WatchlistSummary } from '#lib/utils/watchlistStats.ts';
+	import { loginUrlReturningTo } from '#lib/utils/returnTo.ts';
+	import TabNav, { activeTab } from '#lib/components/TabNav.svelte';
+	import WatchlistListTab from '#lib/components/watchlist/WatchlistListTab.svelte';
+	import WatchlistTagsTab from '#lib/components/watchlist/WatchlistTagsTab.svelte';
+	import WatchlistStatsTab from '#lib/components/watchlist/WatchlistStatsTab.svelte';
+	import Notice from '#lib/components/Notice.svelte';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	const TABS: { key: WatchlistTabKey; label: string }[] = [
 		{ key: 'watchlists', label: 'Watchlists' },

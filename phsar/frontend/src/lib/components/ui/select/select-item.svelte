@@ -1,9 +1,9 @@
 <script lang="ts">
 	import CheckIcon from "@lucide/svelte/icons/check";
 	import { Select as SelectPrimitive } from "bits-ui";
-	import { cn, type WithoutChild } from "$lib/utils.js";
+	import { cn, type WithoutChild } from "#lib/utils.ts";
 	// Local edit, not upstream shadcn: the click-through guard.
-	import { swallowClickThrough } from "$lib/utils/clickThrough";
+	import { swallowClickThrough } from "#lib/utils/clickThrough.ts";
 
 	let {
 		ref = $bindable(null),

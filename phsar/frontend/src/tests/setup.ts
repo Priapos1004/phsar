@@ -16,42 +16,31 @@ afterEach(async () => {
 	}
 });
 
-// jsdom has no matchMedia, and Svelte's `MediaQuery` calls it on construction. Nothing
-// matches, so a component that reads the width renders its phone form under test.
-if (typeof window.matchMedia === 'undefined') {
-	window.matchMedia = ((media: string) => ({
-		matches: false, media, addEventListener: () => {}, removeEventListener: () => {},
-	})) as unknown as typeof window.matchMedia;
-}
-
 // Polyfill Web Animations API for jsdom
 if (typeof Element.prototype.animate === 'undefined') {
 	Element.prototype.animate = () => ({ cancel: () => {}, finished: Promise.resolve() }) as any;
 }
 
-// Mock $app/navigation
+// Mock $app/navigation. `goto` returns a promise, as the real one does: callers chain on it.
 vi.mock('$app/navigation', () => ({
-	goto: vi.fn(),
-	invalidate: vi.fn(),
-	invalidateAll: vi.fn(),
-	preloadData: vi.fn(),
-	preloadCode: vi.fn(),
-	beforeNavigate: vi.fn(),
+	goto: vi.fn(async () => {}),
 	afterNavigate: vi.fn(),
-	onNavigate: vi.fn(),
-	replaceState: vi.fn(),
 }));
 
-// Mock $app/environment
-vi.mock('$app/environment', () => ({
+// Mock $app/paths. Every path matches a route unless a test says otherwise.
+vi.mock('$app/paths', () => ({
+	match: vi.fn(async () => ({ id: '/', params: {} })),
+}));
+
+// Mock $app/env
+vi.mock('$app/env', () => ({
 	browser: true,
 	dev: true,
-	building: false,
-	version: 'test',
 }));
 
-// Mock $app/state (Svelte 5)
+// Mock $app/state. No navigation is in flight.
 vi.mock('$app/state', () => ({
+	navigating: { complete: null },
 	page: {
 		url: new URL('http://localhost:5173'),
 		params: {},
@@ -63,9 +52,10 @@ vi.mock('$app/state', () => ({
 	},
 }));
 
-// Mock $lib/config
-vi.mock('$lib/config', () => ({
-	API_URL: 'http://localhost:8000',
+// Mock $app/env/public
+vi.mock('$app/env/public', () => ({
+	PUBLIC_API_BASE_URL: 'http://localhost:8000',
+	PUBLIC_APP_VERSION: 'dev',
 }));
 
 // jsdom has no Range.getClientRects, which `hugLines` measures with; no rects reads as text

@@ -13,7 +13,7 @@ class PermanentPhsarError(PhsarBaseError):
     to set retryable=False on the failed job, so the bell hides its retry
     button instead of letting the user spam jobs that can't ever succeed.
 
-    Errors NOT in this branch (raw httpx errors, asyncio.TimeoutError,
+    Errors NOT in this branch (raw httpx errors, TimeoutError,
     tenacity-exhausted retries, etc.) default to retryable=True since they
     plausibly recover when MAL or the network does.
     """

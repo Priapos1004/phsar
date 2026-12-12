@@ -3,8 +3,8 @@
 	// toggle's surface decides its component". Presentational: the caller owns the truth
 	// via `value` + `onSelect`.
 	// `type="button"` because it sits inside the search form, where a bare button submits.
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import * as cls from '$lib/styles/classes';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Option {
 		value: T;

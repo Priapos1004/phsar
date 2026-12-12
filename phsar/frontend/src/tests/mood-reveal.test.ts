@@ -6,9 +6,9 @@
  */
 import { render } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import MoodReveal from '$lib/components/MoodReveal.svelte';
-import { MOOD_LOOK } from '$lib/utils/discoverMoods';
-import { BEAT, bolt, runReveal } from '$lib/utils/moodReveal';
+import MoodReveal from '#lib/components/MoodReveal.svelte';
+import { MOOD_LOOK } from '#lib/utils/discoverMoods.ts';
+import { BEAT, bolt, runReveal } from '#lib/utils/moodReveal.ts';
 
 // mulberry32: a seeded stand-in for Math.random, so a failing bolt can be replayed.
 function seeded(seed: number) {

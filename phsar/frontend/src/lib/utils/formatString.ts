@@ -1,5 +1,5 @@
-import { RELATION_TYPE_LABELS } from '$lib/utils/chartColors';
-import { WATCH_STATUS_OPTIONS, type JobKind, type WatchStatus } from '$lib/types/api';
+import { RELATION_TYPE_LABELS } from '#lib/utils/chartColors.ts';
+import { WATCH_STATUS_OPTIONS, type JobKind, type WatchStatus } from '#lib/types/api.ts';
 
 /** Labels for the distinct tiers in the backend's AGE_RATING_TIERS. */
 export const AGE_RATING_LABELS: Record<number, string> = {

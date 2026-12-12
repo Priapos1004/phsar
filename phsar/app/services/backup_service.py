@@ -5,7 +5,7 @@ import logging
 import os
 import re
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -146,7 +146,7 @@ def _pg_connection_args() -> list[str]:
 
 
 def _now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _timestamp_string() -> str:
@@ -308,7 +308,7 @@ async def _compute_content_hash(dump_path: Path) -> tuple[str, str | None]:
             asyncio.gather(_hash_stdout(), proc.stderr.read()),
             timeout=timeout,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         proc.kill()
         await proc.wait()
         raise BackupIntegrityError(
@@ -393,7 +393,7 @@ async def _rebuild_meta(dump_path: Path) -> BackupMetadata:
     meta = BackupMetadata(
         filename=dump_path.name,
         size_bytes=dump_path.stat().st_size,
-        created_at=datetime.fromtimestamp(dump_path.stat().st_mtime, tz=timezone.utc),
+        created_at=datetime.fromtimestamp(dump_path.stat().st_mtime, tz=UTC),
         integrity=integrity,
         source=_guess_source_from_name(dump_path.name),
     )
@@ -974,7 +974,7 @@ async def _merge_jobs_audit_and_record_restore(
                     "GREATEST(COALESCE((SELECT MAX(id) FROM jobs), 0), 1))"
                 ))
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         status = JobStatus.failed if error else JobStatus.succeeded
         restore_job = make_job(
             JobKind.restore,
@@ -1016,7 +1016,7 @@ async def _run_pg_restore(target_path: Path, filename: str) -> None:
             env=_pg_env(),
             timeout=timeout,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         # Timeout mid-restore leaves the DB half-dropped. We don't auto-roll
         # back to the pre-snapshot because that restore could also time out
         # and compound the mess; instead, surface a clear error so the admin

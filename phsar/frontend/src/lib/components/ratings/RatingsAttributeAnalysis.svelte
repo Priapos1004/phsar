@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { MediaQuery } from 'svelte/reactivity';
-	import EChart from '$lib/components/EChart.svelte';
-	import { scoreColor, STATUS_COLORS } from '$lib/utils/chartColors';
-	import { formatDecimalDigits } from '$lib/utils/formatString';
-	import { attributeCorrelations, attributeCategoryEffects } from '$lib/utils/ratingStats';
-	import { optionLabel } from '$lib/utils/ratingAttributes';
-	import { chartTooltipStyle } from '$lib/utils/chartTheme';
-	import { RATING_ATTRIBUTE_OPTIONS, type RatingScoreItem } from '$lib/types/api';
-	import * as cls from '$lib/styles/classes';
+	import EChart from '#lib/components/EChart.svelte';
+	import { scoreColor, STATUS_COLORS } from '#lib/utils/chartColors.ts';
+	import { formatDecimalDigits } from '#lib/utils/formatString.ts';
+	import { attributeCorrelations, attributeCategoryEffects } from '#lib/utils/ratingStats.ts';
+	import { optionLabel } from '#lib/utils/ratingAttributes.ts';
+	import { chartTooltipStyle } from '#lib/utils/chartTheme.ts';
+	import { RATING_ATTRIBUTE_OPTIONS, type RatingScoreItem } from '#lib/types/api.ts';
+	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
 		items: RatingScoreItem[];

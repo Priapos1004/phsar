@@ -1,21 +1,22 @@
 <script lang="ts">
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { Button } from '$lib/components/ui/button';
-	import { Label } from '$lib/components/ui/label';
-	import { Textarea } from '$lib/components/ui/textarea';
-	import AttributeGrid from '$lib/components/AttributeGrid.svelte';
-	import RatingNeighbors from '$lib/components/RatingNeighbors.svelte';
-	import ScoreDial from '$lib/components/ScoreDial.svelte';
-	import RemoveFromWatchlistToggle from '$lib/components/RemoveFromWatchlistToggle.svelte';
-	import { ChevronDown, ChevronUp } from 'lucide-svelte';
-	import { clampAndSnapScore, decimalPlaces } from '$lib/utils/formatString';
-	import { RATING_ATTRIBUTE_OPTIONS } from '$lib/types/api';
-	import type { RatingOut } from '$lib/types/api';
-	import { api, ApiError } from '$lib/api';
-	import { userSettings } from '$lib/stores/userSettings';
-	import { refreshWatchlist } from '$lib/stores/watchlist';
-	import { pushToast } from '$lib/stores/toast';
-	import { invalidateRatingScores } from '$lib/stores/ratingScores';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import { Textarea } from '#lib/components/ui/textarea/index.ts';
+	import AttributeGrid from '#lib/components/AttributeGrid.svelte';
+	import RatingNeighbors from '#lib/components/RatingNeighbors.svelte';
+	import ScoreDial from '#lib/components/ScoreDial.svelte';
+	import RemoveFromWatchlistToggle from '#lib/components/RemoveFromWatchlistToggle.svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronUp from '@lucide/svelte/icons/chevron-up';
+	import { clampAndSnapScore, decimalPlaces } from '#lib/utils/formatString.ts';
+	import { RATING_ATTRIBUTE_OPTIONS } from '#lib/types/api.ts';
+	import type { RatingOut } from '#lib/types/api.ts';
+	import { api, ApiError } from '#lib/api.ts';
+	import { userSettings } from '#lib/stores/userSettings.ts';
+	import { refreshWatchlist } from '#lib/stores/watchlist.ts';
+	import { pushToast } from '#lib/stores/toast.ts';
+	import { invalidateRatingScores } from '#lib/stores/ratingScores.ts';
 
 	interface Props {
 		open: boolean;

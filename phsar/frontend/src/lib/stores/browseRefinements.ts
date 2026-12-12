@@ -1,6 +1,6 @@
-import type { BrowseCarousel, BrowseFilterSet } from '$lib/types/api';
-import { forGuest, SORT_OPTIONS, type MediaSearchFilters, type SortDir, type SortKey } from '$lib/utils/search';
-import { createPersistedFilter, DIRECTION_KEYS, pickStrings } from './persistedFilter';
+import type { BrowseCarousel, BrowseFilterSet } from '#lib/types/api.ts';
+import { forGuest, SORT_OPTIONS, type MediaSearchFilters, type SortDir, type SortKey } from '#lib/utils/search.ts';
+import { createPersistedFilter, DIRECTION_KEYS, pickStrings } from '#lib/stores/persistedFilter.ts';
 
 /**
  * A carousel see-all's choices: its filter sets switched against their defaults — the

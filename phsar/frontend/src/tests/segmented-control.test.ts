@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
-import SegmentedControl from '$lib/components/SegmentedControl.svelte';
+import SegmentedControl from '#lib/components/SegmentedControl.svelte';
 
 const OPTIONS = [
 	{ value: 'genres', label: 'Genres' },

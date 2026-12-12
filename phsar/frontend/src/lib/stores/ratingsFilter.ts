@@ -1,5 +1,5 @@
-import type { SortKey } from '$lib/utils/ratingStats';
-import type { StatsSection } from '$lib/components/ratings/types';
+import type { SortKey } from '#lib/utils/ratingStats.ts';
+import type { StatsSection } from '#lib/components/ratings/types.ts';
 import {
 	createPersistedFilter,
 	DIRECTION_KEYS,
@@ -10,7 +10,7 @@ import {
 	pickStrings,
 	VIEW_KEYS,
 	type Direction,
-} from './persistedFilter';
+} from '#lib/stores/persistedFilter.ts';
 
 export type RatingsView = 'grid' | 'table';
 export type RatingsGrain = 'anime' | 'media';

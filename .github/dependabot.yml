@@ -1,0 +1,18 @@
+# The workflows pin every action by commit, which nothing else moves, and Dependabot raises
+# no alert for an action pinned that way: this weekly pull request is how an action's fix
+# arrives. The cooldown holds a release back a week, for the reason
+# phsar/frontend/bunfig.toml gives. Only the actions: a Python advisory reaches a pull
+# request through Dependabot's security updates (a repository setting, which no cooldown
+# delays), security updates do not cover bun, so OSV-Scanner watches the frontend's tree,
+# and every other version moves by hand, at a release.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']

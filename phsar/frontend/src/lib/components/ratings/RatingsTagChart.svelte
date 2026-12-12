@@ -1,20 +1,21 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { ArrowDown, ArrowUp } from 'lucide-svelte';
-	import EChart from '$lib/components/EChart.svelte';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import TagBarLabel from '$lib/components/TagBarLabel.svelte';
-	import SegmentedControl from '$lib/components/SegmentedControl.svelte';
-	import * as Select from '$lib/components/ui/select';
-	import { scoreColor, getThemedChartColorPalette } from '$lib/utils/chartColors';
-	import { tagMetrics, type TagDim, type TagMetric } from '$lib/utils/ratingStats';
-	import { chartTooltipStyle } from '$lib/utils/chartTheme';
-	import { ratingsFilter } from '$lib/stores/ratingsFilter';
-	import { searchBySource, searchByStudio } from '$lib/utils/navigation';
-	import { AGE_RATING_LABELS, formatDecimalDigits, formatDuration, escapeHtml } from '$lib/utils/formatString';
-	import { ensureGenresLoaded } from '$lib/stores/genres';
-	import type { RatingScoreItem } from '$lib/types/api';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import EChart from '#lib/components/EChart.svelte';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import TagBarLabel from '#lib/components/TagBarLabel.svelte';
+	import SegmentedControl from '#lib/components/SegmentedControl.svelte';
+	import * as Select from '#lib/components/ui/select/index.ts';
+	import { scoreColor, getThemedChartColorPalette } from '#lib/utils/chartColors.ts';
+	import { tagMetrics, type TagDim, type TagMetric } from '#lib/utils/ratingStats.ts';
+	import { chartTooltipStyle } from '#lib/utils/chartTheme.ts';
+	import { ratingsFilter } from '#lib/stores/ratingsFilter.ts';
+	import { searchBySource, searchByStudio } from '#lib/utils/navigation.ts';
+	import { AGE_RATING_LABELS, formatDecimalDigits, formatDuration, escapeHtml } from '#lib/utils/formatString.ts';
+	import { ensureGenresLoaded } from '#lib/stores/genres.ts';
+	import type { RatingScoreItem } from '#lib/types/api.ts';
 
 	interface Props {
 		items: RatingScoreItem[];

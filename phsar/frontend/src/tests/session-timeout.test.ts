@@ -7,7 +7,7 @@ import {
 	WARNING_LEAD_MS,
 	REFRESH_THRESHOLD_MS,
 	ACTIVITY_WINDOW_MS,
-} from '../lib/utils/sessionTimeout';
+} from '#lib/utils/sessionTimeout.ts';
 
 // ---------------------------------------------------------------------------
 // Pure decision logic — exhaustive boundaries, no DOM / clocks / network.
@@ -112,12 +112,12 @@ vi.mock('jwt-decode', () => ({
 	jwtDecode: (t: string) => JSON.parse(t),
 }));
 
-vi.mock('$lib/stores/auth', async () => {
+vi.mock('#lib/stores/auth.ts', async () => {
 	const { writable } = await import('svelte/store');
 	return { token: writable<string | null>(null) };
 });
 
-vi.mock('$lib/api', () => {
+vi.mock('#lib/api.ts', () => {
 	class ApiError extends Error {
 		status: number;
 		detail: string;
@@ -130,7 +130,7 @@ vi.mock('$lib/api', () => {
 	return { api: { post: apiPost }, ApiError };
 });
 
-import SessionTimeoutBanner from '../lib/components/SessionTimeoutBanner.svelte';
+import SessionTimeoutBanner from '#lib/components/SessionTimeoutBanner.svelte';
 
 const START = 1_700_000_000_000;
 // Full token lifetime — matches the backend ACCESS_TOKEN_EXPIRE_MINUTES=10.
@@ -148,7 +148,7 @@ describe('SessionTimeoutBanner', () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(START);
 		apiPost.mockReset();
-		const { token } = await import('$lib/stores/auth');
+		const { token } = await import('#lib/stores/auth.ts');
 		token.set(null);
 	});
 
@@ -157,7 +157,7 @@ describe('SessionTimeoutBanner', () => {
 	});
 
 	async function setToken(value: string | null) {
-		const { token } = await import('$lib/stores/auth');
+		const { token } = await import('#lib/stores/auth.ts');
 		token.set(value);
 	}
 
@@ -211,7 +211,7 @@ describe('SessionTimeoutBanner', () => {
 
 	it('treats a 401 from refresh as terminal (onExpire)', async () => {
 		const onExpire = vi.fn();
-		const { ApiError } = await import('$lib/api');
+		const { ApiError } = await import('#lib/api.ts');
 		await setToken(tokenRemaining(LIFETIME_MS));
 		apiPost.mockRejectedValue(new ApiError(401, 'expired'));
 		render(SessionTimeoutBanner, { props: { onExpire } });

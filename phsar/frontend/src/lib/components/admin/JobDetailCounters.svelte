@@ -1,7 +1,7 @@
 <script lang="ts">
-	import * as Card from '$lib/components/ui/card';
-	import Tooltip from '$lib/components/Tooltip.svelte';
-	import type { UpdateSweepCounters } from '$lib/types/api';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import Tooltip from '#lib/components/Tooltip.svelte';
+	import type { UpdateSweepCounters } from '#lib/types/api.ts';
 
 	interface Props {
 		counters: UpdateSweepCounters;

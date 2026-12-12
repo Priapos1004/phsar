@@ -1,7 +1,7 @@
 <script lang="ts">
-	import RatedAnimeCard from './RatedAnimeCard.svelte';
-	import { scoreColor } from '$lib/utils/chartColors';
-	import { toScoreBands, type AnimeRatingRow } from '$lib/utils/ratingStats';
+	import RatedAnimeCard from '#lib/components/ratings/RatedAnimeCard.svelte';
+	import { scoreColor } from '#lib/utils/chartColors.ts';
+	import { toScoreBands, type AnimeRatingRow } from '#lib/utils/ratingStats.ts';
 
 	interface Props {
 		rows: AnimeRatingRow[];
