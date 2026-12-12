@@ -11,7 +11,9 @@ for the CRUD sub-router, `routers/admin_jobs.py` for the cron enqueue points.
 
 Writes go to a `.partial` file and are renamed atomically, with a sidecar
 `.meta.json` beside each dump and content-hash dedupe so an unchanged database
-doesn't accumulate identical archives.
+doesn't accumulate identical archives. A backup job cancelled midway (the
+worker's shutdown) kills the subprocess it is waiting on, and the `.partial` never
+outlives the call.
 
 Tables whose rows a restore can do without are dumped schema-only: the `--exclude-table-data`
 flags in `create_backup`, each commented with its reason. `jobs`' finished rows still come back,
@@ -136,8 +138,10 @@ creation-time `label` which becomes a filename suffix.
 
 The UI requires the admin's username as a confirmation string. A pre-restore
 snapshot is taken automatically, then `pg_restore --clean --if-exists --no-owner
---no-privileges` runs with maintenance active; a successful one re-syncs the browse
-definitions before it lifts ([browse](browse.md#definitions-are-seeded-layouts-are-code)),
+--no-privileges --single-transaction` runs with maintenance active. It runs as one
+transaction, so a restore that fails, times out or is cancelled rolls back whole and
+leaves the live database as it was. A successful one re-syncs the browse definitions
+before it lifts ([browse](browse.md#definitions-are-seeded-layouts-are-code)),
 and once it has lifted re-checks the stored vectors and the galaxy map in the background,
 as boot does ([search](search.md#embeddings)).
 

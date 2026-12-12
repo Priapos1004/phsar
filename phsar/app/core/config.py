@@ -61,9 +61,6 @@ class Settings(BaseSettings):
     # Default is a cwd-relative path so local uvicorn dev works without root;
     # the container sets BACKUP_DIR=/backups explicitly in the Dockerfile.
     BACKUP_DIR: str = "./backups"
-    # pg_restore timeout in seconds. Bump this if the DB grows large enough
-    # that restores legitimately take >10 min — a kill mid-restore leaves
-    # the DB half-dropped.
     BACKUP_RESTORE_TIMEOUT_SECONDS: int = 600
 
     # Content pipeline jobs

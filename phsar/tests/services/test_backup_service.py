@@ -1126,8 +1126,7 @@ async def test_merge_audit_records_failed_restore_with_error_message(tracked_job
     dump) must land in the jobs table at status=failed with the original
     error message preserved — otherwise the audit log lies and admins
     can't tell from `jobs` alone that the restore didn't actually
-    happen. The staging-table merge is skipped on failure because the
-    schema may be half-dropped and the INSERT would error too."""
+    happen. The staging-table merge is skipped on failure."""
     error_msg = "pg_restore: error: could not execute query: ERROR: cannot drop ..."
     await backup_service._merge_jobs_audit_and_record_restore(
         filename="bad-restore.dump",
