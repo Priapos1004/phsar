@@ -181,6 +181,24 @@ async def test_upsert_entry_and_media_tags(client, user_auth_headers, test_media
     assert items[0]["tag_name"] == "Watchlist"
 
 
+async def test_get_entry_for_media(client, user_auth_headers, test_media):
+    url = f"/watchlist/media/{test_media.uuid}"
+    absent = await client.get(url, headers=user_auth_headers)
+    assert absent.status_code == 200
+    assert absent.json() == {"entry": None}
+
+    tag_uuid = await default_tag_uuid(client, user_auth_headers)
+    await client.put(url, json={"tag_uuid": tag_uuid, "priority": 2}, headers=user_auth_headers)
+    present = await client.get(url, headers=user_auth_headers)
+    assert present.status_code == 200
+    assert present.json()["entry"]["priority"] == 2
+
+    unknown = await client.get(
+        "/watchlist/media/00000000-0000-0000-0000-000000000000", headers=user_auth_headers
+    )
+    assert unknown.status_code == 404
+
+
 async def test_upsert_defaults_priority(client, user_auth_headers, test_media):
     tag_uuid = await default_tag_uuid(client, user_auth_headers)
     resp = await client.put(

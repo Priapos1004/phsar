@@ -307,20 +307,18 @@
 		selectedUuids = new Set();
 
 		try {
-			const [animeResult, ratingsResult] = await Promise.allSettled([
+			// A guest can't rate, so their ratings aren't asked for — it would only 403. A
+			// user's failed read fails the page, as on /media: carrying on without the ratings
+			// would compute the spoiler frontier as though nothing were rated.
+			const [animeData, ratingsData] = await Promise.all([
 				api.get<AnimeDetail>(`/media/anime/${uuid}`),
-				api.get<RatingOut[]>(`/ratings/anime/${uuid}`),
+				isRestricted ? [] : api.get<RatingOut[]>(`/ratings/anime/${uuid}`),
 			]);
 
 			if (thisRequest !== loadRequestId) return;
 
-			if (animeResult.status === 'rejected') throw animeResult.reason;
-			anime = animeResult.value;
-
-			if (ratingsResult.status === 'fulfilled') {
-				userRatingsList = ratingsResult.value;
-			}
-			// 403/401 = not logged in or restricted — silently ignore
+			anime = animeData;
+			userRatingsList = ratingsData;
 		} catch (err) {
 			if (thisRequest !== loadRequestId) return;
 			error = err instanceof ApiError ? err.detail : 'Failed to load anime';
@@ -335,7 +333,7 @@
 			const ratings = await api.get<RatingOut[]>(`/ratings/anime/${anime.uuid}`);
 			userRatingsList = ratings;
 		} catch {
-			// silently ignore — user may not be logged in
+			// Runs after a write; on a failed re-read the list just stays as it was.
 		}
 	}
 

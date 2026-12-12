@@ -11,7 +11,7 @@
 	import { pushToast } from '#lib/stores/toast.ts';
 	import WatchlistTagSelect from '#lib/components/WatchlistTagSelect.svelte';
 	import PriorityPicker from '#lib/components/PriorityPicker.svelte';
-	import type { WatchlistOut } from '#lib/types/api.ts';
+	import type { MediaWatchlistEntry, WatchlistOut } from '#lib/types/api.ts';
 
 	interface Props {
 		open: boolean;
@@ -54,20 +54,13 @@
 		loading = true;
 		error = '';
 		try {
-			const entry = await api.get<WatchlistOut>(`/watchlist/media/${mediaUuid}`);
+			const { entry } = await api.get<MediaWatchlistEntry>(`/watchlist/media/${mediaUuid}`);
 			existing = entry;
-			priority = entry.priority;
-			note = entry.note ?? '';
-			tagUuid = entry.tag.uuid;
+			priority = entry?.priority ?? 3;
+			note = entry?.note ?? '';
+			tagUuid = entry?.tag.uuid ?? defaultTagUuid;
 		} catch (err) {
-			if (err instanceof ApiError && err.status === 404) {
-				existing = null;
-				priority = 3;
-				note = '';
-				tagUuid = defaultTagUuid;
-			} else {
-				error = err instanceof ApiError ? err.detail : 'Failed to load watchlist entry';
-			}
+			error = err instanceof ApiError ? err.detail : 'Failed to load watchlist entry';
 		} finally {
 			loading = false;
 		}

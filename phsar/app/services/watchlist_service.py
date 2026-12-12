@@ -11,6 +11,7 @@ from app.exceptions import TagNotFoundError, WatchlistNotFoundError
 from app.models.tag import Tag
 from app.models.watchlist import Watchlist
 from app.schemas.watchlist_schema import (
+    MediaWatchlistEntry,
     TagMini,
     WatchlistAnimeEntries,
     WatchlistBulkCreate,
@@ -139,11 +140,15 @@ async def upsert_watchlist(
     return _to_out(fresh)
 
 
-async def get_watchlist_for_media(db: AsyncSession, user_id: int, media_uuid: UUID) -> WatchlistOut:
+async def get_watchlist_for_media(
+    db: AsyncSession, user_id: int, media_uuid: UUID
+) -> MediaWatchlistEntry:
     entry = await watchlist_dao.get_by_media_uuid_and_user(db, media_uuid, user_id)
-    if not entry:
-        raise WatchlistNotFoundError(str(media_uuid))
-    return _to_out(entry)
+    if entry is None:
+        # A miss is either unlisted (null) or an unknown media, which still 404s.
+        await media_service.resolve_media_uuids(db, [media_uuid])
+        return MediaWatchlistEntry(entry=None)
+    return MediaWatchlistEntry(entry=_to_out(entry))
 
 
 async def get_watchlist_for_anime(

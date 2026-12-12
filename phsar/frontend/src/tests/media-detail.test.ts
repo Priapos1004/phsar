@@ -108,10 +108,7 @@ describe('Media Detail Page', () => {
 		const { api } = await import('#lib/api.ts');
 		vi.mocked(api.get).mockImplementation(async (path: string) => {
 			if (path.startsWith('/media/')) return mockMediaDetail;
-			if (path.startsWith('/ratings/media/')) {
-				const { ApiError } = await import('#lib/api.ts');
-				throw new ApiError(404, 'Rating not found');
-			}
+			if (path.startsWith('/ratings/media/')) return { rating: null };
 			return null;
 		});
 		mockGetUserRole.mockReturnValue('user');
@@ -161,6 +158,16 @@ describe('Media Detail Page', () => {
 			const rateButton = screen.getByText('Rate This').closest('button');
 			expect(rateButton).toBeDisabled();
 		});
+	});
+
+	it('never asks for a restricted user\'s rating, which could only 403', async () => {
+		mockGetUserRole.mockReturnValue('restricted_user');
+		const { api } = await import('#lib/api.ts');
+		render(MediaDetailPage);
+		await vi.waitFor(() => expect(screen.getByText('Test Anime English')).toBeInTheDocument());
+		expect(vi.mocked(api.get).mock.calls.map(([path]) => path)).not.toContainEqual(
+			expect.stringMatching(/^\/ratings\//),
+		);
 	});
 
 	it('renders MAL score', async () => {

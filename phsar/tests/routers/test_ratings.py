@@ -319,12 +319,21 @@ async def test_get_rating_for_media(client, user_auth_headers, test_media):
         headers=user_auth_headers,
     )
     assert response.status_code == 200
-    assert response.json()["rating"] == 7.5
+    assert response.json()["rating"]["rating"] == 7.5
 
 
-async def test_get_rating_not_found(client, user_auth_headers, test_media):
+async def test_get_rating_unrated_is_null(client, user_auth_headers, test_media):
     response = await client.get(
         f"/ratings/media/{test_media.uuid}",
+        headers=user_auth_headers,
+    )
+    assert response.status_code == 200
+    assert response.json() == {"rating": None}
+
+
+async def test_get_rating_unknown_media_404s(client, user_auth_headers):
+    response = await client.get(
+        "/ratings/media/00000000-0000-0000-0000-000000000000",
         headers=user_auth_headers,
     )
     assert response.status_code == 404
@@ -393,7 +402,8 @@ async def test_delete_rating(client, user_auth_headers, test_media):
     get_resp = await client.get(
         f"/ratings/media/{test_media.uuid}", headers=user_auth_headers
     )
-    assert get_resp.status_code == 404
+    assert get_resp.status_code == 200
+    assert get_resp.json() == {"rating": None}
 
 
 async def test_delete_nonexistent_rating(client, user_auth_headers):

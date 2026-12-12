@@ -305,10 +305,11 @@ Scale the treatment to what is being withheld:
   the rating form for a card saying why, and the watchlist tabs show a muted
   empty-state. A section silently disabled in place would just look dead.
 
-Never leave a guest facing a control that appears live and fails. Requests that would
-403 are skipped or their 403 swallowed — the layout gates its whole per-user load,
-pages gate their own fetches, and the detail pages absorb the 403 — and the
-backend drops a restricted user's write defensively rather than trusting any of it.
+Never leave a guest facing a control that appears live and fails. A request that would
+403 is not sent rather than sent and swallowed, since the browser logs a failed request
+even when the code catches it — the layout gates its whole per-user load and each page
+gates its own fetches — and the backend drops a restricted user's write defensively
+rather than trusting any of it.
 
 ## UI copy
 

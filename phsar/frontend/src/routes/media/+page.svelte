@@ -26,7 +26,7 @@
 	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
 	import { visibleMediaSet, refreshSpoilerVisibility } from '#lib/stores/spoilerVisibility.ts';
 	import { watchlistTags } from '#lib/stores/watchlist.ts';
-	import type { MediaDetail, RatingOut } from '#lib/types/api.ts';
+	import type { MediaDetail, MediaRating, RatingOut } from '#lib/types/api.ts';
 
 	const getUserRole = getContext<() => string | null>('userRole');
 	let nameLanguage = $derived($userSettings?.name_language ?? 'english');
@@ -91,28 +91,17 @@
 		coverFailed = false;
 
 		try {
-			const [mediaResult, ratingResult] = await Promise.allSettled([
+			// A guest can't rate, so their rating isn't asked for — it would only 403.
+			const [mediaData, ratingData] = await Promise.all([
 				api.get<MediaDetail>(`/media/${uuid}`),
-				api.get<RatingOut>(`/ratings/media/${uuid}`),
+				isRestricted ? { rating: null } : api.get<MediaRating>(`/ratings/media/${uuid}`),
 			]);
 
 			// Discard stale response if user navigated to a different media
 			if (thisRequest !== loadRequestId) return;
 
-			if (mediaResult.status === 'rejected') throw mediaResult.reason;
-			media = mediaResult.value;
-
-			if (ratingResult.status === 'fulfilled') {
-				userRating = ratingResult.value;
-			} else if (
-				ratingResult.reason instanceof ApiError &&
-				(ratingResult.reason.status === 404 || ratingResult.reason.status === 403)
-			) {
-				// 404 = no rating yet, 403 = restricted user (can't rate)
-				userRating = null;
-			} else {
-				throw ratingResult.reason;
-			}
+			media = mediaData;
+			userRating = ratingData.rating;
 		} catch (err) {
 			if (thisRequest !== loadRequestId) return;
 			error = err instanceof ApiError ? err.detail : 'Failed to load media';

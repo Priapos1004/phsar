@@ -230,6 +230,11 @@ export interface RatingOut {
 	modified_at: string;
 }
 
+/** GET /ratings/media/{uuid} — the caller's rating, null when unrated. */
+export interface MediaRating {
+	rating: RatingOut | null;
+}
+
 // Compact rating projection (GET /ratings/scores). Two consumers, one fetch:
 // (1) the rating-consistency helper — ships the comparison inputs (anime_uuid,
 // genres, studios, age) + the 11 attribute fields so selection + tiebreak run
@@ -540,6 +545,11 @@ export interface WatchlistOut {
 	anime_title: string;
 	created_at: string;
 	modified_at: string;
+}
+
+/** GET /watchlist/media/{uuid} — the caller's entry, null when not watchlisted. */
+export interface MediaWatchlistEntry {
+	entry: WatchlistOut | null;
 }
 
 /** GET /watchlist/anime/{uuid}?media_uuids=… — an anime's entries plus the media a

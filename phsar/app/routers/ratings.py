@@ -22,7 +22,7 @@ async def upsert_rating(
     return await rating_service.upsert_rating(db, current_user.id, media_uuid, data)
 
 
-@router.get("/media/{media_uuid}", response_model=rating_schema.RatingOut)
+@router.get("/media/{media_uuid}", response_model=rating_schema.MediaRating)
 async def get_rating_for_media(
     media_uuid: UUID,
     db: AsyncSession = Depends(get_db),

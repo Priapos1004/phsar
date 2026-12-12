@@ -307,7 +307,7 @@ can rate.
 
 ### 6.1 Loading
 - Page reads `uuid` param from URL
-- Fetches anime detail (`GET /media/anime/{uuid}`)
+- Fetches anime detail (`GET /media/anime/{uuid}`) and, for a user who isn't a guest, their ratings for its media (`GET /ratings/anime/{uuid}`) in parallel; a failed ratings read fails the page
 - For a signed-in user who isn't a guest, also fetches the anime's place in their ranking (`GET /media/anime/{uuid}/recommendation`), and again after a rating or a watchlist change made on the page
 - While loading: centered "Loading..." pulse animation
 - On error: centered red error message
@@ -396,7 +396,7 @@ can rate.
 
 ### 7.1 Loading
 - Page reads `uuid` param from URL
-- Fetches media detail (`GET /media/{uuid}`) and user rating (`GET /ratings/media/{uuid}`) in parallel
+- Fetches media detail (`GET /media/{uuid}`) and, for a user who isn't a guest, their rating (`GET /ratings/media/{uuid}`) in parallel
 - While loading: centered "Loading..." pulse animation
 - On error: centered red error message
 
@@ -481,7 +481,7 @@ can rate.
 
 ### 8.1 Tab Navigation
 - Two tabs via a `?tab=` query param: **Ratings** (`ratings`, default) and **Statistics** (`stats`). An unknown/missing value falls back to `ratings`.
-- Page-level states cover both tabs: a loading state while the fetch is in flight, an error state with a retry button on failure, and an empty state ("You haven't rated anything yet" → link to Browse) when the user has no ratings.
+- Page-level states cover both tabs: a loading state while the fetch is in flight, an error state with a retry button on failure, and an empty state ("You haven't rated anything yet" → link to Browse) when the user has no ratings. A guest gets a muted note per tab instead (can't rate / no rating statistics), and the page fetches nothing.
 - Filter state survives a hard refresh, a browser back/forward, and a round-trip to an anime or media detail page (open a card, press back — the genre filter is still applied, and you land back on the card, per 7.6). Switching between the two tabs preserves it. Leaving `/ratings` for any *other* page (search, settings, the watchlist) resets the value filters, keeping the chosen view, grain and stats section. State is per browser tab and is discarded on logout or a user switch.
 
 ### 8.2 Ratings List Tab
@@ -505,7 +505,7 @@ The charts replay their build-up animation every time you open the tab, not just
 
 ## 9. Watchlist Page
 
-`/watchlist` is your plan-to-watch hub (v0.15.0). It's media-level under the hood but the UI groups entries by **lists** ("list" is the user-facing term for a tag). Restricted (guest) users see a "Watchlists aren't available for guest accounts" notice instead — they can't write watchlists.
+`/watchlist` is your plan-to-watch hub (v0.15.0). It's media-level under the hood but the UI groups entries by **lists** ("list" is the user-facing term for a tag). Restricted (guest) users keep the tabs, but each shows a muted note of what an own account would offer (can't save to a watchlist / can't create lists / no watchlist statistics) instead of its content, and the page fetches nothing.
 
 ### 9.1 Tab Navigation
 - Tabs via a `?tab=` query param: **Watchlists** (`watchlists`, default — your entries), **Statistics** (`stats`) and **Lists** (`tags` — list management). An unknown/missing value falls back to `watchlists`.
@@ -805,8 +805,8 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 | `/media/{uuid}` | GET | Media detail page load |
 | `/ratings/scores` | GET | The `/ratings` page, the watchlist Statistics subtab, and the rating-consistency panel — one shared session-cached fetch (`ratingScores` store), invalidated by any rating write |
 | `/ratings/coverage` | GET | `/search` (anime view), `/ratings` and `/browse` on mount, when stale — per-anime rated state, the caller's score for it and that score's rank among theirs: the card marking (5.3) reads the tier, and every personal figure the Galaxy shows (3d) reads them |
-| `/ratings/media/{uuid}` | GET | Media detail page load (fetch user's rating) |
-| `/ratings/anime/{uuid}` | GET | Anime detail page load (fetch user's ratings for all media) |
+| `/ratings/media/{uuid}` | GET | Media detail page load (the user's rating, `null` when unrated). Not for a guest |
+| `/ratings/anime/{uuid}` | GET | Anime detail page load (the user's ratings for all media). Not for a guest |
 | `/ratings/media/{uuid}` | PUT | Create or update a rating |
 | `/ratings/{uuid}/rewatch` | POST | Log a rewatch (increments watch count) |
 | `/ratings/bulk` | PUT | Bulk rate selected media from anime detail |
@@ -822,7 +822,7 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 | `/watchlist/tags/{uuid}` | DELETE | Watchlist Lists tab (delete a non-default list; `?reassign_entries=` moves entries to the default list vs cascade) |
 | `/watchlist/tags/{uuid}/empty` | POST | Watchlist Lists tab (clear a list's entries, keep the list) |
 | `/watchlist/items` | GET | Watchlist page load (all entries, wide projection for the list + grid) |
-| `/watchlist/media/{media_uuid}` | GET | WatchlistDialog (load the existing entry, if any) |
+| `/watchlist/media/{media_uuid}` | GET | WatchlistDialog (the existing entry, `entry: null` when not listed) |
 | `/watchlist/media/{media_uuid}` | PUT | Media page / dialog (create or update a watchlist entry) |
 | `/watchlist/media/{media_uuid}` | DELETE | Media page / dialog (remove a watchlist entry) |
 | `/watchlist/anime/{anime_uuid}` | GET | BulkWatchlistDialog (prefill: this anime's entries + which media of the selection, passed as `media_uuids`, a bulk note lands on) |
@@ -895,7 +895,6 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 | Media detail load failure | Red error message centered on page |
 | Rating save failure | Red error message below rating form |
 | Rating delete failure | Red error message below rating card |
-| Rating fetch returns 404 | No rating displayed (expected for unrated media) |
 | Account deletion wrong password | "Invalid password." error below form |
 | Account deletion network failure | "Failed to delete account." error below form |
 | Any API call returns 503 `{maintenance: true}` | Token cleared, `maintenanceRefresh` bumped (so the global banner refetches in ms), hard-navigate to `/login` if not already there. The sticky global banner conveys the state. |

@@ -103,6 +103,11 @@ Extend `PhsarBaseError` with a `status_code` class attribute — one handler in
 `main.py` reads it. `PermanentPhsarError` marks a failure non-retryable, which is
 what stops the job bell offering retry on a deterministic failure.
 
+**An expected absence is an answer, not an error.** A read whose subject may not exist
+yet, such as the caller's rating of a media, returns 200 with the field null
+(`MediaRating`), never a 404; a 4xx means the request itself is wrong. Null goes inside
+an object, not bare, so the answer can gain a field without a breaking shape change.
+
 ## Name lists sort A→Z ignoring case
 
 Studio, genre and source names reach the UI sorted from two places — SQL `ORDER BY`

@@ -102,7 +102,7 @@ async def upsert_watchlist(
     return await watchlist_service.upsert_watchlist(db, current_user.id, media_uuid, data)
 
 
-@router.get("/media/{media_uuid}", response_model=watchlist_schema.WatchlistOut)
+@router.get("/media/{media_uuid}", response_model=watchlist_schema.MediaWatchlistEntry)
 async def get_watchlist_for_media(
     media_uuid: UUID,
     db: AsyncSession = Depends(get_db),

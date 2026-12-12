@@ -93,6 +93,11 @@ class RatingOut(RatingAttributes):
     model_config = ConfigDict(from_attributes=True)
 
 
+class MediaRating(BaseModel):
+    """`GET /ratings/media/{uuid}`: the caller's rating of one media, null when unrated."""
+    rating: RatingOut | None
+
+
 class RatingScoreItem(RatingAttributes):
     """Compact projection of one of a user's ratings. Two consumers, one query:
 
