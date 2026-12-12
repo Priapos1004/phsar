@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy, onMount } from 'svelte';
+    import { onMount, untrack } from 'svelte';
     import { api, ApiError } from '#lib/api.ts';
     import { Button } from '#lib/components/ui/button/index.ts';
     import * as Card from '#lib/components/ui/card/index.ts';
@@ -14,6 +14,7 @@
     import Check from '@lucide/svelte/icons/check';
     import Download from '@lucide/svelte/icons/download';
     import GitBranch from '@lucide/svelte/icons/git-branch';
+    import LoaderCircle from '@lucide/svelte/icons/loader-circle';
     import Pencil from '@lucide/svelte/icons/pencil';
     import Pin from '@lucide/svelte/icons/pin';
     import PinOff from '@lucide/svelte/icons/pin-off';
@@ -26,7 +27,11 @@
     import { formatBytes, formatShortDateTime } from '#lib/utils/formatString.ts';
     import { addOptimisticJob, backupSaved, bumpJobsRefresh, onBump } from '#lib/stores/jobs.ts';
     import * as cls from '#lib/styles/classes.ts';
-    import type { BackupListResponse, BackupMetadata, BackupSource } from '#lib/types/api.ts';
+    import type { AdminJobResponse, AdminJobsPage, BackupListResponse, BackupMetadata, BackupSource } from '#lib/types/api.ts';
+
+    // The admin page keeps every tab mounted; `visible` stops the poll below while
+    // this one isn't shown (routes/admin/+page.svelte says why).
+    let { visible = true }: { visible?: boolean } = $props();
 
     type SortOption = 'newest' | 'oldest' | 'largest' | 'status';
 
@@ -51,6 +56,15 @@
     let sortBy = $state<SortOption>('newest');
 
     let creating = $state(false);
+    // Any backup job still queued or running, whatever enqueued it, system jobs the
+    // bell never shows included.
+    let activeBackup = $state<AdminJobResponse | null>(null);
+    let backupActive = $derived(activeBackup !== null);
+    let spinnerLabel = $derived(
+        activeBackup?.status === 'queued'
+            ? 'Backup waiting in queue'
+            : `Backup in progress${activeBackup?.stage ? `: ${activeBackup.stage}` : ''}`,
+    );
     let uploading = $state(false);
     let confirmDeleteFilename = $state<string | null>(null);
     let deleting = $state(false);
@@ -58,14 +72,6 @@
     let editingFilename = $state<string | null>(null);
     let editNameInput = $state('');
     let savingName = $state(false);
-
-    // Track the create-button debounce timer so unmount mid-flight doesn't
-    // fire a $state write on a destroyed component.
-    let creatingTimer: ReturnType<typeof setTimeout> | null = null;
-
-    onDestroy(() => {
-        if (creatingTimer !== null) clearTimeout(creatingTimer);
-    });
 
     let restoreFilename = $state<string | null>(null);
     // The row being restored, so the confirm dialog can state its verdict.
@@ -130,13 +136,64 @@
         }
     }
 
-    onMount(refresh);
+    // The check runs on mount even on a hidden tab: it sets the baseline that
+    // a backup succeeding before the tab is first shown is measured against.
+    onMount(() => {
+        void refresh();
+        void checkActive();
+    });
 
-    // The bell bumps `backupSaved` when it observes a newly-succeeded backup
-    // job. Refetch the dump list so the new row appears without a manual
-    // reload. Cron-triggered backups stay invisible to the bell (system
-    // jobs); onMount + sort/refresh pick those up on next visit.
-    $effect(() => onBump(backupSaved, () => void refresh()));
+    let lastCheckAt = 0;
+    let checkSeq = 0;
+    // The succeeded backups among the newest, as of the last check; undefined before
+    // the first one, which the mount's own list fetch covers.
+    let savedKey: string | undefined;
+
+    function progressKey(job: AdminJobResponse | null): string | null {
+        return job && `${job.uuid} ${job.status} ${job.stage}`;
+    }
+
+    async function checkActive() {
+        lastCheckAt = Date.now();
+        const seq = ++checkSeq;
+        try {
+            // Newest first, and the worker takes jobs in order, so an active backup
+            // is always among the newest few.
+            const resp = await api.get<AdminJobsPage>('/admin/jobs?kind=backup&limit=5');
+            // Checks can overlap; an older one's answer would undo a newer one's.
+            if (seq !== checkSeq) return;
+            const next = resp.items.find((j) => j.status === 'queued' || j.status === 'running') ?? null;
+            // A new succeeded backup means a new dump. Watching that rather than the
+            // spinner stopping also catches a backup that started and ended between
+            // two idle checks, which is most nightly ones.
+            const saved = resp.items.filter((j) => j.status === 'succeeded').map((j) => j.uuid).join();
+            if (savedKey !== undefined && saved !== savedKey) void refresh();
+            savedKey = saved;
+            // The bell polls on its own clock; nudge it whenever the backup moves, so
+            // the two never disagree for the length of a poll.
+            if (progressKey(next) !== progressKey(activeBackup)) bumpJobsRefresh();
+            activeBackup = next;
+        } catch {
+            // A missed check leaves the spinner as it was; the next one corrects it.
+        }
+    }
+
+    // Fast while a backup runs, so the stage stays current; slow otherwise, so a
+    // backup the bell never shows still turns up within half a minute. Gated on
+    // `visible` and caught up on elapsed time like AdminJobsLogTab's poll, whose
+    // comment says why.
+    $effect(() => {
+        if (!visible) return;
+        const delay = backupActive ? 1000 : 30000;
+        if (Date.now() - lastCheckAt >= delay) untrack(() => void checkActive());
+        const id = setInterval(() => void checkActive(), delay);
+        return () => clearInterval(id);
+    });
+
+    // The bell bumps `backupSaved` when it observes a newly-succeeded backup job:
+    // check at once, so the spinner drops and the new row appears in the same moment
+    // the bell marks it done rather than at this card's next poll.
+    $effect(() => onBump(backupSaved, () => void checkActive()));
 
     async function handleCreate() {
         if (creating) return;
@@ -163,20 +220,12 @@
                 started_at: null,
                 finished_at: null,
             });
-            // Bump so the bell refetches in ms instead of waiting for its
-            // 30s idle poll.
-            bumpJobsRefresh();
             pushToast("Backup queued. We'll let you know when it's ready.");
+            await checkActive();
         } catch (err) {
             error = err instanceof ApiError ? err.detail : 'Failed to queue backup';
         } finally {
-            // 5s debounce: the POST returns in ms now (was minutes when pg_dump
-            // ran synchronously), so without this a double-click enqueues twice.
-            if (creatingTimer !== null) clearTimeout(creatingTimer);
-            creatingTimer = setTimeout(() => {
-                creating = false;
-                creatingTimer = null;
-            }, 5000);
+            creating = false;
         }
     }
 
@@ -278,9 +327,16 @@
 <Card.Root>
     <Card.Header>
         <div class="flex items-center justify-between flex-wrap gap-2">
-            <h2 class="text-lg font-semibold text-card-foreground">Backups ({backups.length})</h2>
+            <h2 class="flex items-center gap-2 text-lg font-semibold text-card-foreground">
+                Backups ({backups.length})
+                {#if backupActive}
+                    <Tooltip text={spinnerLabel}>
+                        <LoaderCircle class="size-4 animate-spin text-primary" aria-label="Backup in progress" />
+                    </Tooltip>
+                {/if}
+            </h2>
             <div class="flex items-center gap-2">
-                <Button size="sm" onclick={handleCreate} disabled={creating}>
+                <Button size="sm" onclick={handleCreate} disabled={creating || backupActive}>
                     <Plus class="size-4 mr-1" />
                     Create backup
                 </Button>

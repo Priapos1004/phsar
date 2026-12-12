@@ -220,14 +220,17 @@
 		}
 	}
 
+	async function tick() {
+		pollTimer = null;
+		await fetchJobs();
+		await fetchCurationCounts();
+		schedule();
+	}
+
 	function schedule() {
 		if (stopped) return;
 		clearTimer();
-		pollTimer = setTimeout(async () => {
-			await fetchJobs();
-			await fetchCurationCounts();
-			schedule();
-		}, pollDelay);
+		pollTimer = setTimeout(tick, pollDelay);
 	}
 
 	function clearTimer() {
@@ -245,18 +248,18 @@
 	$effect(() => {
 		// Kick off the first fetch immediately on mount; subsequent ticks
 		// follow the active/idle cadence.
-		void (async () => {
-			await fetchJobs();
-			await fetchCurationCounts();
-			schedule();
-		})();
+		void tick();
 		return stopPolling;
 	});
 
-	// /library/add bumps jobsRefresh after a successful POST so the bell
-	// refetches /jobs/mine in tens of milliseconds, not waiting for the 30s
-	// idle poll. onBump skips the initial synchronous fire so this doesn't
-	// double-fetch with the mount-time fetchJobs above.
+	// The timer reads the active/idle delay only when set, so re-arm a waiting
+	// timer whenever the delay changes: a job that turns up active between
+	// ticks would otherwise still wait out the idle delay. A tick in flight
+	// re-arms when done, so arming here as well would let two ticks overlap.
+	$effect(() => {
+		void pollDelay;
+		if (pollTimer !== null) schedule();
+	});
 	$effect(() => onBump(jobsRefresh, () => void fetchJobs()));
 	// Merge/split candidate actions bump curationRefresh so the pinned
 	// reminder drops the resolved item without waiting for the next poll.

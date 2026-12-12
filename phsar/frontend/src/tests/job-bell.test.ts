@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import JobBell from '#lib/components/JobBell.svelte';
 import type { Job } from '#lib/types/api.ts';
+import { job } from './fixtures/job.ts';
 
 vi.mock('#lib/stores/auth.ts', async () => {
 	const { writable } = await import('svelte/store');
@@ -14,22 +15,7 @@ vi.mock('#lib/stores/auth.ts', async () => {
 const SESSION_START = '2020-01-01T00:00:00Z';
 
 function makeJob(overrides: Partial<Job> = {}): Job {
-	return {
-		uuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-		kind: 'user_scrape',
-		version: 1,
-		status: 'queued',
-		payload: { query: 'naruto' },
-		stage: null,
-		items_total: null,
-		items_done: 0,
-		result_summary: null,
-		error_message: null,
-		created_at: '2026-05-09T10:00:00Z',
-		started_at: null,
-		finished_at: null,
-		...overrides,
-	};
+	return job({ payload: { query: 'naruto' }, ...overrides });
 }
 
 describe('JobBell', () => {
@@ -289,6 +275,54 @@ describe('JobBell', () => {
 		await vi.waitFor(() => {
 			expect(fetchMock).toHaveBeenCalledTimes(2);
 		});
+	});
+
+	it('picks the active pace back up after a bump turns up a running job', async () => {
+		let jobs: Job[] = [];
+		const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: () => Promise.resolve(jobs) }));
+		globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+		render(JobBell);
+		await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+		// Idle, so the timer is set 30s out. A job starts and the bell is bumped.
+		jobs = [makeJob({ status: 'running' })];
+		const { bumpJobsRefresh } = await import('#lib/stores/jobs.ts');
+		bumpJobsRefresh();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+
+		// The next poll comes at the active pace, not at the old idle timer.
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(fetchMock).toHaveBeenCalledTimes(3);
+	});
+
+	it('picks the active pace up from an optimistic row, with no bump', async () => {
+		mockJobsResponse([]);
+		render(JobBell);
+		await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+
+		const { addOptimisticJob } = await import('#lib/stores/jobs.ts');
+		addOptimisticJob(makeJob({ status: 'queued' }));
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+	});
+
+	it('never starts a tick while a fetch is still in flight', async () => {
+		// The idle tick's fetch hangs; an optimistic row switches the pace meanwhile.
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve([]) })
+			.mockReturnValue(new Promise(() => {}));
+		globalThis.fetch = fetchMock;
+
+		render(JobBell);
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		const { addOptimisticJob } = await import('#lib/stores/jobs.ts');
+		addOptimisticJob(makeJob({ status: 'queued' }));
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 
 	it('bumps catalogueChanged exactly once per newly-succeeded scrape', async () => {

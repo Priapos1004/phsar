@@ -2,14 +2,12 @@ import { get, writable } from 'svelte/store';
 import type { Job } from '#lib/types/api.ts';
 import { createBumpStore } from '#lib/stores/_bumpStore.ts';
 
-// Anything that enqueues a job bumps this so the bell refetches /jobs/mine
-// immediately, instead of waiting for its 30s idle poll.
+// Anything that enqueues a job, or sees one move, bumps this so the bell
+// refetches /jobs/mine immediately, instead of waiting for its 30s idle poll.
 export const [jobsRefresh, bumpJobsRefresh] = createBumpStore();
 
-// The bell bumps this whenever it observes a newly-succeeded backup job; the
-// admin panel's BackupsCard subscribes and refetches the dump list. Cron
-// backups stay system jobs and never reach the bell — the card's onMount
-// picks those up the next time the admin opens the page.
+// The bell bumps this whenever it observes a newly-succeeded backup job;
+// whatever shows the dump list subscribes.
 export const [backupSaved, bumpBackupSaved] = createBumpStore();
 
 // Merge/Split candidate cards bump this after a successful merge / dismiss

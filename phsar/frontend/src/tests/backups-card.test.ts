@@ -2,8 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import BackupsCard from '#lib/components/BackupsCard.svelte';
-import type { BackupMetadata } from '#lib/types/api.ts';
+import type { AdminJobResponse, BackupMetadata, JobStatus } from '#lib/types/api.ts';
 import { jsonResponse } from './fixtures/response.ts';
+import { adminJob } from './fixtures/job.ts';
 
 vi.mock('#lib/stores/auth.ts', async () => {
 	const { writable } = await import('svelte/store');
@@ -28,6 +29,46 @@ function makeBackup(overrides: Partial<BackupMetadata> = {}): BackupMetadata {
 		...overrides,
 	};
 }
+
+function makeJob(overrides: Partial<AdminJobResponse> = {}): AdminJobResponse {
+	return adminJob({
+		uuid: '44444444-4444-4444-4444-444444444444',
+		kind: 'backup',
+		status: 'running',
+		...overrides,
+	});
+}
+
+function jobsPage(items: AdminJobResponse[]) {
+	return { items, total: items.length, limit: 5, offset: 0 };
+}
+
+type FetchMock = ReturnType<typeof vi.fn>;
+
+/** `/admin/jobs` answers with whatever `items()` returns at the time; the dump list is empty. */
+function mockJobs(items: () => AdminJobResponse[]): FetchMock {
+	const fetchMock = vi.fn(async (url: string) =>
+		jsonResponse(String(url).includes('/admin/jobs') ? jobsPage(items()) : backupList([])),
+	);
+	globalThis.fetch = fetchMock as typeof fetch;
+	return fetchMock;
+}
+
+function posts(fetchMock: FetchMock) {
+	return fetchMock.mock.calls.filter(
+		([, init]) => (init as RequestInit | undefined)?.method?.toUpperCase() === 'POST',
+	);
+}
+
+function jobPolls(fetchMock: FetchMock): number {
+	return fetchMock.mock.calls.filter(([url]) => String(url).includes('/admin/jobs')).length;
+}
+
+function listFetches(fetchMock: FetchMock): number {
+	return fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/admin/backups')).length;
+}
+
+const spinner = () => screen.queryByLabelText('Backup in progress');
 
 describe('BackupsCard', () => {
 	const originalFetch = globalThis.fetch;
@@ -76,9 +117,7 @@ describe('BackupsCard', () => {
 			);
 		});
 
-		const postCalls = fetchMock.mock.calls.filter(
-			([_, init]) => (init as RequestInit | undefined)?.method?.toUpperCase() === 'POST',
-		);
+		const postCalls = posts(fetchMock);
 		expect(postCalls).toHaveLength(1);
 		expect(String(postCalls[0][0])).toMatch(/\/admin\/backups$/);
 
@@ -91,68 +130,171 @@ describe('BackupsCard', () => {
 		});
 	});
 
-	it('debounces double-clicks within the 5-second window', async () => {
-		vi.useFakeTimers();
-
+	it('holds Create off while the backup it queued is pending, nudging the bell once', async () => {
+		let queued = false;
 		const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
 			const method = (init?.method ?? 'GET').toUpperCase();
 			if (String(url).endsWith('/admin/backups') && method === 'POST') {
+				queued = true;
 				return jsonResponse({ job_uuid: '22222222-2222-2222-2222-222222222222' }, 202);
 			}
-			return jsonResponse(backupList([]));
-		});
-		globalThis.fetch = fetchMock as typeof fetch;
-
-		render(BackupsCard);
-		// Initial GET fires from onMount — let the microtask queue drain so the
-		// component reaches its idle state before the first click.
-		await vi.runOnlyPendingTimersAsync();
-		const button = await vi.waitFor(() => screen.getByText('Create backup'));
-
-		await fireEvent.click(button);
-		await fireEvent.click(button);
-		// Allow any pending microtasks to settle (the POST promise resolves
-		// synchronously via the mock, but the setTimeout(5000) is the gate).
-		await vi.runOnlyPendingTimersAsync();
-
-		let postCalls = fetchMock.mock.calls.filter(
-			([_, init]) => (init as RequestInit | undefined)?.method?.toUpperCase() === 'POST',
-		);
-		expect(postCalls).toHaveLength(1);
-
-		// Advance past the 5-second debounce; the button re-enables and a
-		// third click should land.
-		await vi.advanceTimersByTimeAsync(5_100);
-		await fireEvent.click(button);
-		await vi.runOnlyPendingTimersAsync();
-
-		postCalls = fetchMock.mock.calls.filter(
-			([_, init]) => (init as RequestInit | undefined)?.method?.toUpperCase() === 'POST',
-		);
-		expect(postCalls).toHaveLength(2);
-	});
-
-	it('bumps jobsRefresh after a successful enqueue so the bell picks it up immediately', async () => {
-		const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-			const method = (init?.method ?? 'GET').toUpperCase();
-			if (String(url).endsWith('/admin/backups') && method === 'POST') {
-				return jsonResponse({ job_uuid: '33333333-3333-3333-3333-333333333333' }, 202);
+			if (String(url).includes('/admin/jobs')) {
+				return jsonResponse(jobsPage(queued ? [makeJob({ status: 'queued' })] : []));
 			}
 			return jsonResponse(backupList([]));
 		});
 		globalThis.fetch = fetchMock as typeof fetch;
-
-		const { get } = await import('svelte/store');
 		const { jobsRefresh } = await import('#lib/stores/jobs.ts');
 		const baseline = get(jobsRefresh);
 
 		render(BackupsCard);
-		const button = await vi.waitFor(() => screen.getByText('Create backup'));
-		await fireEvent.click(button);
+		const button = await vi.waitFor(() => screen.getByRole('button', { name: /Create backup/ }));
 
-		// Without the bump, the bell would wait up to 30s for its idle poll
-		// to surface the new queued row.
-		await vi.waitFor(() => expect(get(jobsRefresh)).toBe(baseline + 1));
+		await fireEvent.click(button);
+		await fireEvent.click(button);
+		await vi.waitFor(() => expect(spinner()).toBeInTheDocument());
+		// Once the request's own guard has lifted, only the pending backup holds
+		// Create off. Asserted on the attribute: jsdom runs a disabled button's
+		// click handler, which a browser never does.
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(button).toBeDisabled();
+
+		expect(posts(fetchMock)).toHaveLength(1);
+		// Without the nudge the bell would wait out its idle poll to show the
+		// queued row; a second one would cost the bell a duplicate fetch.
+		expect(get(jobsRefresh)).toBe(baseline + 1);
+	});
+
+	it('shows a running backup, polls it each second, and refetches the list when it ends', async () => {
+		vi.useFakeTimers();
+		let status: JobStatus = 'running';
+		const fetchMock = mockJobs(() => [makeJob({ status, stage: 'Dumping' })]);
+
+		// A backup already running when the page loads, enqueued from anywhere.
+		const { bumpBackupSaved, jobsRefresh } = await import('#lib/stores/jobs.ts');
+		const bellNudges = get(jobsRefresh);
+		render(BackupsCard);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(spinner()).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: /Create backup/ })).toBeDisabled();
+		const listFetchesWhileRunning = listFetches(fetchMock);
+		// Seeing the backup nudges the bell; an unchanged tick does not.
+		expect(get(jobsRefresh)).toBe(bellNudges + 1);
+
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(jobPolls(fetchMock)).toBe(2);
+		expect(get(jobsRefresh)).toBe(bellNudges + 1);
+
+		status = 'succeeded';
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(spinner()).not.toBeInTheDocument();
+		expect(screen.getByRole('button', { name: /Create backup/ })).toBeEnabled();
+		expect(listFetches(fetchMock)).toBe(listFetchesWhileRunning + 1);
+		// …and so does seeing it end, so the bell marks it done in the same moment.
+		expect(get(jobsRefresh)).toBe(bellNudges + 2);
+
+		// The bell then reports the same backup saved: nothing new to fetch.
+		bumpBackupSaved();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(listFetches(fetchMock)).toBe(listFetchesWhileRunning + 1);
+
+		// Idle again: back to the slow poll.
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(jobPolls(fetchMock)).toBe(4);
+	});
+
+	it('reloads the list for a backup that started and ended between two idle checks', async () => {
+		vi.useFakeTimers();
+		let items: AdminJobResponse[] = [];
+		const fetchMock = mockJobs(() => items);
+
+		render(BackupsCard);
+		await vi.advanceTimersByTimeAsync(0);
+		const listFetchesBefore = listFetches(fetchMock);
+
+		// The nightly backup, a few seconds long, came and went unseen.
+		items = [makeJob({ status: 'succeeded' })];
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(spinner()).not.toBeInTheDocument();
+		expect(listFetches(fetchMock)).toBe(listFetchesBefore + 1);
+	});
+
+	it('ignores an older check that answers after a newer one', async () => {
+		vi.useFakeTimers();
+		const running = jobsPage([makeJob({ stage: 'Dumping' })]);
+		const answers: ((body: unknown) => void)[] = [];
+		const fetchMock = vi.fn(async (url: string) => {
+			if (!String(url).includes('/admin/jobs')) return jsonResponse(backupList([]));
+			if (jobPolls(fetchMock) === 1) return jsonResponse(running);
+			return new Promise<Response>((resolve) => answers.push((body) => resolve(jsonResponse(body))));
+		});
+		globalThis.fetch = fetchMock as typeof fetch;
+		const { bumpBackupSaved } = await import('#lib/stores/jobs.ts');
+
+		render(BackupsCard);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(spinner()).toBeInTheDocument();
+
+		await vi.advanceTimersByTimeAsync(1000); // the poll's check, left hanging
+		bumpBackupSaved(); // a newer check, from the bell
+		await vi.advanceTimersByTimeAsync(0);
+		expect(answers).toHaveLength(2);
+
+		answers[1](jobsPage([makeJob({ status: 'succeeded' })]));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(spinner()).not.toBeInTheDocument();
+		answers[0](running);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(spinner()).not.toBeInTheDocument();
+	});
+
+	it('fetches nothing extra when the admin flicks away and back while idle', async () => {
+		vi.useFakeTimers();
+		const fetchMock = mockJobs(() => []);
+
+		const { rerender } = render(BackupsCard, { props: { visible: true } });
+		await vi.advanceTimersByTimeAsync(0);
+		await rerender({ visible: false });
+		await vi.advanceTimersByTimeAsync(2000);
+		await rerender({ visible: true });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(jobPolls(fetchMock)).toBe(1);
+	});
+
+	it('picks up a backup started elsewhere on its idle poll', async () => {
+		vi.useFakeTimers();
+		let items: AdminJobResponse[] = [];
+		const fetchMock = mockJobs(() => items);
+
+		render(BackupsCard);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(jobPolls(fetchMock)).toBe(1);
+
+		// The nightly backup: a system job, so nothing on this page enqueued it.
+		items = [makeJob({ stage: 'Dumping' })];
+		await vi.advanceTimersByTimeAsync(29_000);
+		expect(spinner()).not.toBeInTheDocument();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(spinner()).toBeInTheDocument();
+	});
+
+	it('stops polling while its tab is hidden, and checks again on return', async () => {
+		vi.useFakeTimers();
+		const fetchMock = mockJobs(() => [makeJob({ stage: 'Dumping' })]);
+
+		const { rerender } = render(BackupsCard, { props: { visible: true } });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(jobPolls(fetchMock)).toBe(1);
+
+		await rerender({ visible: false });
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(jobPolls(fetchMock)).toBe(1);
+
+		await rerender({ visible: true });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(jobPolls(fetchMock)).toBe(2);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(jobPolls(fetchMock)).toBe(3);
 	});
 
 	it('pins the is_current row to the top of the newest-first sort even when older', async () => {
@@ -284,29 +426,39 @@ describe('BackupsCard', () => {
 		expect(screen.queryByText('schema outdated')).not.toBeInTheDocument();
 	});
 
-	it('refreshes the dump list when backupSaved is bumped', async () => {
-		let getCount = 0;
-		const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-			const method = (init?.method ?? 'GET').toUpperCase();
-			if (String(url).endsWith('/admin/backups') && method === 'GET') {
-				getCount += 1;
-				return jsonResponse(backupList(getCount === 1 ? [] : [makeBackup()]));
-			}
-			return jsonResponse({});
-		});
-		globalThis.fetch = fetchMock as typeof fetch;
+	it('drops the spinner as soon as the bell reports the backup saved', async () => {
+		vi.useFakeTimers();
+		let status: JobStatus = 'running';
+		const fetchMock = mockJobs(() => [makeJob({ status, stage: 'Applying retention' })]);
 
 		render(BackupsCard);
-		// Initial onMount fetch.
-		await vi.waitFor(() => expect(getCount).toBe(1));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(spinner()).toBeInTheDocument();
+		const listFetchesBefore = listFetches(fetchMock);
 
+		// Between this card's polls, the bell sees the backup succeed.
+		status = 'succeeded';
 		const { bumpBackupSaved } = await import('#lib/stores/jobs.ts');
 		bumpBackupSaved();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(spinner()).not.toBeInTheDocument();
+		expect(listFetches(fetchMock)).toBe(listFetchesBefore + 1);
+	});
 
-		// The bump triggers a second GET; the new dump's filename appears.
-		await vi.waitFor(() => expect(getCount).toBe(2));
-		await vi.waitFor(() => {
-			expect(screen.getByText('phsar-2026-05-09T10-00-00Z.dump')).toBeInTheDocument();
-		});
+	it('reloads the list for a backup the bell saw end before the tab was first shown', async () => {
+		vi.useFakeTimers();
+		let items: AdminJobResponse[] = [];
+		const fetchMock = mockJobs(() => items);
+
+		render(BackupsCard, { props: { visible: false } });
+		await vi.advanceTimersByTimeAsync(0);
+		const listFetchesBefore = listFetches(fetchMock);
+
+		// A retry from the bell, while the admin is on another tab.
+		items = [makeJob({ status: 'succeeded' })];
+		const { bumpBackupSaved } = await import('#lib/stores/jobs.ts');
+		bumpBackupSaved();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(listFetches(fetchMock)).toBe(listFetchesBefore + 1);
 	});
 });

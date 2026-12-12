@@ -11,6 +11,7 @@ import {
 	rowTintClass,
 } from '#lib/utils/jobSummary.ts';
 import type { AdminJobResponse, JobKind, JobResultSummary, JobStatus } from '#lib/types/api.ts';
+import { adminJob } from './fixtures/job.ts';
 
 function row(over: {
 	kind: JobKind;
@@ -19,23 +20,7 @@ function row(over: {
 	payload?: Record<string, unknown>;
 	result_summary?: JobResultSummary | null;
 }): AdminJobResponse {
-	return {
-		uuid: 'u1',
-		kind: over.kind,
-		version: over.version ?? 1,
-		status: over.status ?? 'succeeded',
-		payload: over.payload ?? {},
-		stage: null,
-		items_total: null,
-		items_done: 0,
-		result_summary: over.result_summary ?? null,
-		error_message: null,
-		created_at: '2026-07-27T00:00:00Z',
-		started_at: null,
-		finished_at: null,
-		requested_by_username: null,
-		parent_job_uuid: null,
-	};
+	return adminJob({ uuid: 'u1', status: 'succeeded', ...over });
 }
 
 describe('payloadSummary — season sweeps', () => {

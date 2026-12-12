@@ -451,6 +451,7 @@ phsar/
 │   │       ├── SpoilerGuardTest.svelte
 │   │       ├── TooltipLinkTest.svelte
 │   │       ├── fixtures/
+│   │       │   ├── job.ts
 │   │       │   ├── jwt.ts
 │   │       │   ├── readiness-cases.json
 │   │       │   ├── response.ts
