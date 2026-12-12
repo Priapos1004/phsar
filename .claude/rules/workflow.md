@@ -19,7 +19,8 @@ beside this file; doc placement lives in `docs.md`.
   options with their trade-offs, and keep asking while answers open new questions. A
   recommendation goes on an option, never in place of the question: a choice stated with
   a reason ("the data supports dropping X") is still made alone. What an implementing
-  subagent had to interpret goes back to the user too.
+  subagent had to interpret goes back to the user too, and so does a review finding
+  whose fix would change a decision, before it is applied.
 - **Read the relevant `docs/features/` doc while planning**, before settling on an
   approach. They don't load automatically (root `CLAUDE.md` indexes them), and they
   are where a subsystem's current behaviour is written down whole — the constraint

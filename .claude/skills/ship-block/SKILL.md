@@ -9,6 +9,10 @@ argument-hint: [optional note about the block being shipped]
 Runs the full review pipeline over everything uncommitted, then stops for approval.
 Never commits on its own — the user approves every commit.
 
+Every finding a step below raises is fixed, skipped with a stated reason, or put to the
+user first as [workflow.md](../../rules/workflow.md) says. The exception is the one-line entries the behaviour reviewer lists below its cut-off: read
+them, and act on one only if it shows a real bug.
+
 ## 0. Scope the block
 
 ```!
@@ -21,9 +25,9 @@ Classify the change set — it decides which steps below apply:
 
 - **Frontend files touched** (`phsar/frontend/**`) → step 1 applies.
 - **Prose-only** — every path ends `.md` **and** no file was added, renamed or
-  deleted → skip step 2 and go to step 3. Running `/update-docs` to commit a
-  docs fix is circular. Adding or removing a file is *not* prose-only whatever
-  its extension: it changes the tree and what other docs must point at.
+  deleted → skip step 3. Running `/update-docs` to commit a docs fix is circular.
+  Adding or removing a file is *not* prose-only whatever its extension: it changes
+  the tree and what other docs must point at.
 - **Anything else** → all steps.
 
 ## 1. Frontend work stops for a human first
@@ -41,66 +45,73 @@ work skips this step because pytest covers correctness; UI has no such net.
 
 Resume at step 2 once the user has looked.
 
-## 2. Update the docs
+## 2. Review the code
+
+Lint opens every round. It takes well under a minute, and a reviewer reading code that
+fails it reports what lint would have. The frontend line shares nothing with the
+others, so run it as its own call in the same message.
+
+```
+(cd phsar && ruff check .)
+(cd phsar && python -m tests.test_readme_schema)   # rewrites README's database diagram from the models
+(cd phsar && pytest -m nodb -q -o log_cli=false)   # builds no database
+(cd phsar/frontend && bun run check && bun run test)   # only when frontend files changed
+```
+
+`ruff check . --fix` takes the mechanical ones. A check of a doc that step 3 owns (the
+endpoint table in `USER_FLOWS.md`, on a renamed route) may fail here: leave it for step
+3, or fix it here on a prose-only block. The rest of `pytest` needs a running database
+container, so it is not here.
+
+Then invoke the **`simplify` skill**. It reviews **documentation prose as well as
+code**.
+
+**Never skip it on diff size.** A "tiny additive change" gets the same pass — the
+review exists to catch what looks obvious to whoever wrote it.
+
+In the same message as `/simplify`'s agents, launch one `Explore` agent told to read
+`.claude/agents/functional-suitability-reviewer.md` and apply it — behaviour: what the
+change gets wrong.
+
+**Pass a rubric by path — never summarise it in the prompt.** Launch its agent on the
+model the rubric's frontmatter names, and never name the rubric as a `subagent_type`
+(see [authoring-rules.md](../../rules/authoring-rules.md)). Give each agent the diff
+path, the repo root, and one sentence on what the change does. Nothing else. The diff
+covers everything uncommitted, untracked files included; regenerate it before every
+launch:
+
+```
+(cd "$(git rev-parse --show-toplevel)" && { git diff HEAD; git ls-files --others --exclude-standard -z | xargs -0 -n1 git diff --no-index /dev/null; true; }) | grep -v '^[-+ ] *--hash=' > <diff path>
+```
+
+Docs wait until this step settles, because review fixes routinely change what they
+would describe.
+
+## 3. Update the docs
 
 Invoke the **`update-docs` skill** via the Skill tool. It owns the target list — do not
 hand-edit docs instead, because it reaches targets a manual CLAUDE.md edit reliably
 misses (the `phsar/README.md` folder tree above all).
 
-Docs come **before** `/simplify`, so that a single simplify pass reviews the new prose
-along with the new code.
-
-## 3. Simplify
-
-Invoke the **`simplify` skill**. It reviews **documentation prose as well as code**.
-
-**Never skip it on diff size.** A "tiny additive change" gets the same pass — the
-review exists to catch what looks obvious to whoever wrote it.
-
 ## 4. Review the prose
 
 `/simplify` weights prose against code-quality angles, so redundancy and decay
-survive it. Launch **one `Explore` agent per rubric below, in parallel** (one
-message, one Agent call each), told to read its rubric and apply it:
+survive it, and the prose step 3 wrote has had no review yet. Launch **one `Explore`
+agent per rubric below, in parallel** (one message, one Agent call each), passed as in
+step 2:
 
 - `.claude/agents/docs-ownership-reviewer.md` — cross-file: who already owns the fact.
 - `.claude/agents/docs-decay-reviewer.md` — in-diff: what will rot unattended.
 
-Each rubric states its own scope; do not re-scope it in the prompt. Scope covers
-docstrings and code comments as well as `.md`, which is why this step lives here
-and not in `/update-docs`.
+Their scope covers docstrings and code comments as well as `.md`, which is why this
+step lives here and not in `/update-docs`.
 
-**Pass the rubric by path — never summarise it in the prompt.** Give each agent the
-diff path, the repo root, and one sentence on what the change does. Nothing else.
+## 5. Lint again
 
-**Read the rubric, don't name it as a `subagent_type`** — see
-[authoring-rules.md](../../rules/authoring-rules.md).
+Run step 2's lint in full, with nothing left for a later step: a fix too small to start
+another round still has to pass it.
 
-Apply their findings like `/simplify`'s: fix, or skip with a stated reason.
-
-## 5. Re-diff the README tree
-
-Steps 3 and 4 can add, rename, split, or delete files that the step-2 docs pass
-never saw. Re-run the tree check from the `update-docs` skill's Process step 1 — it
-owns the command and its ignore list — and diff the result against `phsar/README.md`.
-
-## 6. Lint
-
-```
-(cd phsar && ruff check .)
-(cd phsar && python -m tests.test_readme_schema)   # rewrites README's database diagram from the models
-(cd phsar/frontend && bun run check)   # only when frontend files changed
-```
-
-Fix what surfaces (`ruff check . --fix` for the mechanical ones). Treat findings like
-`/simplify` findings: fix, or skip with a stated reason. Report the result in step 8 —
-CI runs `ruff check .`, and merging red wastes a CI cycle.
-
-`pytest` and `bun run test` are deliberately **not** here: they need a running database
-container, and CI runs them on every push. This step covers only what is fast and
-always available locally.
-
-## 7. Stamp the review marker
+## 6. Stamp the review marker
 
 ```
 cd "$(git rev-parse --show-toplevel)" && .claude/hooks/mark-reviewed.sh
@@ -118,16 +129,27 @@ Last, after every edit above. The marker records the **content hash** of every
 changed file, and `review-gate.sh` refuses a commit whose staged content isn't in it —
 so stamping earlier would vouch for work done afterwards.
 
-## 8. Present the commit plan and stop
+## 7. Present the commit plan and stop
 
 Propose commits as **logical blocks**, with the message for each — see "Commit blocks"
-and "Commit messages" in [.claude/rules/workflow.md](../../rules/workflow.md). State the
-lint result. Then **stop and wait** — the user approves before anything is committed.
+and "Commit messages" in [.claude/rules/workflow.md](../../rules/workflow.md). State
+step 5's lint result. Then **stop and wait** — the user approves before anything is
+committed.
 
 ## Re-entrancy
 
-Fixes made *during* this pipeline are new unreviewed work. If steps 3-6 changed
-anything beyond trivial auto-fixes, re-run from step 2 — never bundle reviewed-A with
-fresh-B into one commit.
+A fix made during this pipeline is new, unreviewed work: never bundle reviewed-A with
+fresh-B into one commit. Where a fix sends the block back depends on what it changes,
+and a fix matching two goes to the earlier step. It goes back only to a step already
+passed; otherwise the pipeline goes on in order.
+
+- **Code, beyond a mechanical auto-fix** → step 1 if it changes what a page shows,
+  else step 2. A refactor that means to keep behaviour counts: that intent is what
+  review checks. So does a comment or docstring whose claim changes, since only step 2
+  checks a claim against the code.
+- **Adds, renames or deletes a file** → step 3, which owns the README tree.
+- **Other prose beyond wording** → step 4.
+
+Every round reviews the whole block: a fix can break what an earlier round passed.
 
 $ARGUMENTS
