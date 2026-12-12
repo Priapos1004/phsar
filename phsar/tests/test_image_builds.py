@@ -2,6 +2,11 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+import yaml
+
+pytestmark = pytest.mark.nodb
+
 REPO = Path(__file__).resolve().parents[2]
 
 
@@ -12,10 +17,10 @@ def test_the_release_rebuilds_every_image_s_last_stage():
     workflow = (REPO / ".github/workflows/build-images.yml").read_text()
     assert re.search(r"^\s*no-cache-filters: runtime$", workflow, re.M)
 
-    dockerfiles = re.findall(r"^\s*dockerfile: \./(\S+)$", workflow, re.M)
-    assert dockerfiles
-    for path in dockerfiles:
-        stages = re.findall(r"^FROM .+$", (REPO / path).read_text(), re.M)
+    # Every Dockerfile an image context can hold, rather than the ones the matrix names
+    # today: a new image is held to this before its first release.
+    for path in [REPO / "phsar/Dockerfile", *REPO.glob("phsar/*/Dockerfile")]:
+        stages = re.findall(r"^FROM .+$", path.read_text(), re.M)
         assert stages[-1].endswith(" AS runtime"), path
 
 
@@ -25,10 +30,14 @@ def test_the_daily_scan_holds_the_deployed_images_to_the_release_gate():
     release = (REPO / ".github/workflows/build-images.yml").read_text()
     scan = (REPO / ".github/workflows/security-scan.yml").read_text()
 
-    built = re.findall(r"^\s*image: (phsar-\S+)$", release, re.M)
-    scanned = re.search(r"^\s*image: \[(.+)\]$", scan, re.M)
-    assert built and scanned
-    assert sorted(built) == sorted(name.strip() for name in scanned[1].split(","))
+    build = yaml.safe_load(release)["jobs"]["build"]
+    matrix = build["strategy"]["matrix"]
+    # The name list is every image built: an `include` entry would add one past it.
+    assert "include" not in matrix
+    ver = next(step for step in build["steps"] if step.get("id") == "ver")
+    assert ver["env"]["IMAGE"] == "phsar-${{ matrix.name }}"
+    scanned = yaml.safe_load(scan)["jobs"]["images"]["strategy"]["matrix"]["image"]
+    assert sorted(f"phsar-{name}" for name in matrix["name"]) == sorted(scanned)
 
     rule = re.compile(r"^\s*((?:only-fixed|severity-cutoff): \S+)$", re.M)
     gate = rule.findall(release)
