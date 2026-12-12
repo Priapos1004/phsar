@@ -62,9 +62,8 @@ jobs:
       frontend: ${{ matrix.name == 'frontend' && format('{0}@{1}', steps.ver.outputs.image, steps.build.outputs.digest) || '' }}
       db: ${{ matrix.name == 'db' && format('{0}@{1}', steps.ver.outputs.image, steps.build.outputs.digest) || '' }}
     steps:
-      # The tag reaches the shell through env, never spliced into the script, and only in
-      # the shape a release tag takes. ghcr.io requires lowercase repository paths, and
-      # github.repository_owner keeps the original casing.
+      # ghcr.io requires lowercase repository paths, and github.repository_owner keeps the
+      # original casing.
       - name: Resolve the tag and the image name
         id: ver
         env:

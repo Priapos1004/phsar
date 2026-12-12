@@ -5,7 +5,7 @@ name: pgvector Pin
 # "## CI" section owns why this is its own workflow.
 
 on:
-  # Off the hour: GitHub delays a run scheduled at minute 0, and under load drops it unseen.
+  # Off the hour: .claude/rules/ci.md owns why.
   schedule:
     - cron: '37 5 * * 1'
   workflow_dispatch:

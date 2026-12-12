@@ -1,7 +1,7 @@
 name: Frontend Check
 
 on:
-  # Scoped on push, whole on pull_request. Root CLAUDE.md's "## CI" section owns why.
+  # Scoped on push, whole on pull_request. .claude/rules/ci.md owns why.
   push:
     paths:
       - 'phsar/frontend/**'

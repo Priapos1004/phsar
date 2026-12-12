@@ -22,6 +22,7 @@ the places below, each with one job.
 | `frontend.md` — runes, tokens, tooltips, dialogs, guests | any frontend source file |
 | `tests.md` — proving a test guards, teardown, what jsdom can't assert | backend or frontend test files |
 | `authoring-rules.md` — how to write a rule, a rubric or a skill, and prove it runs | editing any `.md` under `.claude/` |
+| `ci.md` — triggers, pinning, credentials, event values in scripts, permissions, schedules | any file under `.github/` |
 
 **`.claude/agents/`** — the rubrics a pipeline fans out to, one per reviewer.
 Changing what a review looks for means editing the rubric, not the skill that
@@ -299,16 +300,7 @@ and `POST /admin/jobs/schedule-{sweep,seasonal,upcoming,recommender}?delay_minut
 
 ## CI
 
-Every workflow below that gates a pull request is **scoped on push and whole on pull
-request**: a push runs only the part of the repo it touched, a pull request runs
-everything. The PR side has to stay unfiltered, because a skipped job never reports a
-status and a required check that never reports blocks the merge indefinitely.
-
-A push to a branch that already has a PR therefore runs both — the `concurrency`
-groups cancel superseded runs *within* an event, but push and `pull_request` carry
-different `github.ref` values and so never collapse into each other. That overlap is
-the price of pre-PR feedback. Cancelling is disabled on `main`, where it would leave
-the branch the README badges track sitting on a cancelled status.
+What every workflow has to keep is in [.claude/rules/ci.md](.claude/rules/ci.md).
 
 - **Backend Lint** (`backend-lint.yml`): `ruff check .` in `phsar/`
 - **Backend Tests** (`backend-test.yml`): `mypy` then `pytest` against the database image built from `phsar/db` — the type check lives in this job because it needs SQLAlchemy's and Pydantic's own types, which only this job installs. pytest builds its database by replaying the migration chain and runs **`alembic check`** against it (`.claude/rules/database.md` says what that guards). pytest runs fewer workers than the runner has vCPUs, and the job caches what it would otherwise rebuild every run
@@ -319,20 +311,14 @@ the branch the README badges track sitting on a cancelled status.
 - **pgvector Pin** (`pgvector-pin.yml`): weekly, fails once PGDG carries a newer pgvector build than `phsar/db/Dockerfile` pins. Kept out of Security Scan, so a red run there always means a vulnerability
 - **CodeQL**: GitHub **default setup** — configured in repo settings, with no file in `.github/workflows/`. Alerts are triaged through `/review-comments`. Not a required check, because its context names are GitHub-managed
 
-GitHub stops every scheduled workflow in a public repo after 60 days without activity, and
-fails nothing when it does.
-
-Every action is pinned by commit, and every checkout sets `persist-credentials: false`: no
-job runs `git push`, so none needs the token left behind. Dependabot moves the pins, and
-only those (`.github/dependabot.yml` says why).
-
 **When Security Scan goes red**, reach sets the deadline. A finding the deployed app
 exposes that is known to be exploited, or has a public exploit, is taken up the same day
 and fixed within 72 hours; any other high or critical within 14 days; the rest at the next
 release. A Debian or PGDG fix ships with a patch tag's rebuild (Deployment flow); a library
 fix by recompiling its lock. A finding the app cannot reach gets an exception with its
-reason instead, where each workflow's comment says. These deadlines, the scan cadence and
-Dependabot's follow the 2026 exploitation data in the
+reason instead, where each workflow's comment says, and never a dismissal in the Security
+tab: the scan would still fail, and the reason would live outside the repo. These
+deadlines, the scan cadence and Dependabot's follow the 2026 exploitation data in the
 [v0.16.7 compound doc](compound-docs/2026-12-10-v0.16.7-security.md): recheck them at the
 start of Q2 2027.
 
