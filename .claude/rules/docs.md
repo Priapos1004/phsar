@@ -16,6 +16,7 @@ Ask: **what breaks if this is missing?**
 | Would write code violating an invariant | `.claude/rules/<topic>.md` | when matching files are touched |
 | Couldn't say how a subsystem behaves across the modules it spans | `docs/features/<topic>.md` | read while planning work in that area |
 | Couldn't say what a screen does for the user | `phsar/frontend/USER_FLOWS.md` | read while changing UI behaviour |
+| Couldn't say what a setting does or why it defaults to that value | `phsar/.env.example` (backend), `phsar/frontend/src/env.ts` (frontend) | when configuring |
 | Would re-litigate a settled trade-off | `compound-docs/` | on demand |
 | Describes one module's current shape (a migration describes a transition instead — `database.md`) | docstring, or nearest nested `CLAUDE.md` | with the code |
 | A feature decision not yet built, or the version table | `docs/ROADMAP.md` | on demand |
@@ -29,6 +30,9 @@ feature belongs in both — the same sentence belongs in neither.
 Root `CLAUDE.md` and the READMEs overlap too, on running the project: a README holds
 the steps and commands a person types, root `CLAUDE.md` the same commands for a session
 to run, and anything either says about how something behaves links to that thing's owner.
+
+A setting's entry and the feature doc overlap on a tunable: the entry says what to set and
+why this default, the feature doc owns the mechanism the setting tunes.
 
 A skill holds the **steps** of a procedure, never the invariants it leans on: those stay
 in their rule, which loads with the files it governs, and the skill links to them. A

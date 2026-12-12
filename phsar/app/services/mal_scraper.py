@@ -37,8 +37,8 @@ def _is_transient_mal_error(exc: BaseException) -> bool:
     request will fail the same way, so burning exponential backoff
     just delays the inevitable failure.
 
-    429 is special-cased BECAUSE the client-side rate limiter (1 req/s)
-    leaves little headroom against MAL's undocumented ceiling: a brief
+    429 is special-cased BECAUSE the client-side rate limiter
+    leaves little headroom against MAL's ceiling: a brief
     burst overrun can produce 429 even though our average request rate is
     fine. Limited retry with backoff (capped at 3 attempts by
     _stop_strategy below) bridges a transient rejection. The tight cap is
@@ -356,14 +356,8 @@ def parse_relation_edges(related_anime: list[dict]) -> list[tuple[int, str]]:
 
 
 class MalScraper:
-    # Client-side rate limiter. MAL's official-API limit is undocumented, but
-    # ~1 req/s is safe in practice and matches the sustained ceiling that kept
-    # the old Jikan mirror under 60/min. Because a v2 detail call bundles the
-    # relations (one request per node instead of Jikan's two), effective
-    # throughput already doubled — the interval is the conservative floor.
-    # Lifted to settings so a policy change is an env tweak, not a rebuild.
-    # Class-level so user_scrape and update_sweep share the gate if they
-    # ever overlap.
+    # Client-side rate limiter. Class-level so every MalScraper in the process
+    # shares one gate: the startup relation backfill runs beside the job worker.
     _MIN_REQUEST_INTERVAL_S: float = settings.MAL_MIN_REQUEST_INTERVAL_S
     _rate_lock: asyncio.Lock = asyncio.Lock()
     _last_request_at: float = 0.0

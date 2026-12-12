@@ -169,7 +169,7 @@ instead of failing the run over it. What the queue does with it:
 when MAL is entirely down, since every anime then pays the full retry budget while
 maintenance is held. The dispatcher counts *consecutive* step-1 failures
 categorized `upstream_outage`, resets on any success, and aborts at
-`JOBS_SWEEP_ABORT_AFTER_CONSECUTIVE_FAILURES` (default 10) by raising
+`JOBS_SWEEP_ABORT_AFTER_CONSECUTIVE_FAILURES` by raising
 `TransientUpstreamError`. The abort carries the partial summary gathered so far,
 so the failed job's detail page still shows real counters instead of only a
 banner. A non-upstream failure neither trips nor resets it. Pinned end to end
