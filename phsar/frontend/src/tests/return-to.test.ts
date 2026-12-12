@@ -41,6 +41,7 @@ describe('safeReturnPath', () => {
 		// schemes, so this is `//evil.example` — and the case a "starts with / but
 		// not //" check waves straight through.
 		['a backslash-authority URL', '/\\evil.example/steal'],
+		['a dot segment hiding a protocol-relative path', '/.//evil.example/steal'],
 		['a different scheme on the same host', 'http://phsar.test/ratings'],
 		['a javascript: URL', 'javascript:alert(1)'],
 	])('rejects %s', (_label, raw) => {
@@ -120,6 +121,14 @@ describe('resolveNext', () => {
 	it('drops a path no route matches', async () => {
 		vi.mocked(match).mockResolvedValueOnce(null);
 		expect(await resolveNext(loginWith('/quark'))).toBeNull();
+	});
+
+	it.each([
+		['/health/', '/health'],
+		['/%6Cogin', '/login'],
+	])('drops %s, which the router matches as %s', async (next, id) => {
+		vi.mocked(match).mockResolvedValueOnce({ id, params: {} } as never);
+		expect(await resolveNext(loginWith(next))).toBeNull();
 	});
 
 	it('drops a path the router cannot decode instead of failing the page', async () => {

@@ -123,6 +123,7 @@ docker run --name anime-postgres \
   -e POSTGRES_USER=<DB_USER> -e POSTGRES_PASSWORD=<DB_PASSWORD> \
   -e POSTGRES_DB=<DB_NAME> -v pgdata:/var/lib/postgresql/data \
   -p 5432:5432 -d phsar-db
+# A volume from another Debian release needs README.md's reindex first, or a fresh volume.
 
 # Reset database
 rm phsar/alembic/versions/*.py
@@ -265,11 +266,11 @@ Self-hosted on a Coolify-managed VM. Images are built in GitHub Actions and pull
 - **`phsar/Dockerfile`** — multi-stage backend. CPU-only torch via `requirements-torch.txt`; sentence-transformers model baked into `/opt/st-cache`; runs as non-root `phsar` (UID 1000); `/backups` created and chowned at build time so a bind-mounted host dir matches. `docker/entrypoint.sh` applies Alembic migrations before exec'ing uvicorn.
 - **`phsar/frontend/Dockerfile`** — a Node builder running bun, and a runtime of the adapter-node build and `package.json`, with no `node_modules`.
 - **`phsar/db/Dockerfile`** — the production database: the official PostgreSQL image plus PGDG's pgvector at a pinned version.
-- **`docker-compose.yml`** (repo root) — all three containers; local parity smoke-testing only, not day-to-day dev.
+- **`docker-compose.yml`** (repo root) — all three containers; local parity smoke-testing and the release gate's smoke run, not day-to-day dev.
 
 ### Deployment flow
 
-Tag any commit with `v*` (stable `v0.13.0` or preview `v0.13.0-rc1`) and push. `build-images.yml` tags the images `ghcr.io/priapos1004/phsar-<name>:<tag>` only once all of them pass its release gate (its header says what that checks); a failed run publishes no tag, and its summary says why. In Coolify, point each service at the new image tag and redeploy, the database first. Every build applies Debian's and PGDG's latest fixes, so moving the database each release keeps it patched; its data stays in its volume, so a redeploy is a restart, not a restore.
+Tag any commit with `v*` (stable `v0.13.0` or preview `v0.13.0-rc1`) and push. `build-images.yml` tags the images `ghcr.io/priapos1004/phsar-<name>:<tag>` only once all of them pass its release gate (its header says what that checks); a run the gate fails publishes no tag, and its summary says why. In Coolify, point each service at the new image tag and redeploy, the database first. Every build applies Debian's and PGDG's latest fixes, so moving the database each release keeps it patched; its data stays in its volume, so a redeploy is a restart, not a restore.
 
 Move the backend and frontend to the same tag whenever a release changes an API **response shape** rather than only adding to it. The frontend is typed against the backend's DTOs with no version negotiation between them, so a mixed pair breaks the affected page outright instead of degrading. An addition is safe in one direction only — a frontend reading a new field breaks against the old backend — so deploy the backend before the frontend.
 

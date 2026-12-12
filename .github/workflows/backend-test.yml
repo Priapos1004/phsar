@@ -9,6 +9,7 @@ on:
       # Frontend files a backend test reads — a later pattern re-includes them.
       - 'phsar/frontend/Dockerfile'
       - 'phsar/frontend/USER_FLOWS.md'
+      - 'phsar/frontend/package.json'
       - 'phsar/frontend/src/lib/stores/browseRefinements.ts'
       - 'phsar/frontend/src/lib/utils/ratingLimits.ts'
       - 'phsar/frontend/src/lib/utils/search.ts'

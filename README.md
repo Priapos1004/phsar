@@ -51,6 +51,16 @@ docker run --name anime-postgres \
 
 *Change `animeuser` and `animepass`*
 
+A volume created under a different Debian release than this image's (one the `pgvector/pgvector` image made, for one) needs a reindex before this image uses it; `phsar/db/Dockerfile`'s header says why. Either start from a fresh volume ("Remove local setup" below, then the commands above), or run this once the container is up — `template1` included, which the backend tests create their database from:
+
+```
+docker exec -it anime-postgres psql -U animeuser -d anime_db \
+  -c "REINDEX DATABASE anime_db;" \
+  -c "ALTER DATABASE anime_db REFRESH COLLATION VERSION;" \
+  -c "ALTER DATABASE postgres REFRESH COLLATION VERSION;" \
+  -c "ALTER DATABASE template1 REFRESH COLLATION VERSION;"
+```
+
 Second, you can connect to the postgresql database using [pgadmin4](https://www.pgadmin.org):
 
 - host: localhost

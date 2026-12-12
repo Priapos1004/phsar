@@ -39,12 +39,13 @@ const MAX_RETURN_PATH_LENGTH = 1800;
 /**
  * Validate a raw `next` into a same-origin path, or null.
  *
- * Resolving against `origin` and comparing the result's origin IS the check: it
- * rejects `https://evil.com`, protocol-relative `//evil.com` and the backslash
- * form `/\evil.com` in one step. The last is why a hand-rolled "starts with `/`
+ * Resolving against `origin` and comparing the result's origin rejects
+ * `https://evil.com`, protocol-relative `//evil.com` and the backslash form
+ * `/\evil.com` in one step. The last is why a hand-rolled "starts with `/`
  * but not `//`" test is not enough — for special schemes the URL parser
  * normalises `\` to `/` in the authority position, so `/\evil.com` navigates
- * off-site while passing that test.
+ * off-site while passing that test. The resolved path is held to it instead: dot
+ * segments collapse, so `/.//evil.com` keeps the origin but comes out as `//evil.com`.
  *
  * Whether the path names a real route is `resolveNext`'s question. The boundary here is
  * the origin — a same-origin path can do nothing the user could not do by typing it.
@@ -53,7 +54,7 @@ export function safeReturnPath(raw: string | null | undefined, origin: string): 
 	if (!raw || raw.length > MAX_RETURN_PATH_LENGTH) return null;
 	try {
 		const resolved = new URL(raw, origin);
-		if (resolved.origin !== origin) return null;
+		if (resolved.origin !== origin || resolved.pathname.startsWith('//')) return null;
 		if (NEVER_RETURN_TO.includes(resolved.pathname)) return null;
 		// The hash is dropped rather than carried: no route reads one, and
 		// preserving it would hand back a fragment nothing here validated.
@@ -73,12 +74,18 @@ export type ResolvedNext = string & { readonly __brand: 'ResolvedNext' };
  * matches counts as no `next` everywhere, instead of being promised on the card and then
  * dropped at the landing (`goto` rejects such a path). A path the router
  * cannot decode counts as unmatched rather than failing the page.
+ *
+ * The never-return list is checked again against the route the router matched, because
+ * the router accepts spellings of a path that `safeReturnPath`'s exact compare does not
+ * know (`/health/`, `/%6Cogin`). A route id equals its path only outside a route group,
+ * so those pages stay out of one.
  */
 export async function resolveNext(url: ReadonlyURL): Promise<ResolvedNext | null> {
 	const path = safeReturnPath(url.searchParams.get('next'), url.origin);
 	if (!path) return null;
 	try {
-		return (await match(path)) ? (path as ResolvedNext) : null;
+		const route = await match(path);
+		return route && !NEVER_RETURN_TO.includes(route.id) ? (path as ResolvedNext) : null;
 	} catch {
 		return null;
 	}

@@ -14,6 +14,9 @@
 # JOBS_SWEEP_MAX_PER_RUN — silently does nothing, which is the one thing
 # compose-parity exists to catch. The `environment:` block still wins over it, so
 # the container-specific overrides below (DB_HOST above all) stay authoritative.
+#
+# build-images.yml's release gate starts every tag's images through this file, so a change
+# that stops the stack starting fails the next tag.
 
 name: phsar
 

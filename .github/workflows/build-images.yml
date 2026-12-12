@@ -7,8 +7,8 @@ name: Build & Push Images
 #
 # All or nothing: each image is pushed untagged, by digest, and scanned from the
 # registry, and the release job tags the images only once every scan has passed and all
-# have started together. A tag therefore never names an image that failed either,
-# and never names one release's backend beside another's frontend.
+# have started together. A tag therefore never names an image that failed either; the
+# tag step says what a run that fails while tagging leaves.
 #
 # A scan exception is an `ignore` entry (`vulnerability`, `reason`) in a .grype.yaml at the
 # repo root, which security-scan.yml's image scan reads too. Grype's rules carry no
@@ -157,7 +157,9 @@ jobs:
 
       # The scanned images, started as production starts them, on the example env's
       # placeholder secrets. `--wait` holds until every container reports healthy, which
-      # for the backend and the frontend is their own HEALTHCHECK on /health.
+      # for the backend and the frontend is their own HEALTHCHECK on /health. /health renders
+      # no page, so the curl fetches /login: a missing package can fail only the pages that
+      # load it (frontend.md, "Every package is a devDependency").
       - name: Smoke run
         run: |
           cp phsar/.env.example .env
@@ -169,6 +171,7 @@ jobs:
           EOF
           docker compose pull -q
           docker compose up --no-build --wait --wait-timeout 300
+          curl -fsS -o /dev/null http://localhost:3000/login
 
       - name: Smoke run logs
         if: failure()
@@ -179,9 +182,12 @@ jobs:
       # Stable tags (no hyphen, e.g. v0.13.0) also publish :latest so Coolify can pin to
       # :latest and auto-pull on redeploy. Preview tags (v0.13.0-rc1) never overwrite
       # :latest — so a preview build can't silently ship to prod.
+      #
+      # One registry call per image, in deploy order, so a run that fails partway leaves
+      # only a mix a deploy passes through too. Rerunning the job finishes it.
       - name: Tag the images
         run: |
-          for ref in "$BACKEND" "$FRONTEND" "$DB"; do
+          for ref in "$DB" "$BACKEND" "$FRONTEND"; do
             tags=(-t "${ref%@*}:$TAG")
             [[ "$TAG" == *-* ]] || tags+=(-t "${ref%@*}:latest")
             docker buildx imagetools create "${tags[@]}" "$ref"

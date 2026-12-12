@@ -24,8 +24,8 @@ paths: "phsar/frontend/**"
   this, the `.js` imports `shadcn-svelte add` writes included.
 - **Every package is a devDependency** (`bun add -d`). adapter-node bundles those into
   the build and leaves `dependencies` external, and the image ships no `node_modules`,
-  so a package under `dependencies` passes every check and fails the container at
-  startup. `dev-dependencies.test.ts` holds this.
+  so a package under `dependencies` passes the build and fails in the container: at
+  startup, or only on the pages that load it. `dev-dependencies.test.ts` holds this.
 
 ## An animated `color-mix()` can vanish from the production bundle
 

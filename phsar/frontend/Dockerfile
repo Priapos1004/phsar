@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
 
-# Every stage's base image. Keep in step with `engines.node` in package.json.
+# Every stage's base image, held to `engines.node` by phsar/tests/test_image_builds.py.
 ARG NODE_MAJOR=26
 
 # ---------- Builder ----------
-# Node runs the build, as it runs the app; bun only installs. Keep the tag below in step
-# with `packageManager` in package.json.
+# Node runs the build, as it runs the app; bun only installs. Its tag is held to
+# `packageManager` by phsar/tests/test_image_builds.py.
 FROM node:${NODE_MAJOR}-slim AS builder
-COPY --from=oven/bun:1.4.5-slim /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 /usr/local/bin/bun /usr/local/bin/bun
 
 WORKDIR /build
 

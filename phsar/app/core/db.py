@@ -8,8 +8,10 @@ DATABASE_URL = (
 )
 
 # pool_pre_ping: a database restart, which every release brings, leaves each pooled connection
-# dead. The ping at checkout replaces a dead one instead of failing whatever drew it, for three
-# round trips per checkout: SQLAlchemy's asyncpg adapter pings inside a BEGIN and ROLLBACK.
+# dead. Without the ping, the request that draws the first one fails, and only then does
+# SQLAlchemy discard the rest; with it, a dead one is replaced at checkout, and only a request
+# in flight across the restart fails. It costs three round trips per checkout: SQLAlchemy's
+# asyncpg adapter pings inside a BEGIN and ROLLBACK.
 engine = create_async_engine(DATABASE_URL, echo=settings.DEBUG, pool_pre_ping=True)
 
 # async_sessionmaker rather than sessionmaker(class_=AsyncSession): the latter's
