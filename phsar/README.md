@@ -315,7 +315,9 @@ phsar/
 │   │   │   │   ├── WatchlistBookmarkButton.svelte
 │   │   │   │   ├── WatchlistBookmarkIcon.svelte
 │   │   │   │   ├── WatchlistDialog.svelte
+│   │   │   │   ├── WatchlistMarker.svelte
 │   │   │   │   ├── WatchlistTagSelect.svelte
+│   │   │   │   ├── WatchlistTooltipBody.svelte
 │   │   │   │   ├── watchlist/       # /watchlist page (list + tag management)
 │   │   │   │   │   ├── TagColorPicker.svelte
 │   │   │   │   │   ├── WatchlistCard.svelte

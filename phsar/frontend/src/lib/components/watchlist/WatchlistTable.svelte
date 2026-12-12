@@ -6,6 +6,7 @@
 	import { rowClickNavigate } from '#lib/utils/navigation.ts';
 	import { priorityLabel, PRIORITY_ACCENT, tagGradient, joinNoteTexts, READY_BADGE } from '#lib/utils/watchlist.ts';
 	import Tooltip from '#lib/components/Tooltip.svelte';
+	import WatchlistTooltipBody from '#lib/components/WatchlistTooltipBody.svelte';
 	import * as cls from '#lib/styles/classes.ts';
 	import { watchtimeDisplay, type WatchlistRow, type WatchlistSortKey } from '#lib/utils/watchlistStats.ts';
 
@@ -58,7 +59,8 @@
 				<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
 				<tr data-focus-uuid={row.detailUuid} class="group border-b border-border/60 last:border-0 hover:bg-muted/40 transition-colors cursor-pointer" onclick={(e) => rowClickNavigate(e, row.href)}>
 					<td class="px-3 py-2">
-						<Tooltip text={row.tagLabel}>
+						<Tooltip>
+							{#snippet content()}<WatchlistTooltipBody lists={row.lists} />{/snippet}
 							<span class="block size-3.5 rounded-full" style="background:{tagGradient(row.colors)}"></span>
 						</Tooltip>
 					</td>

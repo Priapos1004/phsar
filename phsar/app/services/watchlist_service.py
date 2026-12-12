@@ -285,6 +285,7 @@ async def get_watchlisted_media_tags(db: AsyncSession, user_id: int) -> Watchlis
         WatchlistMediaTag(
             media_uuid=media_uuid, anime_uuid=anime_uuid,
             tag_uuid=tag_uuid, tag_name=tag_name, tag_color=tag_color, priority=priority,
+            added_at=added,
         )
-        for (media_uuid, anime_uuid, tag_uuid, tag_name, tag_color, priority) in rows
+        for (media_uuid, anime_uuid, tag_uuid, tag_name, tag_color, priority, added) in rows
     ])

@@ -608,6 +608,7 @@ export interface WatchlistMediaTag {
 	tag_name: string;
 	tag_color: string;
 	priority: number;
+	added_at: string;
 }
 
 export interface WatchlistMediaTags {

@@ -10,9 +10,8 @@
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import * as cls from '#lib/styles/classes.ts';
 	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
-	import WatchlistBookmarkIcon from '#lib/components/WatchlistBookmarkIcon.svelte';
+	import WatchlistMarker from '#lib/components/WatchlistMarker.svelte';
 	import { visibleMediaSet } from '#lib/stores/spoilerVisibility.ts';
-	import { watchlistTags, watchlistAnimeColors } from '#lib/stores/watchlist.ts';
 	import { ratingCoverage } from '#lib/stores/ratingCoverage.ts';
 	import { COVERAGE_STYLE } from '#lib/utils/ratingCoverage.ts';
 	import type { RelationTypeSummary, MediaTypeSummary } from '#lib/types/api.ts';
@@ -34,6 +33,7 @@
 		relation_types?: RelationTypeSummary[] | null;
 		watchtime?: string | null;
 		imageUrl?: string | null;
+		/** In the anime view, the anime's uuid. */
 		media_uuid: string;
 		/** Media-only: the caller has rated this entry (`MediaSearchResult.is_rated`).
 		 *  The anime grain reads its tier from the coverage store instead — only the
@@ -93,14 +93,6 @@
 	let showStatus = $derived(airing_status === 'Not yet aired' || airing_status === 'Currently Airing' || has_upcoming);
 	// Spoiler: anime cards are always visible; media cards check the frontier store
 	let isCoverVisible = $derived(info_type === 'anime' || $visibleMediaSet.has(media_uuid));
-	// Watchlist indicator colors: a media card maps to its single tag; an anime card
-	// aggregates its watchlisted media's distinct tag colors (solid, or a gradient when
-	// it spans tags). Empty → no bookmark.
-	let watchlistColors = $derived(
-		info_type === 'media'
-			? ($watchlistTags.get(media_uuid) ? [$watchlistTags.get(media_uuid)!.tag_color] : [])
-			: ($watchlistAnimeColors.get(media_uuid) ?? [])
-	);
 	// Rated-coverage marking. An anime card shows how much of the anime is rated (the
 	// store is keyed by anime uuid, which is what `media_uuid` holds in that view);
 	// a media card is binary, so it only ever reaches the base tier.
@@ -216,9 +208,7 @@
 							{/if}
 						</div>
 					</div>
-					{#if watchlistColors.length}
-						<WatchlistBookmarkIcon colors={watchlistColors} iconClass="w-5 h-5" />
-					{/if}
+					<WatchlistMarker grain={info_type} uuid={media_uuid} class="relative" iconClass="w-5 h-5" />
 				</div>
 
 				{#if media_type || relation_type || media_types?.length || relation_types?.length || genres?.length}

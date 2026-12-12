@@ -137,6 +137,7 @@ class WatchlistMediaTag(BaseModel):
     tag_name: str
     tag_color: str
     priority: int
+    added_at: datetime  # `watchlist_dao.added_at`
 
 
 class WatchlistMediaTags(BaseModel):

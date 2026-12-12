@@ -1,10 +1,11 @@
 <script lang="ts">
 	import * as cls from '#lib/styles/classes.ts';
 	import Tooltip from '#lib/components/Tooltip.svelte';
+	import WatchlistTooltipBody from '#lib/components/WatchlistTooltipBody.svelte';
 	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
 	import StickyNote from '@lucide/svelte/icons/sticky-note';
 	import { visibleMediaSet } from '#lib/stores/spoilerVisibility.ts';
-	import { tagGradient, joinNoteTexts, READY_BADGE } from '#lib/utils/watchlist.ts';
+	import { addedLabel, tagGradient, joinNoteTexts, READY_BADGE } from '#lib/utils/watchlist.ts';
 	import { watchtimeDisplay, type WatchlistRow } from '#lib/utils/watchlistStats.ts';
 
 	interface Props {
@@ -49,7 +50,10 @@
 
 			<!-- Tag color (top-left) — absolute wraps the Tooltip so the popup anchors to the dot -->
 			<div class="absolute top-1.5 left-1.5">
-				<Tooltip text={row.tagLabel} insideLink>
+				<Tooltip insideLink>
+					{#snippet content()}
+						<WatchlistTooltipBody lists={row.lists} added={addedLabel(row.addedAt, row.mediaCount > 1)} />
+					{/snippet}
 					<span class="block size-4 rounded-full ring-2 ring-white/60 shadow" style="background:{dotBg}"></span>
 				</Tooltip>
 			</div>

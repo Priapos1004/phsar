@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { watchlistItem as item, NOW } from './fixtures/watchlistItem.ts';
 import { buildWatchlistView, filterByPriority, filterByTags, filterByWatchtime, sortRows, toAnimeRows, toMediaRows, toPriorityBands, watchlistSummary, watchtimeBucket, WATCHTIME_CUTS, watchtimeDisplay, type WatchtimeKey } from '#lib/utils/watchlistStats.ts';
-import { watchtimeTint, WATCHTIME_FILTERS } from '#lib/utils/watchlist.ts';
+import { entriesAddedLabel, listLines, watchtimeTint, WATCHTIME_FILTERS } from '#lib/utils/watchlist.ts';
 import { DEFAULT_WATCHLIST_FILTER, type WatchlistFilterState } from '#lib/stores/watchlistFilter.ts';
 
 const NO_STATUSES = new Map<string, never>();
@@ -22,6 +22,34 @@ describe('filterByTags', () => {
 	it('returns the complement in exclude mode, and all when nothing is selected', () => {
 		expect(filterByTags(items, ['a', 'c'], 'exclude').map((i) => i.tag_uuid)).toEqual(['b']);
 		expect(filterByTags(items, [], 'exclude')).toHaveLength(3);
+	});
+});
+
+// Noon UTC, so the date reads the same in every zone the suite might run in.
+const entry = (tag: string, priority: number, added_at = '2026-03-04T12:00:00Z') =>
+	item({ tag_uuid: tag, tag_name: tag.toUpperCase(), tag_color: `#${tag.repeat(3)}`, priority, added_at });
+
+describe('listLines', () => {
+	it('names one entry with its priority and no count', () => {
+		expect(listLines([entry('a', 2)], true)).toEqual([{ name: 'A', color: '#aaa', detail: ' · Medium priority' }]);
+	});
+
+	it("takes each list's best priority and counts its media, in the order first seen", () => {
+		expect(listLines([entry('b', 3), entry('a', 3), entry('b', 1)], true)).toEqual([
+			{ name: 'B', color: '#bbb', detail: ' · High priority (2)' },
+			{ name: 'A', color: '#aaa', detail: ' · Low priority (1)' },
+		]);
+	});
+
+	it('leaves the priority out for a surface that already shows it', () => {
+		expect(listLines([entry('a', 1), entry('a', 2)], false)).toEqual([{ name: 'A', color: '#aaa', detail: ' (2)' }]);
+	});
+});
+
+describe('entriesAddedLabel', () => {
+	it('dates one entry by itself and several by their earliest', () => {
+		expect(entriesAddedLabel([entry('a', 1)])).toBe('Added Mar 4, 2026');
+		expect(entriesAddedLabel([entry('a', 1), entry('b', 1, '2026-01-12T12:00:00Z')])).toBe('First added Jan 12, 2026');
 	});
 });
 
@@ -107,7 +135,10 @@ describe('toAnimeRows', () => {
 		const a1 = toAnimeRows(items, LANG, NO_STATUSES).find((r) => r.key === 'a1')!;
 		expect(a1.priority).toBe(1);
 		expect(a1.colors).toEqual(['#111', '#222']); // two distinct tags → gradient
-		expect(a1.tagLabel).toBe('2 lists');
+		expect(a1.lists).toEqual([ // the dot's tooltip, a line per list in the colours' order
+			{ name: 'A', color: '#111', detail: ' (1)' },
+			{ name: 'A', color: '#222', detail: ' (1)' },
+		]);
 		expect(a1.spoilerMediaUuid).toBeNull(); // anime covers aren't spoiler-guarded
 	});
 

@@ -8,8 +8,7 @@
 	import { bumpJobsRefresh, catalogueChanged, onBump } from '#lib/stores/jobs.ts';
 	import { pushToast } from '#lib/stores/toast.ts';
 	import { userSettings } from '#lib/stores/userSettings.ts';
-	import { watchlistAnimeColors } from '#lib/stores/watchlist.ts';
-	import WatchlistBookmarkIcon from '#lib/components/WatchlistBookmarkIcon.svelte';
+	import WatchlistMarker from '#lib/components/WatchlistMarker.svelte';
 	import { formatShortDate, resolveTitle } from '#lib/utils/formatString.ts';
 	import { buildDetailHref } from '#lib/utils/navigation.ts';
 	import * as cls from '#lib/styles/classes.ts';
@@ -153,7 +152,6 @@
 						anime.name_jap,
 						nameLanguage,
 					)}
-					{@const bookmarkColors = $watchlistAnimeColors.get(anime.uuid) ?? []}
 					<a
 						href={buildDetailHref('anime', anime.uuid, { from: 'library' })}
 						class="group flex flex-col gap-2 hover:opacity-90 transition"
@@ -173,13 +171,7 @@
 									No cover
 								</div>
 							{/if}
-							{#if bookmarkColors.length > 0}
-								<!-- Watchlist state overlaid on the cover (matches RelatedMediaCarousel).
-								     Anime-level cards → aggregate list colors (gradient when several). -->
-								<div class={cls.coverBookmark}>
-									<WatchlistBookmarkIcon colors={bookmarkColors} iconClass="size-3.5 block" />
-								</div>
-							{/if}
+							<WatchlistMarker grain="anime" uuid={anime.uuid} />
 						</div>
 						<div class="text-xs">
 							<div class="font-medium line-clamp-2">{displayTitle}</div>

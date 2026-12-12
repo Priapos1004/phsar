@@ -179,6 +179,9 @@ async def test_upsert_entry_and_media_tags(client, user_auth_headers, test_media
     items = (await client.get("/watchlist/items", headers=user_auth_headers)).json()
     assert len(items) == 1
     assert items[0]["tag_name"] == "Watchlist"
+    # The bookmark's date is the page's. Presence and agreement only: one transaction's now()
+    # stamps the log and the row alike, so this cannot tell the log's reading from created_at.
+    assert entry["added_at"] == items[0]["added_at"]
 
 
 async def test_get_entry_for_media(client, user_auth_headers, test_media):

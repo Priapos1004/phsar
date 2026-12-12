@@ -227,6 +227,7 @@ describe('watchlist removal offer', () => {
 		tag_name: 'Plan',
 		tag_color: '#000000',
 		priority: 3,
+		added_at: '2026-03-04T12:00:00Z',
 	};
 
 	beforeEach(() => watchlistTags.set(new Map([[listed.media_uuid, listed]])));

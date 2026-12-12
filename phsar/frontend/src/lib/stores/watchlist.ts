@@ -9,28 +9,9 @@ import type { WatchlistMediaTag, WatchlistMediaTags } from '#lib/types/api.ts';
 // store; refreshed on login + after any watchlist mutation.
 export const watchlistTags = writable<Map<string, WatchlistMediaTag>>(new Map());
 
-// anime UUID → its distinct watchlisted tag colors (dedup by tag, preserving first-seen
-// order). One color → a solid bookmark; several → a gradient. Drives the anime-level
-// bookmark on anime search cards + the anime hero (an anime can span multiple tags).
-export const watchlistAnimeColors = derived(watchlistTags, ($map) => {
-	const byAnime = new Map<string, string[]>();
-	const seenTag = new Map<string, Set<string>>();
-	for (const e of $map.values()) {
-		let colors = byAnime.get(e.anime_uuid);
-		let tags = seenTag.get(e.anime_uuid);
-		if (!colors) {
-			colors = [];
-			byAnime.set(e.anime_uuid, colors);
-			tags = new Set();
-			seenTag.set(e.anime_uuid, tags);
-		}
-		if (!tags!.has(e.tag_uuid)) {
-			tags!.add(e.tag_uuid);
-			colors.push(e.tag_color);
-		}
-	}
-	return byAnime;
-});
+// anime UUID → its entries, in the store's order. An anime bookmark's colours and its
+// tooltip's lines both come from them through `listLines`.
+export const watchlistAnimeEntries = derived(watchlistTags, ($map) => Map.groupBy($map.values(), (e) => e.anime_uuid));
 
 // anime UUID → the best priority among its entries (1 is high): the galaxy's Find picks.
 export const watchlistAnimePriority = derived(watchlistTags, ($map) => {

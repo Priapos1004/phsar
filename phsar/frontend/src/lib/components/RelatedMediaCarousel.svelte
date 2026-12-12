@@ -5,9 +5,8 @@
 	import { buildDetailHref, type DetailHrefOptions } from '#lib/utils/navigation.ts';
 	import { userSettings } from '#lib/stores/userSettings.ts';
 	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
-	import WatchlistBookmarkIcon from '#lib/components/WatchlistBookmarkIcon.svelte';
+	import WatchlistMarker from '#lib/components/WatchlistMarker.svelte';
 	import { visibleMediaSet } from '#lib/stores/spoilerVisibility.ts';
-	import { watchlistTags } from '#lib/stores/watchlist.ts';
 	import ScrollRow from '#lib/components/ScrollRow.svelte';
 	import * as cls from '#lib/styles/classes.ts';
 	import type { MediaSibling } from '#lib/types/api.ts';
@@ -80,12 +79,8 @@
 								</div>
 							{/if}
 						</SpoilerGuard>
-						{#if $watchlistTags.get(sibling.uuid)}
-							<!-- Overlaid top-right so it doesn't shift the title alignment below. -->
-							<div class={cls.coverBookmark}>
-								<WatchlistBookmarkIcon colors={[$watchlistTags.get(sibling.uuid)!.tag_color]} iconClass="size-3.5 block" />
-							</div>
-						{/if}
+						<!-- Overlaid top-right so it doesn't shift the title alignment below. -->
+						<WatchlistMarker grain="media" uuid={sibling.uuid} />
 					</div>
 
 					<p class="text-xs font-semibold text-card-foreground line-clamp-2 leading-tight">

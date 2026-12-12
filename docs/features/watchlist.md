@@ -82,7 +82,8 @@ shape on purpose.
   Its `added_at` is the entry's latest `added` in the
   [recommender's log](recommender.md#the-watchlists-history), not the row's `created_at`,
   which a remove and re-add resets, so churn the log merged away keeps the first listing. The
-  export's `watchlist_added_at` reads the same.
+  rest of the app reads an entry's date through the same `added_at()` in `watchlist_dao.py`, so
+  the page, the export and a bookmark's tooltip never disagree.
 - **Readiness inputs travel with the entries**: [readiness.md](readiness.md).
 
 ## Coupling to other subsystems

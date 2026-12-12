@@ -210,8 +210,8 @@
 							     opens the add/edit dialog. Restricted (guest) users see it disabled
 							     (visible-but-inert), so they see what their own account could do. -->
 							<WatchlistBookmarkButton
-								colors={watchlistEntry ? [watchlistEntry.tag_color] : []}
-								tooltip={isRestricted ? "Guest accounts can't use the watchlist" : watchlistEntry ? `On watchlist: ${watchlistEntry.tag_name}` : 'Add to watchlist'}
+								entries={watchlistEntry ? [watchlistEntry] : []}
+								tooltip={isRestricted ? "Guest accounts can't use the watchlist" : 'Add to watchlist'}
 								ariaLabel={watchlistEntry ? 'Edit watchlist entry' : 'Add to watchlist'}
 								onclick={() => (watchlistOpen = true)}
 								disabled={isRestricted}
