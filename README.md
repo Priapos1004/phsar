@@ -3,6 +3,7 @@
 [![Backend Lint](https://github.com/Priapos1004/phsar/actions/workflows/backend-lint.yml/badge.svg?branch=main)](https://github.com/Priapos1004/phsar/actions/workflows/backend-lint.yml)
 [![Backend Tests](https://github.com/Priapos1004/phsar/actions/workflows/backend-test.yml/badge.svg?branch=main)](https://github.com/Priapos1004/phsar/actions/workflows/backend-test.yml)
 [![Frontend Check](https://github.com/Priapos1004/phsar/actions/workflows/frontend-check.yml/badge.svg?branch=main)](https://github.com/Priapos1004/phsar/actions/workflows/frontend-check.yml)
+[![Security Scan](https://github.com/Priapos1004/phsar/actions/workflows/security-scan.yml/badge.svg?branch=main&event=schedule)](https://github.com/Priapos1004/phsar/actions/workflows/security-scan.yml)
 
 Repository for Code of phsar website + backend.
 

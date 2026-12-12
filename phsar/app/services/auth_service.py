@@ -2,6 +2,7 @@ import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 
+import anyio
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +31,20 @@ logger = logging.getLogger(__name__)
 
 user_dao = UserDAO()
 registration_token_dao = RegistrationTokenDAO()
+
+# A hash (its cost is on security.py's `_hasher`) stalls every other request when run on
+# the event loop, and stacks its memory per thread when run uncapped. One at a time in a
+# thread queues a burst instead: a hash already runs more lanes than the VM has cores, so a
+# second at once would only compete for the same cores.
+_hashing = anyio.CapacityLimiter(1)
+
+
+async def _hash_password(password: str) -> str:
+    return await anyio.to_thread.run_sync(get_password_hash, password, limiter=_hashing)
+
+
+async def _verify_password(password: str, hashed_password: str) -> bool:
+    return await anyio.to_thread.run_sync(verify_password, password, hashed_password, limiter=_hashing)
 
 
 async def create_user(db: AsyncSession, username: str, hashed_password: str, role: RoleType) -> Users:
@@ -60,7 +75,7 @@ async def register(user_data: UserCreateWithToken, db: AsyncSession):
     if token_obj.is_expired:
         raise RegistrationTokenExpiredError()
 
-    new_user = await create_user(db, user_data.username, get_password_hash(user_data.password), token_obj.role)
+    new_user = await create_user(db, user_data.username, await _hash_password(user_data.password), token_obj.role)
     token_obj.was_used_for_user_id = new_user.id
     token_obj.used_at = datetime.now(UTC)
 
@@ -73,13 +88,13 @@ async def authenticate(username: str, password: str, db: AsyncSession):
     user = await user_dao.get_by_username(db, username)
 
     hash_to_check = user.hashed_password if user else DUMMY_HASH
-    ok = verify_password(password, hash_to_check)
+    ok = await _verify_password(password, hash_to_check)
 
     if (not ok) or (user is None):
         return None
 
     if needs_rehash(user.hashed_password):
-        new_hash = get_password_hash(password)
+        new_hash = await _hash_password(password)
         try:
             updated = await user_dao.update_password_hash(
                 db, user.id, user.hashed_password, new_hash
@@ -101,7 +116,7 @@ async def authenticate(username: str, password: str, db: AsyncSession):
 
 async def delete_account(user: Users, password: str, db: AsyncSession) -> None:
     """Delete user account after verifying password. DB cascades handle related data."""
-    if not verify_password(password, user.hashed_password):
+    if not await _verify_password(password, user.hashed_password):
         raise InvalidPasswordError()
     await user_dao.delete(db, user)
     await db.commit()

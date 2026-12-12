@@ -13,7 +13,8 @@ from app.exceptions import DecompressionError
 from app.models.users import RoleType
 
 # Argon2id with argon2-cffi's defaults (RFC 9106's low-memory profile). Raising them needs no
-# migration: `needs_rehash` then flags every older hash, and the next login rewrites it.
+# migration: `needs_rehash` then flags every older hash, and the next login rewrites it. At
+# these settings a hash is about 100 ms of CPU and 64 MiB, its lanes on parallel threads.
 _hasher = PasswordHasher()
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
