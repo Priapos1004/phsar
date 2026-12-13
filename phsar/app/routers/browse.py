@@ -78,7 +78,7 @@ async def get_galaxy(
     return await galaxy_service.get_map(db)
 
 
-@router.get("/galaxy/{anime_uuid}/neighbours", response_model=list[GalaxyNeighbourOut])
+@router.get("/galaxy/neighbours", response_model=list[GalaxyNeighbourOut])
 async def get_galaxy_neighbours(
     anime_uuid: UUID,
     db: AsyncSession = Depends(get_db),

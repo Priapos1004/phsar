@@ -28,17 +28,9 @@ pytestmark = pytest.mark.nodb
 
 USER_FLOWS = Path(__file__).resolve().parents[2] / "frontend" / "USER_FLOWS.md"
 
-# A row reads: | `/ratings/media/{uuid}` | PUT | Create or update a rating |
-_ROW = re.compile(r"\|\s*`([^`]+)`\s*\|\s*(GET|POST|PUT|PATCH|DELETE)\s*\|")
-
-
-def _normalise(path: str) -> str:
-    """Drop any query string and blank out path-param names.
-
-    The doc names params for the reader (`{uuid}`) where the route may call them
-    something else (`{anime_uuid}`); only the shape is being compared.
-    """
-    return re.sub(r"\{[^}]*\}", "{}", path.split("?")[0])
+# A row reads: | `/ratings/media?media_uuid=` | PUT | Create or update a rating |
+# The path is captured without its query, which the route table never carries.
+_ROW = re.compile(r"\|\s*`([^`?]+)[^`]*`\s*\|\s*(GET|POST|PUT|PATCH|DELETE)\s*\|")
 
 
 def _table_rows() -> list[str]:
@@ -62,7 +54,7 @@ def _actual_endpoints() -> set[tuple[str, str]]:
     """OpenAPI paths, not `.routes`, which keeps an included router's endpoints nested
     inside it. A route with `include_in_schema=False` drops out here and fails as missing."""
     return {
-        (_normalise(path), method.upper())
+        (path, method.upper())
         for path, operations in create_app().openapi()["paths"].items()
         for method in operations
     }
@@ -86,7 +78,7 @@ def test_documented_endpoints_all_exist():
         "parse, so they are not being checked:\n" + "\n".join(f"  {r}" for r in unparsed)
     )
 
-    documented = {(_normalise(m.group(1)), m.group(2)) for _, m in matches if m}
+    documented = {(m.group(1), m.group(2)) for _, m in matches if m}
     missing = sorted(documented - _actual_endpoints())
     assert not missing, "USER_FLOWS.md section 13 documents endpoints the app does not serve:\n" + "\n".join(
         f"  {method:6} {path}" for path, method in missing

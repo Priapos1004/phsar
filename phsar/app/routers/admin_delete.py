@@ -55,7 +55,7 @@ async def rerun_delete_detection(db: AsyncSession = Depends(get_db)):
 
 
 @router.post(
-    "/delete-candidates/{uuid}/remove",
+    "/delete-candidates/remove",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def remove_delete_candidate(
@@ -78,7 +78,7 @@ async def remove_delete_candidate(
 
 
 @router.post(
-    "/delete-candidates/{uuid}/dismiss",
+    "/delete-candidates/dismiss",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def dismiss_delete_candidate(uuid: UUID, db: AsyncSession = Depends(get_db)):
@@ -96,7 +96,7 @@ async def list_dismissed_delete_candidates(db: AsyncSession = Depends(get_db)):
 
 
 @router.post(
-    "/delete-candidates/{uuid}/delete",
+    "/delete-candidates/delete",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def delete_delete_decision(

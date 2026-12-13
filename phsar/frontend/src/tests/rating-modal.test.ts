@@ -166,7 +166,7 @@ describe('RatingCard', () => {
 
 		// Confirming in the dialog hits the rewatch endpoint
 		await fireEvent.click(screen.getByText('Log rewatch'));
-		expect(api.post).toHaveBeenCalledWith('/ratings/rating-uuid-1/rewatch', {});
+		expect(api.post).toHaveBeenCalledWith('/ratings/rewatch', {}, { params: { rating_uuid: 'rating-uuid-1' } });
 	});
 
 	it('does not offer rewatch for a dropped rating', () => {
@@ -271,7 +271,7 @@ describe('watchlist removal offer', () => {
 		vi.mocked(api.put).mockResolvedValue({ ...mockExistingRating, watch_status: 'dropped' });
 		renderCard({ ...mockExistingRating, watch_status: 'on_hold' });
 		await saveWithStatus('Dropped');
-		await vi.waitFor(() => expect(api.del).toHaveBeenCalledWith('/watchlist/media/media-uuid-1'));
+		await vi.waitFor(() => expect(api.del).toHaveBeenCalledWith('/watchlist/media', { params: { media_uuid: 'media-uuid-1' } }));
 	});
 });
 
@@ -283,7 +283,11 @@ describe('watch history goes with the status', () => {
 		renderCard(mockExistingRating);
 		await saveWithStatus('Dropped');
 		expect(screen.queryByText('Remove your rewatches?')).not.toBeInTheDocument();
-		expect(api.put).toHaveBeenCalledWith('/ratings/media/media-uuid-1', expect.objectContaining({ watch_status: 'dropped' }));
+		expect(api.put).toHaveBeenCalledWith(
+			'/ratings/media',
+			expect.objectContaining({ watch_status: 'dropped' }),
+			{ params: { media_uuid: 'media-uuid-1' } },
+		);
 	});
 
 	it('saves a downgrade that removes rewatches only once confirmed', async () => {
@@ -294,7 +298,11 @@ describe('watch history goes with the status', () => {
 		expect(screen.getByText('Remove your rewatches?')).toBeInTheDocument();
 		expect(screen.getByText(/removes your\s+2 logged rewatches/)).toBeInTheDocument();
 		await fireEvent.click(screen.getByText('Change to On Hold'));
-		expect(api.put).toHaveBeenCalledWith('/ratings/media/media-uuid-1', expect.objectContaining({ watch_status: 'on_hold' }));
+		expect(api.put).toHaveBeenCalledWith(
+			'/ratings/media',
+			expect.objectContaining({ watch_status: 'on_hold' }),
+			{ params: { media_uuid: 'media-uuid-1' } },
+		);
 	});
 
 	it('deletes the watch history with the rating, offering no way to keep it', async () => {
@@ -305,6 +313,6 @@ describe('watch history goes with the status', () => {
 		expect(screen.getByText(/including its 3 recorded watches/)).toBeInTheDocument();
 		expect(screen.queryByRole('checkbox')).toBeNull();
 		await fireEvent.click(screen.getByText('Delete rating'));
-		expect(api.del).toHaveBeenCalledWith('/ratings/rating-uuid-1');
+		expect(api.del).toHaveBeenCalledWith('/ratings', { params: { rating_uuid: 'rating-uuid-1' } });
 	});
 });

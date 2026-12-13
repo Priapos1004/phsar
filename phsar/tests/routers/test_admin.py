@@ -145,7 +145,7 @@ async def test_delete_unused_token(client, admin_auth_headers):
     token_entry = next(t for t in list_resp.json() if t["token"] == token_str)
 
     # Delete it
-    del_resp = await client.delete(f"{TOKENS_URL}/{token_entry['uuid']}", headers=admin_auth_headers)
+    del_resp = await client.delete(f"{TOKENS_URL}?uuid={token_entry['uuid']}", headers=admin_auth_headers)
     assert del_resp.status_code == 204
 
     # Verify it's gone
@@ -175,25 +175,25 @@ async def test_delete_used_token_fails(client, admin_auth_headers):
     token_entry = next(t for t in list_resp.json() if t["token"] == reg_token)
 
     # Attempt delete — should fail
-    del_resp = await client.delete(f"{TOKENS_URL}/{token_entry['uuid']}", headers=admin_auth_headers)
+    del_resp = await client.delete(f"{TOKENS_URL}?uuid={token_entry['uuid']}", headers=admin_auth_headers)
     assert del_resp.status_code == 400
 
 
 @pytest.mark.asyncio
 async def test_delete_invalid_uuid_format(client, admin_auth_headers):
-    resp = await client.delete(f"{TOKENS_URL}/not-a-uuid", headers=admin_auth_headers)
+    resp = await client.delete(f"{TOKENS_URL}?uuid=not-a-uuid", headers=admin_auth_headers)
     assert resp.status_code == 422
 
 
 @pytest.mark.asyncio
 async def test_delete_nonexistent_token(client, admin_auth_headers):
-    resp = await client.delete(f"{TOKENS_URL}/{uuid.uuid4()}", headers=admin_auth_headers)
+    resp = await client.delete(f"{TOKENS_URL}?uuid={uuid.uuid4()}", headers=admin_auth_headers)
     assert resp.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_delete_token_requires_admin(client, user_auth_headers):
-    resp = await client.delete(f"{TOKENS_URL}/{uuid.uuid4()}", headers=user_auth_headers)
+    resp = await client.delete(f"{TOKENS_URL}?uuid={uuid.uuid4()}", headers=user_auth_headers)
     assert resp.status_code == 403
 
 
@@ -261,7 +261,7 @@ async def test_list_merge_candidates_requires_admin(client, user_auth_headers):
 @pytest.mark.asyncio
 async def test_dismiss_merge_candidate(client, admin_auth_headers, merge_pair, db_session):
     resp = await client.post(
-        f"{MERGE_URL}/{merge_pair['candidate_uuid']}/dismiss",
+        f"{MERGE_URL}/dismiss?uuid={merge_pair['candidate_uuid']}",
         headers=admin_auth_headers,
     )
     assert resp.status_code == 204
@@ -281,7 +281,7 @@ async def test_dismiss_already_resolved_returns_409(client, admin_auth_headers, 
     await db_session.flush()
 
     resp = await client.post(
-        f"{MERGE_URL}/{merge_pair['candidate_uuid']}/dismiss",
+        f"{MERGE_URL}/dismiss?uuid={merge_pair['candidate_uuid']}",
         headers=admin_auth_headers,
     )
     assert resp.status_code == 409
@@ -290,7 +290,7 @@ async def test_dismiss_already_resolved_returns_409(client, admin_auth_headers, 
 @pytest.mark.asyncio
 async def test_merge_candidate_reparents_media(client, admin_auth_headers, merge_pair, db_session):
     resp = await client.post(
-        f"{MERGE_URL}/{merge_pair['candidate_uuid']}/merge",
+        f"{MERGE_URL}/merge?uuid={merge_pair['candidate_uuid']}",
         headers=admin_auth_headers,
     )
     assert resp.status_code == 200
@@ -323,7 +323,7 @@ async def test_merge_candidate_reparents_media(client, admin_auth_headers, merge
 @pytest.mark.asyncio
 async def test_merge_endpoint_requires_admin(client, user_auth_headers, merge_pair):
     resp = await client.post(
-        f"{MERGE_URL}/{merge_pair['candidate_uuid']}/merge",
+        f"{MERGE_URL}/merge?uuid={merge_pair['candidate_uuid']}",
         headers=user_auth_headers,
     )
     assert resp.status_code == 403
@@ -332,7 +332,7 @@ async def test_merge_endpoint_requires_admin(client, user_auth_headers, merge_pa
 @pytest.mark.asyncio
 async def test_merge_unknown_uuid_returns_404(client, admin_auth_headers):
     resp = await client.post(
-        f"{MERGE_URL}/{uuid.uuid4()}/merge",
+        f"{MERGE_URL}/merge?uuid={uuid.uuid4()}",
         headers=admin_auth_headers,
     )
     assert resp.status_code == 404
@@ -828,7 +828,7 @@ async def test_admin_get_job_returns_admin_shape(client, admin_auth_headers, db_
     db_session.add(child)
     await db_session.flush()
 
-    resp = await client.get(f"{JOBS_LOG_URL}/{child.uuid}", headers=admin_auth_headers)
+    resp = await client.get(f"{JOBS_LOG_URL}/detail?job_uuid={child.uuid}", headers=admin_auth_headers)
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["uuid"] == str(child.uuid)
@@ -887,7 +887,7 @@ async def test_admin_jobs_list_projects_summary_but_detail_does_not(
     assert row["result_summary"]["unknown_mal_values"] == ["original_source: web_comic"]
 
     detail = (await client.get(
-        f"{JOBS_LOG_URL}/{job.uuid}", headers=admin_auth_headers,
+        f"{JOBS_LOG_URL}/detail?job_uuid={job.uuid}", headers=admin_auth_headers,
     )).json()
     assert detail["result_summary"] == _sweep_summary()
 
@@ -944,7 +944,7 @@ async def test_admin_get_job_requires_admin(client, user_auth_headers, db_sessio
     job = Job(kind=JobKind.user_scrape, status=JobStatus.succeeded, payload={"query": "detail-auth"})
     db_session.add(job)
     await db_session.flush()
-    resp = await client.get(f"{JOBS_LOG_URL}/{job.uuid}", headers=user_auth_headers)
+    resp = await client.get(f"{JOBS_LOG_URL}/detail?job_uuid={job.uuid}", headers=user_auth_headers)
     assert resp.status_code == 403
 
 

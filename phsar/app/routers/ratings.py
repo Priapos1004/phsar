@@ -11,7 +11,7 @@ from app.services.spoiler_service import get_spoiler_visibility
 router = APIRouter(prefix="/ratings", tags=["ratings"])
 
 
-@router.put("/media/{media_uuid}", response_model=rating_schema.RatingOut)
+@router.put("/media", response_model=rating_schema.RatingOut)
 async def upsert_rating(
     media_uuid: UUID,
     data: rating_schema.RatingCreate,
@@ -22,7 +22,7 @@ async def upsert_rating(
     return await rating_service.upsert_rating(db, current_user.id, media_uuid, data)
 
 
-@router.get("/media/{media_uuid}", response_model=rating_schema.MediaRating)
+@router.get("/media", response_model=rating_schema.MediaRating)
 async def get_rating_for_media(
     media_uuid: UUID,
     db: AsyncSession = Depends(get_db),
@@ -31,7 +31,7 @@ async def get_rating_for_media(
     return await rating_service.get_rating_for_media(db, current_user.id, media_uuid)
 
 
-@router.get("/anime/{anime_uuid}", response_model=list[rating_schema.RatingOut])
+@router.get("/anime", response_model=list[rating_schema.RatingOut])
 async def get_ratings_for_anime(
     anime_uuid: UUID,
     db: AsyncSession = Depends(get_db),
@@ -91,7 +91,7 @@ async def choose_history_start(
     await recommender_service.choose_history_start(db, current_user.id, data.rating)
 
 
-@router.post("/{rating_uuid}/rewatch", response_model=rating_schema.RatingOut)
+@router.post("/rewatch", response_model=rating_schema.RatingOut)
 async def log_rewatch(
     rating_uuid: UUID,
     db: AsyncSession = Depends(get_db),
@@ -101,7 +101,7 @@ async def log_rewatch(
     return await rating_service.log_rewatch(db, current_user.id, rating_uuid)
 
 
-@router.delete("/{rating_uuid}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_rating(
     rating_uuid: UUID,
     db: AsyncSession = Depends(get_db),

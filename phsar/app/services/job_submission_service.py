@@ -1,4 +1,4 @@
-"""User-facing job submission: enqueueing a scrape, and owner-scoped reads.
+"""User-facing job submission: enqueueing a scrape.
 
 Sits between `routers/jobs.py` and `JobDAO` because enqueueing is not a
 fetch-and-return. The admin side of the same table lives in `admin_service`.
@@ -7,7 +7,6 @@ fetch-and-return. The admin side of the same table lives in `admin_service`.
 import logging
 import re
 from datetime import UTC, datetime
-from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,8 +16,6 @@ from app.daos.job_dao import JobDAO
 from app.exceptions import (
     DailyJobLimitExceededError,
     DuplicateScrapeQueryError,
-    InsufficientPermissionsError,
-    JobNotFoundError,
     JobQueueLimitExceededError,
 )
 from app.models.job import Job, JobKind, JobStatus
@@ -92,16 +89,4 @@ async def enqueue_user_scrape(
     await db.refresh(job)
     job_worker.notify()
     logger.info("Enqueued user_scrape job %s for user %s", job.uuid, current_user.username)
-    return job
-
-
-async def get_job_for_user(db: AsyncSession, job_uuid: UUID, current_user: Users) -> Job:
-    """Fetch one job the caller is entitled to see. 404 before the ownership
-    check is safe: an unknown uuid and someone else's uuid are the same answer
-    either way, so the order leaks nothing."""
-    job = await job_dao.get_by_uuid(db, job_uuid)
-    if job is None:
-        raise JobNotFoundError(str(job_uuid))
-    if job.requested_by_user_id != current_user.id and current_user.role != RoleType.Admin:
-        raise InsufficientPermissionsError()
     return job

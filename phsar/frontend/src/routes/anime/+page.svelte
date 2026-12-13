@@ -258,7 +258,9 @@
 	async function loadRecommendation(uuid: string) {
 		const thisRequest = ++recommendationRequestId;
 		try {
-			const result = await api.get<AnimeRecommendation>(`/media/anime/${uuid}/recommendation`);
+			const result = await api.get<AnimeRecommendation>('/media/anime/recommendation', {
+				params: { anime_uuid: uuid },
+			});
 			if (thisRequest === recommendationRequestId) recommendation = result;
 		} catch {
 			// The dot explains the anime, it isn't the page: a failed read leaves it out.
@@ -310,8 +312,10 @@
 			// user's failed read fails the page, as on /media: carrying on without the ratings
 			// would compute the spoiler frontier as though nothing were rated.
 			const [animeData, ratingsData] = await Promise.all([
-				api.get<AnimeDetail>(`/media/anime/${uuid}`),
-				isRestricted ? [] : api.get<RatingOut[]>(`/ratings/anime/${uuid}`),
+				api.get<AnimeDetail>('/media/anime', { params: { anime_uuid: uuid } }),
+				isRestricted
+					? []
+					: api.get<RatingOut[]>('/ratings/anime', { params: { anime_uuid: uuid } }),
 			]);
 
 			if (thisRequest !== loadRequestId) return;
@@ -329,7 +333,9 @@
 	async function refreshUserRatings() {
 		if (!anime) return;
 		try {
-			const ratings = await api.get<RatingOut[]>(`/ratings/anime/${anime.uuid}`);
+			const ratings = await api.get<RatingOut[]>('/ratings/anime', {
+				params: { anime_uuid: anime.uuid },
+			});
 			userRatingsList = ratings;
 		} catch {
 			// Runs after a write; on a failed re-read the list just stays as it was.

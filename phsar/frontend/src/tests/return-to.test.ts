@@ -76,7 +76,6 @@ describe('safeReturnPath', () => {
 	it.each([
 		['an unknown path', '/quark', '/quark'],
 		['a bare relative segment', 'quark', '/quark'],
-		['a dynamic route no list could enumerate', '/admin/jobs/abc-123', '/admin/jobs/abc-123'],
 	])('honours %s', (_label, raw, expected) => {
 		expect(safeReturnPath(raw, ORIGIN)).toBe(expected);
 	});
@@ -171,6 +170,6 @@ describe('describeReturn', () => {
 	});
 
 	it('falls back for a route it does not name', () => {
-		expect(describeReturn('/admin/jobs/abc')).toBe('the page you opened');
+		expect(describeReturn('/admin/jobs?uuid=abc')).toBe('the page you opened');
 	});
 });

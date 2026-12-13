@@ -85,7 +85,7 @@ def fetch(args: argparse.Namespace) -> None:
     galaxy = client.get("/browse/galaxy").raise_for_status().json()
     latest = client.get("/admin/jobs", params={"kind": "galaxy_rebuild", "status": "succeeded", "limit": 1}).json()["items"]
     # The list projects some summary keys away; the job itself carries the whole summary.
-    rebuild = client.get(f"/admin/jobs/{latest[0]['uuid']}").json() if latest else {}
+    rebuild = client.get("/admin/jobs/detail", params={"job_uuid": latest[0]["uuid"]}).json() if latest else {}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "map.json").write_text(json.dumps(galaxy))
     write_digest(galaxy, rebuild, args.out)
@@ -102,7 +102,8 @@ def apply(args: argparse.Namespace) -> None:
     if changed:
         sys.exit(f"Refit or renamed since fetch: {', '.join(changed)}. Fetch again and re-review.")
     for key, name in renames.items():
-        answer = client.patch(f"/admin/galaxy/groups/{snapshot[key]['uuid']}", json={"name": name}).raise_for_status().json()
+        answer = client.patch("/admin/galaxy/groups", params={"group_uuid": snapshot[key]["uuid"]},
+                              json={"name": name}).raise_for_status().json()
         print(f"{key}: {snapshot[key]['name']} → {answer['name']}")
     after = client.get("/browse/galaxy").raise_for_status().json()
     (args.out / "map.json").write_text(json.dumps(after))

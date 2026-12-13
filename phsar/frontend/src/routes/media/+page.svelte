@@ -93,8 +93,10 @@
 		try {
 			// A guest can't rate, so their rating isn't asked for — it would only 403.
 			const [mediaData, ratingData] = await Promise.all([
-				api.get<MediaDetail>(`/media/${uuid}`),
-				isRestricted ? { rating: null } : api.get<MediaRating>(`/ratings/media/${uuid}`),
+				api.get<MediaDetail>('/media', { params: { media_uuid: uuid } }),
+				isRestricted
+					? { rating: null }
+					: api.get<MediaRating>('/ratings/media', { params: { media_uuid: uuid } }),
 			]);
 
 			// Discard stale response if user navigated to a different media

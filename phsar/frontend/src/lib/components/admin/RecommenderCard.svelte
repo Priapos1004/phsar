@@ -44,7 +44,7 @@
 			{@const last = overview.trend[n - 1]}
 			<p class="text-xs text-muted-foreground">
 				Each nightly refresh against the ranking it replaced, over the last {n === 1 ? 'refresh' : `${n} refreshes`}.
-				<a href="/admin/jobs/{last.job_uuid}" class="text-primary hover:underline"
+				<a href="/admin/jobs?uuid={last.job_uuid}" class="text-primary hover:underline"
 					>Latest: {formatShortDate(last.finished_at)}</a
 				>
 			</p>

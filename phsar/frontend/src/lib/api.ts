@@ -92,8 +92,23 @@ export function parseContentDispositionFilename(header: string | null): string |
 	return plain?.[1].trim();
 }
 
-async function jsonRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
-	const res = await fetch(`${API_URL}${path}`, {
+/** Encoded into the query string: frontend.md's stack conventions say what goes here. */
+interface RequestOptions {
+	params?: URLSearchParams | Record<string, string>;
+}
+
+function apiUrl(path: string, options?: RequestOptions): string {
+	const query = new URLSearchParams(options?.params).toString();
+	return query ? `${API_URL}${path}?${query}` : `${API_URL}${path}`;
+}
+
+async function jsonRequest<T>(
+	method: string,
+	path: string,
+	body?: unknown,
+	options?: RequestOptions,
+): Promise<T> {
+	const res = await fetch(apiUrl(path, options), {
 		method,
 		headers: {
 			'Content-Type': 'application/json',
@@ -105,20 +120,19 @@ async function jsonRequest<T>(method: string, path: string, body?: unknown): Pro
 }
 
 export const api = {
-	async get<T = unknown>(path: string, options?: { params?: URLSearchParams }): Promise<T> {
-		const url = options?.params ? `${API_URL}${path}?${options.params}` : `${API_URL}${path}`;
-		const res = await fetch(url, {
+	async get<T = unknown>(path: string, options?: RequestOptions): Promise<T> {
+		const res = await fetch(apiUrl(path, options), {
 			headers: getAuthHeaders(),
 		});
 		return handleResponse<T>(res);
 	},
 
-	async post<T = unknown>(path: string, body?: unknown): Promise<T> {
-		return jsonRequest<T>('POST', path, body);
+	async post<T = unknown>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+		return jsonRequest<T>('POST', path, body, options);
 	},
 
 	async postForm<T = unknown>(path: string, body: URLSearchParams): Promise<T> {
-		const res = await fetch(`${API_URL}${path}`, {
+		const res = await fetch(apiUrl(path), {
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/x-www-form-urlencoded',
@@ -129,33 +143,32 @@ export const api = {
 		return handleResponse<T>(res);
 	},
 
-	async put<T = unknown>(path: string, body?: unknown): Promise<T> {
-		return jsonRequest<T>('PUT', path, body);
+	async put<T = unknown>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+		return jsonRequest<T>('PUT', path, body, options);
 	},
 
-	async patch<T = unknown>(path: string, body?: unknown): Promise<T> {
-		return jsonRequest<T>('PATCH', path, body);
+	async patch<T = unknown>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+		return jsonRequest<T>('PATCH', path, body, options);
 	},
 
-	async del<T = void>(path: string, body?: unknown): Promise<T> {
-		return jsonRequest<T>('DELETE', path, body);
+	/** A DELETE rarely carries a body, so it rides in the options rather than holding a position. */
+	async del<T = void>(path: string, options?: RequestOptions & { body?: unknown }): Promise<T> {
+		return jsonRequest<T>('DELETE', path, options?.body, options);
 	},
 
-	async downloadBlob(path: string, filename?: string): Promise<void> {
-		const res = await fetch(`${API_URL}${path}`, { headers: getAuthHeaders() });
+	/** No filename argument: an endpoint downloaded through this sends Content-Disposition, which main.py exposes to CORS. */
+	async downloadBlob(path: string, options?: RequestOptions): Promise<void> {
+		const res = await fetch(apiUrl(path, options), { headers: getAuthHeaders() });
 		if (!res.ok) {
 			await handleResponse(res);
 			return;
 		}
 		const blob = await res.blob();
-		triggerBlobDownload(
-			blob,
-			filename ?? parseContentDispositionFilename(res.headers.get('Content-Disposition')),
-		);
+		triggerBlobDownload(blob, parseContentDispositionFilename(res.headers.get('Content-Disposition')));
 	},
 
 	async postMultipart<T = unknown>(path: string, formData: FormData): Promise<T> {
-		const res = await fetch(`${API_URL}${path}`, {
+		const res = await fetch(apiUrl(path), {
 			method: 'POST',
 			headers: getAuthHeaders(),
 			body: formData,

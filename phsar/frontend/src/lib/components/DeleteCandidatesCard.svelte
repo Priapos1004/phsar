@@ -95,7 +95,7 @@
 		error = '';
 		info = '';
 		try {
-			await api.post(`/admin/delete-candidates/${uuid}/dismiss`, {});
+			await api.post('/admin/delete-candidates/dismiss', {}, { params: { uuid } });
 			confirmDismissUuid = null;
 			candidates = candidates.filter((c) => c.uuid !== uuid);
 			bumpCurationRefresh();
@@ -123,10 +123,11 @@
 		removing = true;
 		removeError = '';
 		try {
-			await api.post(`/admin/delete-candidates/${uuid}/remove`, {
-				confirm,
-				blacklist: removeBlacklist,
-			});
+			await api.post(
+				'/admin/delete-candidates/remove',
+				{ confirm, blacklist: removeBlacklist },
+				{ params: { uuid } },
+			);
 			removeUuid = null;
 			// Refetch rather than filtering locally: removing the last media of
 			// an anime deletes the anime, which can resolve sibling candidates.

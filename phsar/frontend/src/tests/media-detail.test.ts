@@ -107,8 +107,8 @@ describe('Media Detail Page', () => {
 	beforeEach(async () => {
 		const { api } = await import('#lib/api.ts');
 		vi.mocked(api.get).mockImplementation(async (path: string) => {
-			if (path.startsWith('/media/')) return mockMediaDetail;
-			if (path.startsWith('/ratings/media/')) return { rating: null };
+			if (path === '/media') return mockMediaDetail;
+			if (path === '/ratings/media') return { rating: null };
 			return null;
 		});
 		mockGetUserRole.mockReturnValue('user');

@@ -104,7 +104,7 @@
 		busyUuid = uuid;
 		error = '';
 		try {
-			await api.post(`/admin/finished-anime/${uuid}`, {});
+			await api.post('/admin/finished-anime', {}, { params: { anime_uuid: uuid } });
 			// Clear + close the search so marking feels like a committed selection.
 			query = '';
 			results = [];
@@ -137,7 +137,7 @@
 		busyUuid = uuid;
 		error = '';
 		try {
-			await api.del(`/admin/finished-anime/${uuid}`);
+			await api.del('/admin/finished-anime', { params: { anime_uuid: uuid } });
 			await fetchFinished();
 		} catch (err) {
 			error = err instanceof ApiError ? err.detail : 'Failed to remove flag';

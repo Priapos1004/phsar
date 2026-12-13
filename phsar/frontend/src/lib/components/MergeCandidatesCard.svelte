@@ -81,7 +81,7 @@
         error = '';
         info = '';
         try {
-            await api.post(`/admin/merge-candidates/${uuid}/merge`, { keep_uuid: keep.uuid });
+            await api.post('/admin/merge-candidates/merge', { keep_uuid: keep.uuid }, { params: { uuid } });
             confirmMergeUuid = null;
             // Refetch so the keyed each-block diffs in place: the merged row
             // drops out, any cascade-resolved candidates drop with it, and
@@ -119,7 +119,7 @@
         error = '';
         info = '';
         try {
-            await api.post(`/admin/merge-candidates/${uuid}/dismiss`, {});
+            await api.post('/admin/merge-candidates/dismiss', {}, { params: { uuid } });
             confirmDismissUuid = null;
             candidates = candidates.filter((c) => c.uuid !== uuid);
             bumpCurationRefresh();

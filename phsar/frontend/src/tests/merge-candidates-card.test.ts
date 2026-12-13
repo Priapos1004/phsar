@@ -95,7 +95,7 @@ describe('MergeCandidatesCard', () => {
 		await fireEvent.click(screen.getByRole('button', { name: /confirm merge/i }));
 
 		await vi.waitFor(() => {
-			const mergeCall = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/merge'));
+			const mergeCall = fetchMock.mock.calls.find(([u]) => String(u).includes('/merge-candidates/merge?'));
 			expect(mergeCall).toBeDefined();
 			const body = JSON.parse((mergeCall![1] as RequestInit).body as string);
 			expect(body.keep_uuid).toBe(A_UUID);
@@ -120,7 +120,7 @@ describe('MergeCandidatesCard', () => {
 		await fireEvent.click(screen.getByRole('button', { name: /confirm merge/i }));
 
 		await vi.waitFor(() => {
-			const mergeCall = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/merge'));
+			const mergeCall = fetchMock.mock.calls.find(([u]) => String(u).includes('/merge-candidates/merge?'));
 			expect(mergeCall).toBeDefined();
 			const body = JSON.parse((mergeCall![1] as RequestInit).body as string);
 			expect(body.keep_uuid).toBe(B_UUID);

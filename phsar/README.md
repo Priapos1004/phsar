@@ -418,8 +418,7 @@ phsar/
 │   │   │   ├── admin/
 │   │   │   │   ├── +page.svelte
 │   │   │   │   └── jobs/
-│   │   │   │       └── [uuid]/
-│   │   │   │           └── +page.svelte
+│   │   │   │       └── +page.svelte
 │   │   │   ├── anime/
 │   │   │   │   └── +page.svelte
 │   │   │   ├── browse/
@@ -517,6 +516,7 @@ phsar/
 │   │       ├── recommender-audit.test.ts
 │   │       ├── resume-session.test.ts
 │   │       ├── return-to.test.ts
+│   │       ├── route-paths.test.ts
 │   │       ├── scroll-focus.test.ts
 │   │       ├── search-links.test.ts
 │   │       ├── search-input.test.ts
@@ -616,6 +616,7 @@ phsar/
     │   ├── test_rating_scores.py
     │   ├── test_ratings.py
     │   ├── test_recommender_settings.py
+    │   ├── test_route_paths.py
     │   ├── test_save.py
     │   ├── test_search_anime.py
     │   ├── test_search_anime_filters.py

@@ -68,7 +68,7 @@ JOB_KIND_VERSIONS: dict[JobKind, int] = {
 }
 
 # result_summary keys the Jobs Log *list* never reads — only the
-# /admin/jobs/{uuid} detail page renders them. They dominate an
+# job detail page (GET /admin/jobs/detail) renders them. They dominate an
 # update_sweep row (media_changes alone is one wide object per changed
 # media, up to JOBS_SWEEP_MAX_PER_RUN of them), while the list reads only
 # small keys — counter scalars and the short row-signal lists. A 50-row page

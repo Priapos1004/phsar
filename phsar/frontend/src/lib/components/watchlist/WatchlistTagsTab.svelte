@@ -106,7 +106,11 @@
 		savingEdit = true;
 		editError = '';
 		try {
-			await api.patch(`/watchlist/tags/${t.uuid}`, { name: editName.trim(), color: editColor });
+			await api.patch(
+				'/watchlist/tags',
+				{ name: editName.trim(), color: editColor },
+				{ params: { uuid: t.uuid } },
+			);
 			await afterMutation();
 			pushToast('List updated', 'success');
 			editingUuid = null;
@@ -122,7 +126,9 @@
 		deleting = true;
 		dialogError = '';
 		try {
-			await api.del(`/watchlist/tags/${deleteTarget.uuid}?reassign_entries=${deleteReassign}`);
+			await api.del('/watchlist/tags', {
+				params: { uuid: deleteTarget.uuid, reassign_entries: String(deleteReassign) },
+			});
 			await afterMutation();
 			pushToast(deleteReassign ? 'List deleted, entries moved to Watchlist' : 'List deleted', 'success');
 			deleteTarget = null;
@@ -138,7 +144,7 @@
 		emptying = true;
 		dialogError = '';
 		try {
-			await api.post(`/watchlist/tags/${emptyTarget.uuid}/empty`, {});
+			await api.post('/watchlist/tags/empty', {}, { params: { uuid: emptyTarget.uuid } });
 			await afterMutation();
 			pushToast('List emptied', 'success');
 			emptyTarget = null;

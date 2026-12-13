@@ -39,7 +39,9 @@
 
 	async function loadRecent() {
 		try {
-			recent = await api.get<AnimeRecentItem[]>(`/library/recent?limit=${RECENT_LIMIT}`);
+			recent = await api.get<AnimeRecentItem[]>('/library/recent', {
+				params: { limit: String(RECENT_LIMIT) },
+			});
 		} catch (err) {
 			console.error('Failed to load recent additions:', err);
 		} finally {

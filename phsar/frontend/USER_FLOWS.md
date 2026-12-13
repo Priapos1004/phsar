@@ -24,7 +24,7 @@ rely on a specific claim — then correct it here, and narrow this note as secti
 - Submitting the form POSTs credentials to `/auth/login` (URL-encoded)
 - On success: token is stored in localStorage, and the user lands on the URL's `?next=` when it carries a valid one, otherwise `/`. The navigation **replaces** the history entry, so browser-back from the restored page doesn't return to the form. The loading screen holds until the user's settings load, so the first page already shows their theme
 - `next` is only honoured when it resolves to a **same-origin** path and isn't one of the pages that ask for credentials or the liveness endpoint (`/login`, `/register`, `/health`), however it spells them. A value that would leave the site is discarded and the user goes to `/`
-- A `next` no route matches counts as no `next`: no line on the card, a plain Register link, and the user lands on `/`. So `?next=quark` goes home, while a parameterised route such as `/admin/jobs/<uuid>` round-trips like any other
+- A `next` no route matches counts as no `next`: no line on the card, a plain Register link, and the user lands on `/`. So `?next=quark` goes home, while a parameterised route such as `/browse/<key>` round-trips like any other
 - The home page is never captured — a redirect from `/` produces a bare `/login`
 - When `next` is present the card shows a line above the form naming the destination ("After signing in you'll be taken to your watchlist."), derived from the pathname, so a route it doesn't name reads "the page you opened" — a Browse row's see-all reads "a list on the browse page". The Register link carries `next` across
 - On invalid credentials: error message appears below the form in red
@@ -112,7 +112,7 @@ rely on a specific claim — then correct it here, and narrow this note as secti
 | `/settings?tab=general\|recommendations` | Your settings: preferences and account (`general`, default) + what recommendations learn from (`recommendations`, 10.4) | Yes |
 | `/library/add` | Add anime via MAL query + recent additions panel | Yes (form disabled for restricted users) |
 | `/admin` | Admin sections behind a `?tab=` switcher (Overview / Jobs Log / Tokens / Curation / Completion / Backups) | Yes (admin) |
-| `/admin/jobs/[uuid]` | Per-job inspection page for update_sweep v2+ rows (per-media field diffs, umbrella reclassifications) and recommender_refresh rows (the users it refreshed, the ones it failed for, and its audit) | Yes (admin) |
+| `/admin/jobs?uuid=<uuid>` | Per-job inspection page for update_sweep v2+ rows (per-media field diffs, umbrella reclassifications) and recommender_refresh rows (the users it refreshed, the ones it failed for, and its audit) | Yes (admin) |
 | `/getting-started` | (placeholder) | Yes |
 
 ---
@@ -308,8 +308,8 @@ can rate.
 
 ### 6.1 Loading
 - Page reads `uuid` param from URL
-- Fetches anime detail (`GET /media/anime/{uuid}`) and, for a user who isn't a guest, their ratings for its media (`GET /ratings/anime/{uuid}`) in parallel; a failed ratings read fails the page
-- For a signed-in user who isn't a guest, also fetches the anime's place in their ranking (`GET /media/anime/{uuid}/recommendation`), and again after a rating or a watchlist change made on the page
+- Fetches anime detail (`GET /media/anime?anime_uuid=`) and, for a user who isn't a guest, their ratings for its media (`GET /ratings/anime?anime_uuid=`) in parallel; a failed ratings read fails the page
+- For a signed-in user who isn't a guest, also fetches the anime's place in their ranking (`GET /media/anime/recommendation?anime_uuid=`), and again after a rating or a watchlist change made on the page
 - While loading: centered "Loading..." pulse animation
 - On error: centered red error message
 
@@ -397,7 +397,7 @@ can rate.
 
 ### 7.1 Loading
 - Page reads `uuid` param from URL
-- Fetches media detail (`GET /media/{uuid}`) and, for a user who isn't a guest, their rating (`GET /ratings/media/{uuid}`) in parallel
+- Fetches media detail (`GET /media?media_uuid=`) and, for a user who isn't a guest, their rating (`GET /ratings/media?media_uuid=`) in parallel
 - While loading: centered "Loading..." pulse animation
 - On error: centered red error message
 
@@ -428,7 +428,7 @@ can rate.
 - **No rating exists, not editing**: CTA card with star icon and "Rate This" button. If the media hasn't aired yet, the CTA is replaced with a notice ("This hasn't aired yet — you'll be able to rate it once it's out") and no rating can be created.
 - **Restricted users**: Disabled "Rate This" button with "Upgrade your account" message
 - **Rating exists, not editing**: Display card showing score circle, watch status (Completed = plain text, On Hold = amber badge, Dropped = red badge), episodes watched (with total if known), a "Watched N×" badge when rewatched (count > 1), filled attribute badges (ending quality hidden when "Not Applicable"), and note (if any). Edit, Rewatch (completed only), and Delete buttons. On a phone the buttons take a line under the title (without their icons below 360px) and the attribute badges run full width under the score and status; from 640px a larger score circle stands beside the status and the badges.
-- **Rewatch**: opens a confirmation pop-up explaining the action (records another completed watch dated today, raises the count from N to N+1, can't be easily undone) before logging — a two-step guard since there's no easy undo. When the media is on your watchlist, that same dialog carries an auto-checked "Also remove from your '<list>' list" checkbox (one dialog, not a second popup), so a rewatch takes it off the watchlist unless you uncheck. Calls `POST /ratings/{uuid}/rewatch`.
+- **Rewatch**: opens a confirmation pop-up explaining the action (records another completed watch dated today, raises the count from N to N+1, can't be easily undone) before logging — a two-step guard since there's no easy undo. When the media is on your watchlist, that same dialog carries an auto-checked "Also remove from your '<list>' list" checkbox (one dialog, not a second popup), so a rewatch takes it off the watchlist unless you uncheck. Calls `POST /ratings/rewatch?rating_uuid=`.
 - **Delete**: opens a confirmation pop-up saying the score, note, attributes and watch history go — naming the recorded watches when the media was rewatched — and that it can't be undone.
 - **Editing mode** (new or existing):
   - Score: editable circle with direct text input + slider (0-10, step 0.5)
@@ -441,7 +441,7 @@ can rate.
   - **Downgrade prompt**: saving a change from Completed to On Hold/Dropped on a rewatched media opens a "Remove your rewatches?" pop-up — the change removes them, since a show not finished can't have been rewatched, and can't be undone — with Cancel / Change to <status>. Without rewatches the change saves directly.
   - Cancel button returns to display mode
   - Error message display on save/delete failure
-- **API calls**: `PUT /ratings/media/{uuid}` to create/update, `POST /ratings/{uuid}/rewatch` to log a rewatch, `DELETE /ratings/{uuid}` to delete
+- **API calls**: `PUT /ratings/media?media_uuid=` to create/update, `POST /ratings/rewatch?rating_uuid=` to log a rewatch, `DELETE /ratings?rating_uuid=` to delete
 
 ### 7.5 Related Media Carousel
 - Always shown — displays parent anime name as a clickable link to the anime detail page
@@ -456,7 +456,7 @@ can rate.
 - Shared `<BackLink>` component (in `lib/components/`) decides which back button to render based on URL params:
   - `?from=search[&q=<token>]`, or `?q=<token>` alone → "Back to search" (a search result → `/search?q=token`, or `/search` without a token, at that card; the token's `view_type` restores the correct anime/media toggle)
   - `?from=library` → "Back to library" (non-search origin used by the recent-additions panel)
-  - `?from=job&job=<uuid>` → "Back to job" (admin job-detail page's failed-refresh / failed-probe / attached links → `/admin/jobs/[uuid]`)
+  - `?from=job&job=<uuid>` → "Back to job" (admin job-detail page's failed-refresh / failed-probe / attached links → `/admin/jobs?uuid=`)
   - `?from=completion` → "Back to completion" (admin Completion tab's anime links → `/admin?tab=completion`)
   - `?from=curation` → "Back to curation" (Merge/Split candidate cards' anime links → `/admin?tab=curation`)
   - `?from=ratings` → "Back to ratings" (a rated card or table row in the `/ratings` list → `/ratings`)
@@ -672,7 +672,7 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
   - **Duration** — wall-clock seconds since `started_at` (or `started_at → finished_at`). Live-ticks every 1s while any row on the page is `running`; queued rows show `—`. The interval is gated by a `hasRunning` derived AND by tab visibility, so neither a stable page nor a hidden tab keeps the timer alive
   - **User** — `requested_by_username` (flattened server-side from the eager-loaded relationship) or `system` for cron + seasonal-sweep children
   - **Detail** — the dispatcher's `result_summary` rendered per kind, leading on a failed row too, with the row's `error_message` beneath it in small destructive text (a job stopped part-way keeps what it gathered): user_scrape → "+N anime · +M media", update_sweep v5 → "N media refreshed · X media w/ dynamic · Y media w/ static · Z umbrella · W new attached" (v2–v4 use the anime-grained "N touched · X anime w/ dynamic · …"; v1 rows fall back to the legacy "refreshed N anime · M changed · …" copy), both season sweeps → "Fall 2026 · N entries · M new · K known" (new = scrapes enqueued, known = entries not enqueued: already in the catalogue, blacklisted or repeated; the season prefix is omitted on rows predating v0.15.3, which didn't record it), backup → filename · dump size, restore → filename, galaxy_rebuild → "N sectors · M regions · X fitted + Y placed · K names kept · D names dropped · moved P%" (fitted = the settled anime the map was trained on, placed = the rest; the dropped count shows only when a hand name found no group to carry onto; the movement is omitted on a first fit, which has nothing to move from), recommender_refresh → "N rankings refreshed · M failed" (the failed count only when some failed)
-- **Click-through to detail page**: rows of kind `update_sweep` with `version >= 2`, and every `recommender_refresh` row, are clickable (cursor-pointer, hover tint, keyboard-accessible via Enter) — they route to `/admin/jobs/[uuid]` (see 12.1d). Other kinds and pre-v0.14.5 update_sweep rows stay non-clickable since the detail page has nothing to add beyond what the row already shows
+- **Click-through to detail page**: rows of kind `update_sweep` with `version >= 2`, and every `recommender_refresh` row, are clickable (cursor-pointer, hover tint, keyboard-accessible via Enter) — they route to `/admin/jobs?uuid=` (see 12.1d). Other kinds and pre-v0.14.5 update_sweep rows stay non-clickable since the detail page has nothing to add beyond what the row already shows
 - **Unknown-genre-tag highlight**: update_sweep v3 rows whose `result_summary.unknown_genre_tags` is non-empty get an amber tint + a left amber accent border + an inline subline under the payload summary listing the missing tag names ("⚠ New genre tags need seeding: Survival Game, Dark Fantasy"). The seeder is the deliberate source of truth for the user-facing genre taxonomy, so unknown tags don't auto-seed — they surface here for admin to add manually before the next sweep
 - **Unknown-MAL-value highlight**: update_sweep v10 rows whose `result_summary.unknown_mal_values` is non-empty get the same amber treatment, with a subline of `column: code` pairs ("⚠ MAL values need an enum member: original_source: web_comic"). The code has no enum member yet, so nothing was stored for it
 - **Failed-ranking highlight**: recommender_refresh rows whose `result_summary.failed_users` is non-empty get the amber treatment, with a subline naming only the distinct error types ("⚠ KeyError") — the messages are the detail page's. A failed (stopped) row shows its error line instead
@@ -682,7 +682,7 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 - **Live refresh**: while this is the visible tab the list silently re-fetches every 3s when any row is `running` and every 30s otherwise, skipping a tick while the last load is still out, so a row that was running at load keeps its Duration honest and jobs started elsewhere (another user, the bell) surface without a manual refresh. Silent, so it never flashes the skeleton or blips a transient error over a good list; a load that succeeds clears the banner a failed one left. Polling stops entirely while another tab is showing, and on return catches up only once a poll interval's worth of time has actually elapsed. Expanded season-sweep children are not live-refreshed
 - First admin paint pays this tab's filtered COUNT + SELECT alongside the other tabs' fetches; switching to it afterwards is instant
 
-### 12.1d Job detail page (`/admin/jobs/[uuid]`)
+### 12.1d Job detail page (`/admin/jobs?uuid=`)
 - Standalone route (not a tab — a separate SvelteKit page). Reached by clicking a Jobs Log row that opens one (12.1c says which). Direct-URL access works too; admin role is enforced on mount (non-admin → `/`)
 - **Header card**: kind badge, color-coded status badge, version chip (`v3`), duration (live-ticks for running jobs), created / started / finished timestamps, requested_by username, parent-job link if `parent_job_uuid` is set, "← Jobs Log" back link (12.1c). Failed jobs render the `error_message` in a destructive-tinted banner below the metadata grid — this is the actionable info, the page omits the "predates v0.14.5" notice for failed rows since their missing counters reflect a crashed run, not an old schema
 - **Counters grid** (v2+ jobs only): version-aware stats from `result_summary.counters`. v5 (v0.14.8, media-level) shows media refreshed, anime touched, media skipped (media belonging to touched anime not refreshed this run — tooltip), media w/ dynamic changes, media w/ static changes, umbrella reclassed, probes succeeded, probes failed, anime w/ new attach, orphaned studios removed, failed refresh. v2–v4 show the original anime-grained set (anime refreshed + anime w/ dynamic/static rollups instead of the media-level trio). The "Failed refresh" cell renders "—" for v<4 (not a misleading 0) and tints amber when > 0. Plus inline warning lines if `merge_detect_failed` or `cache_recompute_failed` fired (the catalog work still committed; only the post-sweep merge-detection / spoiler-cache recompute failed)
@@ -714,7 +714,7 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 - **Upload**: file input accepts `.dump` files; `/admin/backups/upload` runs `pg_restore -f -` to validate + compute a content hash that ignores per-run timestamps and psql `\restrict` tokens. An upload whose DB state matches an existing dump returns 409 ("identical to `<filename>`"). Uploads never move the "Current" badge — uploaded bytes are external and the backend can't verify they match live DB.
 - **List**: filename (its row's actions at the end of that line; on a phone, on the row's last line), timestamp, human-readable size, the Alembic revision the dump carries (short form, beside the size), a status badge, and a source badge. The status badge is **restorability, not just file integrity**: green `ok` requires both an intact file and the live schema, and a dump on an older revision shows an amber **schema outdated** badge in its place, whose tooltip names both revisions and warns that restoring it would roll the schema back under the running app. A dump that records no revision (taken before this existed) shows a grey **unknown** badge — not flagged as outdated, but not vouched for either, which is the same judgement the startup self-heal makes when it decides whether the install has a restorable backup. The controls row shows the **live** schema revision right-aligned as the reference — it comes from the server, so it stays available even right after a migration when no dump on disk matches it. The sort option is **By restorability** and orders worst-first (corrupt → schema outdated → unknown → ok), matching the badges exactly. A named dump shows its name above the filename plus an amber "Pinned" badge. The dump whose content matches the live DB gets a blue "Current" badge (git-branch icon) and a faint blue tint on the row — this is the dump the last restore left, or (when a create dedupes) the pre-existing dump it re-confirmed, or (in the normal create path) the just-created dump itself. Deleting the current dump clears the marker so the badge disappears.
   - The `is_current` row, when the live state came from a restore, shows a "Previous state saved as `<pre-restore filename>`" line. A `pre_restore` row shows "Snapshot of the state before restoring `<filename>`". Both come from sidecar metadata (the restore stamps the pre-restore snapshot's `restored_to`).
-- **Rename / pin**: pencil icon opens an inline name field (Save / Cancel). A non-empty name pins the dump so auto-retention never deletes it (admin actively chose to keep it); the row then shows a "Pinned" badge. A pinned dump shows a one-click pin-off button directly in its row (no edit mode needed) that clears the name and unpins; saving a blank name in the editor does the same. `PATCH /admin/backups/{filename}` with `{name}`. Pinned dumps are kept on top of the normal rolling window — they don't consume the 14-recent / Sunday / cap slots.
+- **Rename / pin**: pencil icon opens an inline name field (Save / Cancel). A non-empty name pins the dump so auto-retention never deletes it (admin actively chose to keep it); the row then shows a "Pinned" badge. A pinned dump shows a one-click pin-off button directly in its row (no edit mode needed) that clears the name and unpins; saving a blank name in the editor does the same. `PATCH /admin/backups?filename=` with `{name}`. Pinned dumps are kept on top of the normal rolling window — they don't consume the 14-recent / Sunday / cap slots.
 - **Sort options** (dropdown): Newest First (default), Oldest First, Largest First, By restorability (worst first: corrupt → schema outdated → unknown → ok). In "Newest First" only, the Current row is pinned to the top regardless of its age — so a post-restore older dump stays salient as "what's live right now". Other sorts respect their natural order.
 - **Download**: arrow icon per row uses the `downloadBlob` helper (bearer token via fetch headers, then auto-click on an object URL). Saved with the original filename.
 - **Restore**: rotate-back icon opens a destructive-confirm dialog that requires typing the admin's username. Disabled on `corrupt` rows. Backend auto-snapshots as a `pre-restore` dump *before* entering maintenance mode, then flips the maintenance flag, closes the SQLAlchemy pool, terminates any other DB sessions, and runs `pg_restore` ([backups](../../docs/features/backups.md#restore); timeout configurable via `BACKUP_RESTORE_TIMEOUT_SECONDS`, default 10 min). If the restore fails or times out, the dialog shows the error, which says the database is unchanged. After pg_restore returns, the backend warms the connection pool before lifting the maintenance gate so the first post-restore request doesn't flap the liveness probe. Result banner reports the pre-restore filename, and the "Current" badge now follows the restored dump. The pre-restore snapshot's `restored_to` is stamped to the restored dump, so the restored (now-current) row shows "Previous state saved as …" and the pre-restore tied to the current state is retention-pinned (kept until a later restore supersedes it). All non-admin users in the app are bounced to `/login` for the duration; the sticky global banner conveys the maintenance state (see 1.5).
@@ -772,13 +772,13 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 - Each card has a collapsible **"Dismissed decisions (N)"** section at the bottom (shared `DismissedDecisionsSection` component). Collapsed by default; the list is lazy-fetched (`GET /admin/{merge,split,delete}-candidates/dismissed`) the first time it's expanded, so the common pending view never pays for the history.
 - Newest dismissal first. Merge rows show `A ↔ B` + detector + match %; split rows show the source anime + "would split off: <member titles>" per cluster; delete rows show the title + mal_id + detector. Each row shows when it was dismissed.
 - The counter and list stay fresh: dismissing a new candidate in the card above bumps `curationRefresh`, which the section subscribes to and re-fetches (if already expanded) — no stale `(N)`.
-- **Resurface**: each row has a "Resurface" button that arms in place — the first click turns it red and re-labels it "Sure?", a second click within ~3s confirms, and it auto-disarms after that. On confirm it `POST`s `/{uuid}/delete` with no body, removes the row, then refreshes the card's pending list. The freed candidate returns on the next detection that reaches it, which for a `sweep_404` row means the next sweep. Only `dismissed` rows are deletable; merged rows no longer exist and deleting a split-status row wouldn't undo the split.
+- **Resurface**: each row has a "Resurface" button that arms in place — the first click turns it red and re-labels it "Sure?", a second click within ~3s confirms, and it auto-disarms after that. On confirm it `POST`s `<kind>-candidates/delete?uuid=` with no body, removes the row, then refreshes the card's pending list. The freed candidate returns on the next detection that reaches it, which for a `sweep_404` row means the next sweep. Only `dismissed` rows are deletable; merged rows no longer exist and deleting a split-status row wouldn't undo the split.
 - The detector itself is invisible to non-admin users; nothing about it surfaces outside this card.
 
 ### 12.9 Completion tab (Story Completion)
 - Admin-only manual curation (no detector): mark an anime as story-complete when its narrative has concluded — distinct from "Finished Airing".
-- **Search to mark**: a debounced search box (reuses `/search/anime`, title search) with a clear-✕ button. Results list cover thumbnail + title; each row has a "Mark complete" button, or a "Marked" label if already complete. Marking (`POST /admin/finished-anime/{uuid}`) clears + closes the search so it reads as a committed selection.
-- **Marked list**: cover thumbnail + title (links to the anime page same-tab, "Back to completion") + "marked {date} by {admin}" audit line. Sort control: Newest marked (default) / Oldest marked / Title A–Z. Each row has an unmark (✕) button (`DELETE /admin/finished-anime/{uuid}`), guarded by a click-to-arm confirm: the first click arms the row (✕ → red check, "Click again to confirm removal", auto-disarms after ~3s), the second click within the window removes the flag — so a stray click can't silently un-mark.
+- **Search to mark**: a debounced search box (reuses `/search/anime`, title search) with a clear-✕ button. Results list cover thumbnail + title; each row has a "Mark complete" button, or a "Marked" label if already complete. Marking (`POST /admin/finished-anime?anime_uuid=`) clears + closes the search so it reads as a committed selection.
+- **Marked list**: cover thumbnail + title (links to the anime page same-tab, "Back to completion") + "marked {date} by {admin}" audit line. Sort control: Newest marked (default) / Oldest marked / Title A–Z. Each row has an unmark (✕) button (`DELETE /admin/finished-anime?anime_uuid=`), guarded by a click-to-arm confirm: the first click arms the row (✕ → red check, "Click again to confirm removal", auto-disarms after ~3s), the second click within the window removes the flag — so a stray click can't silently un-mark.
 - The mark surfaces on the anime detail page (emerald "Story Complete" badge + tooltip) and on anime search cards (small "✓ Complete" badge).
 
 ---
@@ -798,37 +798,37 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 | `/browse/moods/spin` | POST | **Spin the wheel**: today's mood with its rows, the day's first spin counted; never sent for a guest |
 | `/browse/moods/{mood}` | GET | Dev replay only (`?reveal=<key>`, admin): any mood with its rows, counting no spin |
 | `/browse/galaxy` | GET | The Galaxy tab's first visit: the live map whole — sectors, regions, every star with its hover card's fields and Top N% — the same for a guest |
-| `/browse/galaxy/{anime_uuid}/neighbours` | GET | Picking a star (3d): its 8 nearest neighbours, each with what it shares, rarest first |
+| `/browse/galaxy/neighbours?anime_uuid=` | GET | Picking a star (3d): its 8 nearest neighbours, each with what it shares, rarest first |
 | `/search/anime` | GET | Anime-view search after token verification (with the token's `sort`/`sort_dir`, and `limit=61`); each Browse row's search (`limit=25`); a row's see-all (one past its own limit) and a search's (`limit=1000`); the Completion tab's search-to-mark (12.9); the Galaxy's Find an anime (title search, `limit=10`) |
 | `/search/anime/uuids` | GET | The Galaxy's filters (3d): every anime they keep, by uuid. The anime-view filters, with no query, sort or cap |
 | `/search/anime/ranks` | GET | The Galaxy's rankings (3d) the page doesn't already hold, For you within `recommended` |
 | `/search/media` | GET | Media-view search after token verification (same params); a media-view search's see-all (`limit=1000`) |
-| `/media/anime/{uuid}` | GET | Anime detail page load |
-| `/media/anime/{uuid}/recommendation` | GET | The anime hero's recommendation dot (6.2): on load, and again after a rating or a watchlist change on the page. Not for a guest |
-| `/media/{uuid}` | GET | Media detail page load |
+| `/media/anime?anime_uuid=` | GET | Anime detail page load |
+| `/media/anime/recommendation?anime_uuid=` | GET | The anime hero's recommendation dot (6.2): on load, and again after a rating or a watchlist change on the page. Not for a guest |
+| `/media?media_uuid=` | GET | Media detail page load |
 | `/ratings/scores` | GET | The `/ratings` page, the watchlist Statistics subtab, and the rating-consistency panel — one shared session-cached fetch (`ratingScores` store), invalidated by any rating write |
 | `/ratings/coverage` | GET | `/search` (anime view), `/ratings` and `/browse` on mount, when stale — per-anime rated state, the caller's score for it and that score's rank among theirs: the card marking (5.3) reads the tier, and every personal figure the Galaxy shows (3d) reads them |
-| `/ratings/media/{uuid}` | GET | Media detail page load (the user's rating, `null` when unrated). Not for a guest |
-| `/ratings/anime/{uuid}` | GET | Anime detail page load (the user's ratings for all media). Not for a guest |
-| `/ratings/media/{uuid}` | PUT | Create or update a rating |
-| `/ratings/{uuid}/rewatch` | POST | Log a rewatch (increments watch count) |
+| `/ratings/media?media_uuid=` | GET | Media detail page load (the user's rating, `null` when unrated). Not for a guest |
+| `/ratings/anime?anime_uuid=` | GET | Anime detail page load (the user's ratings for all media). Not for a guest |
+| `/ratings/media?media_uuid=` | PUT | Create or update a rating |
+| `/ratings/rewatch?rating_uuid=` | POST | Log a rewatch (increments watch count) |
 | `/ratings/bulk` | PUT | Bulk rate selected media from anime detail |
 | `/ratings/bulk-delete` | POST | Bulk delete ratings from anime detail |
-| `/ratings/{uuid}` | DELETE | Delete a rating |
+| `/ratings?rating_uuid=` | DELETE | Delete a rating |
 | `/ratings/spoiler-visibility` | GET | Layout auth (fetch visible media UUIDs for spoiler protection) |
 | `/ratings/history-start` | GET | Settings page, Recommendations tab (non-guests): every rating in the order rated, with the detected and the chosen history start (10.4) |
 | `/ratings/history-start` | PUT | Settings page, Recommendations tab: start the history at a rating, or `null` for the detected start; answers 204, and the card moves its own pick |
 | `/watchlist/media-tags` | GET | Layout auth + after any watchlist mutation (bookmark icon-state + per-media list color + the bookmark's tooltip: list, priority, date added); the Galaxy's Find picks read its priority |
 | `/watchlist/tags` | GET | Login (layout) + the watchlist **Lists** tab on mount + dialogs. Not on every `/watchlist` visit: only that tab reads the per-list entry counts, and it mounts on demand |
 | `/watchlist/tags` | POST | Watchlist Lists tab (create a list) |
-| `/watchlist/tags/{uuid}` | PATCH | Watchlist Lists tab (rename / recolor a list) |
-| `/watchlist/tags/{uuid}` | DELETE | Watchlist Lists tab (delete a non-default list; `?reassign_entries=` moves entries to the default list vs cascade) |
-| `/watchlist/tags/{uuid}/empty` | POST | Watchlist Lists tab (clear a list's entries, keep the list) |
+| `/watchlist/tags?uuid=` | PATCH | Watchlist Lists tab (rename / recolor a list) |
+| `/watchlist/tags?uuid=` | DELETE | Watchlist Lists tab (delete a non-default list; `?reassign_entries=` moves entries to the default list vs cascade) |
+| `/watchlist/tags/empty?uuid=` | POST | Watchlist Lists tab (clear a list's entries, keep the list) |
 | `/watchlist/items` | GET | Watchlist page load (all entries, wide projection for the list + grid) |
-| `/watchlist/media/{media_uuid}` | GET | WatchlistDialog (the existing entry, `entry: null` when not listed) |
-| `/watchlist/media/{media_uuid}` | PUT | Media page / dialog (create or update a watchlist entry) |
-| `/watchlist/media/{media_uuid}` | DELETE | Media page / dialog (remove a watchlist entry) |
-| `/watchlist/anime/{anime_uuid}` | GET | BulkWatchlistDialog (prefill: this anime's entries + which media of the selection, passed as `media_uuids`, a bulk note lands on) |
+| `/watchlist/media?media_uuid=` | GET | WatchlistDialog (the existing entry, `entry: null` when not listed) |
+| `/watchlist/media?media_uuid=` | PUT | Media page / dialog (create or update a watchlist entry) |
+| `/watchlist/media?media_uuid=` | DELETE | Media page / dialog (remove a watchlist entry) |
+| `/watchlist/anime?anime_uuid=` | GET | BulkWatchlistDialog (prefill: this anime's entries + which media of the selection, passed as `media_uuids`, a bulk note lands on) |
 | `/watchlist/bulk` | PUT | Anime page bulk add/update (hero bookmark + media-table select-mode) |
 | `/watchlist/bulk-delete` | POST | Anime page bulk remove (hero remove-all + media-table select-mode) |
 | `/users/settings` | GET | Layout auth (fetch user settings) |
@@ -837,46 +837,45 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 | `/users/account` | DELETE | Settings page (account deletion with password) |
 | `/admin/stats/overview` | GET | Admin Overview tab (aggregate catalog + job health + activity counters + the recommender's audit) |
 | `/admin/jobs` | GET | Admin Jobs Log tab (paginated all-jobs list with status/kind/user/date filters); Backups card (`?kind=backup`, the running backup behind its spinner) |
-| `/admin/jobs/{uuid}` | GET | Job detail page load (12.1d), and again when the uuid changes. Not polled — the page's 1s timer only advances the rendered Duration |
+| `/admin/jobs/detail?job_uuid=` | GET | Job detail page load (12.1d), and again when the uuid changes. Not polled — the page's 1s timer only advances the rendered Duration |
 | `/admin/curation/pending-counts` | GET | Polled by JobBell each tick when user role is admin; drives the pinned reminder + badge contribution |
 | `/admin/registration-tokens` | GET | Admin page (list all tokens) |
 | `/admin/registration-tokens` | POST | Admin page (create token) |
-| `/admin/registration-tokens/{uuid}` | DELETE | Admin page (delete unused token) |
+| `/admin/registration-tokens?uuid=` | DELETE | Admin page (delete unused token) |
 | `/admin/backups` | GET | Admin page Backups card (list dumps) |
 | `/admin/backups` | POST | Admin page Backups card "Create backup" — enqueues a `backup` job and returns 202; bell tracks progress, dump list auto-refreshes on succeeded |
 | `/admin/galaxy/rebuild` | POST | The Galaxy tab's admin card "Rebuild map" (username confirmation) — enqueues a `galaxy_rebuild` job and returns 202; the bell tracks it |
-| `/admin/backups/{filename}` | GET | Admin page Backups card (download dump) |
-| `/admin/backups/{filename}` | DELETE | Admin page Backups card (delete dump) |
-| `/admin/backups/{filename}` | PATCH | Admin page Backups card (rename / pin a dump; blank name unpins) |
-| `/admin/backups/{filename}/restore` | POST | Admin page Backups card (restore with username confirm; backend auto-takes a pre-restore snapshot) |
+| `/admin/backups/download?filename=` | GET | Admin page Backups card (download dump) |
+| `/admin/backups?filename=` | DELETE | Admin page Backups card (delete dump) |
+| `/admin/backups?filename=` | PATCH | Admin page Backups card (rename / pin a dump; blank name unpins) |
+| `/admin/backups/restore?filename=` | POST | Admin page Backups card (restore with username confirm; backend auto-takes a pre-restore snapshot) |
 | `/admin/backups/upload` | POST | Admin page Backups card (multipart upload of a `.dump` file) |
 | `/admin/merge-candidates` | GET | Admin page Merge Candidates card (list pending duplicates) |
-| `/admin/merge-candidates/{uuid}/merge` | POST | Admin page Merge Candidates card (merge B into A, delete B) |
-| `/admin/merge-candidates/{uuid}/dismiss` | POST | Admin page Merge Candidates card (mark as reviewed-not-duplicate) |
+| `/admin/merge-candidates/merge?uuid=` | POST | Admin page Merge Candidates card (merge B into A, delete B) |
+| `/admin/merge-candidates/dismiss?uuid=` | POST | Admin page Merge Candidates card (mark as reviewed-not-duplicate) |
 | `/admin/merge-candidates/backfill` | POST | Admin page Merge Candidates card "Re-run detection" — re-runs existing × existing detection without a container restart (post-restore workflow) |
 | `/admin/merge-candidates/dismissed` | GET | Merge Candidates card's dismissed-decisions section (list previously dismissed rows) |
-| `/admin/merge-candidates/{uuid}/delete` | POST | Dismissed-decisions section — forget a dismissal so the candidate can resurface (click-to-arm, no body) |
+| `/admin/merge-candidates/delete?uuid=` | POST | Dismissed-decisions section — forget a dismissal so the candidate can resurface (click-to-arm, no body) |
 | `/admin/split-candidates` | GET | Admin page Split Candidates card (list pending disjoint-franchise rows) |
-| `/admin/split-candidates/{uuid}/split` | POST | Admin page Split Candidates card (split clusters into separate anime, re-parent media) |
-| `/admin/split-candidates/{uuid}/dismiss` | POST | Admin page Split Candidates card (mark as reviewed-keep-bundled) |
+| `/admin/split-candidates/split?uuid=` | POST | Admin page Split Candidates card (split clusters into separate anime, re-parent media) |
+| `/admin/split-candidates/dismiss?uuid=` | POST | Admin page Split Candidates card (mark as reviewed-keep-bundled) |
 | `/admin/split-candidates/backfill` | POST | Admin page Split Candidates card "Re-run detection" — re-runs disjoint-franchise detection across the catalog |
 | `/admin/split-candidates/dismissed` | GET | Split Candidates card's dismissed-decisions section (list previously dismissed rows) |
-| `/admin/split-candidates/{uuid}/delete` | POST | Dismissed-decisions section — forget a dismissal so the candidate can resurface (click-to-arm, no body) |
+| `/admin/split-candidates/delete?uuid=` | POST | Dismissed-decisions section — forget a dismissal so the candidate can resurface (click-to-arm, no body) |
 | `/admin/delete-candidates` | GET | Admin page Delete Candidates card (list entries proposed for removal) |
-| `/admin/delete-candidates/{uuid}/remove` | POST | Admin page Delete Candidates card — delete the media (and its anime if it was the last one), optionally blacklisting the MAL id (username confirmation) |
-| `/admin/delete-candidates/{uuid}/dismiss` | POST | Admin page Delete Candidates card (mark as reviewed-keep-it) |
+| `/admin/delete-candidates/remove?uuid=` | POST | Admin page Delete Candidates card — delete the media (and its anime if it was the last one), optionally blacklisting the MAL id (username confirmation) |
+| `/admin/delete-candidates/dismiss?uuid=` | POST | Admin page Delete Candidates card (mark as reviewed-keep-it) |
 | `/admin/delete-candidates/backfill` | POST | Admin page Delete Candidates card "Re-run detection" — re-runs the low-signal pass across the catalog |
 | `/admin/delete-candidates/dismissed` | GET | Delete Candidates card's dismissed-decisions section (list previously dismissed rows) |
-| `/admin/delete-candidates/{uuid}/delete` | POST | Dismissed-decisions section — forget a dismissal so the candidate can resurface (click-to-arm, no body) |
+| `/admin/delete-candidates/delete?uuid=` | POST | Dismissed-decisions section — forget a dismissal so the candidate can resurface (click-to-arm, no body) |
 | `/admin/finished-anime` | GET | Admin Completion tab (list story-complete anime) |
-| `/admin/finished-anime/{uuid}` | POST | Admin Completion tab (mark anime story-complete) |
-| `/admin/finished-anime/{uuid}` | DELETE | Admin Completion tab (remove story-complete flag) |
+| `/admin/finished-anime?anime_uuid=` | POST | Admin Completion tab (mark anime story-complete) |
+| `/admin/finished-anime?anime_uuid=` | DELETE | Admin Completion tab (remove story-complete flag) |
 | `/auth/register` | POST | Registration page |
 | `/auth/refresh` | POST | Session tick (1.6) — silently re-issues the token while the user is active, before the idle countdown can start |
 | `/maintenance/status` | GET | Polled by MaintenanceBanner every 30s on every page (no auth) |
 | `/jobs/scrape` | POST | `/library/add` form submission (enqueues a `user_scrape` job; restricted users rejected by role check) |
 | `/jobs/mine` | GET | Polled by JobBell every 2s while any of your jobs is queued/running, every 30s when idle (active + recently-finished jobs for the current user) |
-| `/jobs/{uuid}` | GET | Single-job poll for owner or admin. No frontend caller — the bell polls `/jobs/mine` and re-POSTs the original request to retry; listed because it is the own-job counterpart to `/admin/jobs/{uuid}` |
 | `/library/recent` | GET | `/library/add` recent-additions panel (global feed of recently-saved anime) |
 | `/admin/jobs/schedule-sweep` | POST | Coolify cron only — bearer token authenticated, enqueues a delayed `update_sweep` |
 | `/admin/jobs/schedule-seasonal` | POST | Coolify cron only — bearer token authenticated, enqueues a delayed `seasonal_sweep` |

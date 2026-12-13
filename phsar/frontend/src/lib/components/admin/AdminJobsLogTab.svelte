@@ -88,7 +88,7 @@
 			});
 			if (kindFilter) params.set('kind', kindFilter);
 			if (statusFilter) params.set('status', statusFilter);
-			const result = await api.get<AdminJobsPage>(`/admin/jobs?${params.toString()}`);
+			const result = await api.get<AdminJobsPage>('/admin/jobs', { params });
 			if (thisRequest !== loadRequestId) return;
 			page = result;
 			error = '';
@@ -164,9 +164,9 @@
 		if (isLoaded(childrenByParent[parentUuid])) return;
 		childrenByParent = { ...childrenByParent, [parentUuid]: 'loading' };
 		try {
-			const resp = await api.get<AdminJobsPage>(
-				`/admin/jobs?parent_uuid=${parentUuid}&limit=${CHILDREN_LIMIT}`,
-			);
+			const resp = await api.get<AdminJobsPage>('/admin/jobs', {
+				params: { parent_uuid: parentUuid, limit: String(CHILDREN_LIMIT) },
+			});
 			childrenByParent = {
 				...childrenByParent,
 				[parentUuid]: { items: resp.items, total: resp.total },
@@ -238,7 +238,7 @@
 	}
 
 	function clickableNavProps(uuid: string) {
-		const go = () => void goto(`/admin/jobs/${uuid}`);
+		const go = () => void goto(`/admin/jobs?uuid=${uuid}`);
 		return {
 			role: 'link',
 			tabindex: 0,

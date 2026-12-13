@@ -54,7 +54,9 @@
 		loading = true;
 		error = '';
 		try {
-			const { entry } = await api.get<MediaWatchlistEntry>(`/watchlist/media/${mediaUuid}`);
+			const { entry } = await api.get<MediaWatchlistEntry>('/watchlist/media', {
+				params: { media_uuid: mediaUuid },
+			});
 			existing = entry;
 			priority = entry?.priority ?? 3;
 			note = entry?.note ?? '';
@@ -74,11 +76,11 @@
 		saving = true;
 		error = '';
 		try {
-			await api.put<WatchlistOut>(`/watchlist/media/${mediaUuid}`, {
-				tag_uuid: tagUuid,
-				priority,
-				note: note.trim() || null,
-			});
+			await api.put<WatchlistOut>(
+				'/watchlist/media',
+				{ tag_uuid: tagUuid, priority, note: note.trim() || null },
+				{ params: { media_uuid: mediaUuid } },
+			);
 			await refreshWatchlist();
 			pushToast(existing ? 'Watchlist updated' : 'Added to watchlist', 'success');
 			onChanged?.();
@@ -94,7 +96,7 @@
 		removing = true;
 		error = '';
 		try {
-			await api.del(`/watchlist/media/${mediaUuid}`);
+			await api.del('/watchlist/media', { params: { media_uuid: mediaUuid } });
 			await refreshWatchlist();
 			pushToast('Removed from watchlist', 'success');
 			onChanged?.();

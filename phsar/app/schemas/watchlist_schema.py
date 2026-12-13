@@ -56,7 +56,7 @@ class WatchlistOut(BaseModel):
 
 
 class MediaWatchlistEntry(BaseModel):
-    """`GET /watchlist/media/{uuid}`: the caller's entry for one media, null when not
+    """`GET /watchlist/media`: the caller's entry for one media, null when not
     watchlisted."""
     entry: WatchlistOut | None
 

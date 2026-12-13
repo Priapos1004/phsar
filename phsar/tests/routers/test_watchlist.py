@@ -50,7 +50,7 @@ async def _two_noted_mains(client, headers, db_session, mal_id: int):
     tag_uuid = await default_tag_uuid(client, headers)
     for m, note in ((s1, "note A"), (s2, "note B")):
         resp = await client.put(
-            f"/watchlist/media/{m.uuid}",
+            f"/watchlist/media?media_uuid={m.uuid}",
             json={"tag_uuid": tag_uuid, "priority": 3, "note": note},
             headers=headers,
         )
@@ -112,11 +112,11 @@ async def test_default_tag_cannot_be_renamed_or_deleted(client, user_auth_header
     uuid = default["uuid"]
 
     patch = await client.patch(
-        f"/watchlist/tags/{uuid}", json={"name": "Nope"}, headers=user_auth_headers
+        f"/watchlist/tags?uuid={uuid}", json={"name": "Nope"}, headers=user_auth_headers
     )
     assert patch.status_code == 403
 
-    delete = await client.delete(f"/watchlist/tags/{uuid}", headers=user_auth_headers)
+    delete = await client.delete(f"/watchlist/tags?uuid={uuid}", headers=user_auth_headers)
     assert delete.status_code == 403
 
 
@@ -127,12 +127,12 @@ async def test_update_and_delete_custom_tag(client, user_auth_headers):
     uuid = created["uuid"]
 
     patched = await client.patch(
-        f"/watchlist/tags/{uuid}", json={"color": "#ABCDEF"}, headers=user_auth_headers
+        f"/watchlist/tags?uuid={uuid}", json={"color": "#ABCDEF"}, headers=user_auth_headers
     )
     assert patched.status_code == 200
     assert patched.json()["color"] == "#abcdef"
 
-    deleted = await client.delete(f"/watchlist/tags/{uuid}", headers=user_auth_headers)
+    deleted = await client.delete(f"/watchlist/tags?uuid={uuid}", headers=user_auth_headers)
     assert deleted.status_code == 200
     assert deleted.json() == {"affected": 0}
 
@@ -144,7 +144,7 @@ async def test_empty_endpoint_on_default_tag(client, user_auth_headers):
     """The default tag exposes empty (not delete); with no entries it removes 0."""
     default = (await client.get("/watchlist/tags", headers=user_auth_headers)).json()[0]
     resp = await client.post(
-        f"/watchlist/tags/{default['uuid']}/empty", headers=user_auth_headers
+        f"/watchlist/tags/empty?uuid={default['uuid']}", headers=user_auth_headers
     )
     assert resp.status_code == 200
     assert resp.json() == {"removed": 0}
@@ -155,7 +155,7 @@ async def test_empty_endpoint_on_default_tag(client, user_auth_headers):
 async def test_upsert_entry_and_media_tags(client, user_auth_headers, test_media):
     tag_uuid = await default_tag_uuid(client, user_auth_headers)
     resp = await client.put(
-        f"/watchlist/media/{test_media.uuid}",
+        f"/watchlist/media?media_uuid={test_media.uuid}",
         json={"tag_uuid": tag_uuid, "priority": 1, "note": "soon"},
         headers=user_auth_headers,
     )
@@ -185,7 +185,7 @@ async def test_upsert_entry_and_media_tags(client, user_auth_headers, test_media
 
 
 async def test_get_entry_for_media(client, user_auth_headers, test_media):
-    url = f"/watchlist/media/{test_media.uuid}"
+    url = f"/watchlist/media?media_uuid={test_media.uuid}"
     absent = await client.get(url, headers=user_auth_headers)
     assert absent.status_code == 200
     assert absent.json() == {"entry": None}
@@ -197,7 +197,7 @@ async def test_get_entry_for_media(client, user_auth_headers, test_media):
     assert present.json()["entry"]["priority"] == 2
 
     unknown = await client.get(
-        "/watchlist/media/00000000-0000-0000-0000-000000000000", headers=user_auth_headers
+        "/watchlist/media?media_uuid=00000000-0000-0000-0000-000000000000", headers=user_auth_headers
     )
     assert unknown.status_code == 404
 
@@ -205,7 +205,7 @@ async def test_get_entry_for_media(client, user_auth_headers, test_media):
 async def test_upsert_defaults_priority(client, user_auth_headers, test_media):
     tag_uuid = await default_tag_uuid(client, user_auth_headers)
     resp = await client.put(
-        f"/watchlist/media/{test_media.uuid}",
+        f"/watchlist/media?media_uuid={test_media.uuid}",
         json={"tag_uuid": tag_uuid},
         headers=user_auth_headers,
     )
@@ -216,10 +216,10 @@ async def test_upsert_defaults_priority(client, user_auth_headers, test_media):
 async def test_delete_entry(client, user_auth_headers, test_media):
     tag_uuid = await default_tag_uuid(client, user_auth_headers)
     await client.put(
-        f"/watchlist/media/{test_media.uuid}",
+        f"/watchlist/media?media_uuid={test_media.uuid}",
         json={"tag_uuid": tag_uuid}, headers=user_auth_headers,
     )
-    deleted = await client.delete(f"/watchlist/media/{test_media.uuid}", headers=user_auth_headers)
+    deleted = await client.delete(f"/watchlist/media?media_uuid={test_media.uuid}", headers=user_auth_headers)
     assert deleted.status_code == 204
     tags = (await client.get("/watchlist/media-tags", headers=user_auth_headers)).json()
     assert tags["entries"] == []
@@ -254,8 +254,8 @@ async def test_anime_entries_name_the_media_a_bulk_note_lands_on(client, user_au
     wrote_to = {e["media_uuid"] for e in resp.json() if e["note"] == "start here"}
 
     resp = await client.get(
-        f"/watchlist/anime/{anime.uuid}",
-        params={"media_uuids": [str(m.uuid) for m in media]},
+        "/watchlist/anime",
+        params={"anime_uuid": str(anime.uuid), "media_uuids": [str(m.uuid) for m in media]},
         headers=user_auth_headers,
     )
     assert resp.status_code == 200
@@ -275,8 +275,8 @@ async def test_anime_entries_name_the_target_within_a_partial_selection(client, 
     anime, _s1, s2, tag_uuid = await _two_noted_mains(client, user_auth_headers, db_session, -63300)
 
     resp = await client.get(
-        f"/watchlist/anime/{anime.uuid}",
-        params={"media_uuids": [str(s2.uuid)]},
+        "/watchlist/anime",
+        params={"anime_uuid": str(anime.uuid), "media_uuids": [str(s2.uuid)]},
         headers=user_auth_headers,
     )
     assert resp.status_code == 200
@@ -290,11 +290,11 @@ async def test_anime_entries_name_the_target_within_a_partial_selection(client, 
     assert [e["note"] for e in resp.json()] == ["edited"]  # named target == written target
 
     # No selection, no target to name; and the PUT's bound, with the PUT's wording.
-    resp = await client.get(f"/watchlist/anime/{anime.uuid}", headers=user_auth_headers)
+    resp = await client.get(f"/watchlist/anime?anime_uuid={anime.uuid}", headers=user_auth_headers)
     assert resp.status_code == 422
     resp = await client.get(
-        f"/watchlist/anime/{anime.uuid}",
-        params={"media_uuids": [str(s2.uuid)] * (BULK_MEDIA_LIMIT + 1)},
+        "/watchlist/anime",
+        params={"anime_uuid": str(anime.uuid), "media_uuids": [str(s2.uuid)] * (BULK_MEDIA_LIMIT + 1)},
         headers=user_auth_headers,
     )
     assert resp.status_code == 422
@@ -379,7 +379,7 @@ async def test_bulk_delete_entries(client, user_auth_headers, test_media_list):
 
 async def test_restricted_user_cannot_upsert_entry(client, restricted_user_auth_headers, test_media):
     resp = await client.put(
-        f"/watchlist/media/{test_media.uuid}",
+        f"/watchlist/media?media_uuid={test_media.uuid}",
         json={"tag_uuid": "00000000-0000-0000-0000-000000000000"},
         headers=restricted_user_auth_headers,
     )
@@ -414,7 +414,7 @@ async def _watchlist_items(client, headers, media, db_session):
     await db_session.flush()
     tag_uuid = await default_tag_uuid(client, headers)
     resp = await client.put(
-        f"/watchlist/media/{media.uuid}", json={"tag_uuid": tag_uuid}, headers=headers
+        f"/watchlist/media?media_uuid={media.uuid}", json={"tag_uuid": tag_uuid}, headers=headers
     )
     assert resp.status_code == 200, resp.text
     items = (await client.get("/watchlist/items", headers=headers)).json()
@@ -462,7 +462,7 @@ async def test_franchise_airing_over_media_outside_the_watchlist(
         # Through the API, so the assertion reads a row the rating path actually
         # wrote. Legal here because the media is airing, not unaired.
         resp = await client.put(
-            f"/ratings/media/{airing.uuid}",
+            f"/ratings/media?media_uuid={airing.uuid}",
             json={"rating": 7.0, "watch_status": status.value},
             headers=user_auth_headers,
         )
@@ -491,7 +491,7 @@ async def test_franchise_airing_counts_media_the_user_watchlisted(
     db_session.add(airing)
     await db_session.flush()
     resp = await client.put(
-        f"/watchlist/media/{airing.uuid}", json={"tag_uuid": tag_uuid}, headers=user_auth_headers
+        f"/watchlist/media?media_uuid={airing.uuid}", json={"tag_uuid": tag_uuid}, headers=user_auth_headers
     )
     assert resp.status_code == 200, resp.text
 
@@ -569,7 +569,7 @@ async def test_watch_status_is_the_callers_own(client, user_auth_headers, listed
     assert item["watch_status"] is None
 
     resp = await client.put(
-        f"/ratings/media/{listed.uuid}",
+        f"/ratings/media?media_uuid={listed.uuid}",
         json={"rating": 7.0, "watch_status": WatchStatus.on_hold.value},
         headers=user_auth_headers,
     )

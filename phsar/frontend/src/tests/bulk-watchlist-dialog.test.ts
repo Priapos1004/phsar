@@ -34,7 +34,7 @@ function entry(media_uuid: string, priority: number, note: string | null): Watch
 	return watchlistOut({ media_uuid, priority, note, anime_uuid: ANIME });
 }
 
-/** The GET /watchlist/anime/{uuid} payload: rows plus the server-named note target. */
+/** The GET /watchlist/anime payload: rows plus the server-named note target. */
 function payload(
 	entries: WatchlistOut[],
 	noteTarget: string = entries[0]?.media_uuid ?? M1

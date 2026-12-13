@@ -1,4 +1,4 @@
-"""GET /browse/galaxy and /browse/galaxy/{uuid}/neighbours over a hand-made map: what the
+"""GET /browse/galaxy and /browse/galaxy/neighbours over a hand-made map: what the
 map serves for its groups and stars, and the neighbours' order and reasons. The map is
 installed through `GalaxyDAO.replace_fit`, which inside the test's transaction replaces
 whatever map the database holds."""
@@ -120,7 +120,7 @@ async def test_the_map_serves_its_groups_and_stars(client, restricted_user_auth_
 
 
 async def test_neighbours_come_nearest_first_with_what_they_share(client, user_auth_headers, galaxy):
-    res = await client.get(f"/browse/galaxy/{galaxy['Gx Target'].uuid}/neighbours", headers=user_auth_headers)
+    res = await client.get(f"/browse/galaxy/neighbours?anime_uuid={galaxy['Gx Target'].uuid}", headers=user_auth_headers)
     assert res.status_code == 200, res.text
     near = res.json()
     assert [n["title"] for n in near] == ["Gx Twin", "Gx Middle", "Gx Far", *_FILLERS]
@@ -146,7 +146,7 @@ async def test_a_star_the_catalogue_says_less_about_sits_farther(client, user_au
     uncertain by ten, falls behind the star three away (1 + 10 against 9, squared)."""
     await db_session.execute(update(GalaxyStar).where(GalaxyStar.anime_id == galaxy["Gx Twin"].id).values(uncertainty=10.0))
     await db_session.flush()
-    res = await client.get(f"/browse/galaxy/{galaxy['Gx Target'].uuid}/neighbours", headers=user_auth_headers)
+    res = await client.get(f"/browse/galaxy/neighbours?anime_uuid={galaxy['Gx Target'].uuid}", headers=user_auth_headers)
     assert res.status_code == 200, res.text
     assert [n["title"] for n in res.json()][:3] == ["Gx Middle", "Gx Twin", "Gx Far"]
 
@@ -154,12 +154,12 @@ async def test_a_star_the_catalogue_says_less_about_sits_farther(client, user_au
 async def test_an_anime_without_a_synopsis_shares_none(client, user_auth_headers, galaxy, db_session):
     galaxy["Gx Twin"].description = ""
     await db_session.flush()
-    res = await client.get(f"/browse/galaxy/{galaxy['Gx Target'].uuid}/neighbours", headers=user_auth_headers)
+    res = await client.get(f"/browse/galaxy/neighbours?anime_uuid={galaxy['Gx Target'].uuid}", headers=user_auth_headers)
     assert res.status_code == 200, res.text
     twin = next(n for n in res.json() if n["title"] == "Gx Twin")
     assert [s["kind"] for s in twin["shared"]] == ["format", "genre", "source", "studio"]
 
 
 async def test_an_anime_without_a_star_has_no_neighbours(client, user_auth_headers, galaxy):
-    res = await client.get(f"/browse/galaxy/{uuid4()}/neighbours", headers=user_auth_headers)
+    res = await client.get(f"/browse/galaxy/neighbours?anime_uuid={uuid4()}", headers=user_auth_headers)
     assert res.status_code == 404

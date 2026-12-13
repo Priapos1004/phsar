@@ -17,7 +17,7 @@ async def completion_anime(db_session):
 
 
 async def test_default_not_finished(client, admin_auth_headers, completion_anime):
-    detail = await client.get(f"/media/anime/{completion_anime.uuid}", headers=admin_auth_headers)
+    detail = await client.get(f"/media/anime?anime_uuid={completion_anime.uuid}", headers=admin_auth_headers)
     assert detail.json()["is_finished"] is False
 
 
@@ -32,7 +32,7 @@ def _uuids(listing):
 
 async def test_mark_and_list_finished(client, admin_auth_headers, completion_anime):
     uuid = str(completion_anime.uuid)
-    mark = await client.post(f"/admin/finished-anime/{uuid}", headers=admin_auth_headers)
+    mark = await client.post(f"/admin/finished-anime?anime_uuid={uuid}", headers=admin_auth_headers)
     assert mark.status_code == 204
 
     listing = await client.get("/admin/finished-anime", headers=admin_auth_headers)
@@ -44,39 +44,39 @@ async def test_mark_and_list_finished(client, admin_auth_headers, completion_ani
     assert item["marked_by_username"] is not None
     assert item["marked_at"] is not None
 
-    detail = await client.get(f"/media/anime/{uuid}", headers=admin_auth_headers)
+    detail = await client.get(f"/media/anime?anime_uuid={uuid}", headers=admin_auth_headers)
     assert detail.json()["is_finished"] is True
 
 
 async def test_mark_is_idempotent(client, admin_auth_headers, completion_anime):
     uuid = str(completion_anime.uuid)
-    await client.post(f"/admin/finished-anime/{uuid}", headers=admin_auth_headers)
-    await client.post(f"/admin/finished-anime/{uuid}", headers=admin_auth_headers)
+    await client.post(f"/admin/finished-anime?anime_uuid={uuid}", headers=admin_auth_headers)
+    await client.post(f"/admin/finished-anime?anime_uuid={uuid}", headers=admin_auth_headers)
     listing = await client.get("/admin/finished-anime", headers=admin_auth_headers)
     assert _uuids(listing).count(uuid) == 1
 
 
 async def test_unmark_finished(client, admin_auth_headers, completion_anime):
     uuid = str(completion_anime.uuid)
-    await client.post(f"/admin/finished-anime/{uuid}", headers=admin_auth_headers)
-    unmark = await client.delete(f"/admin/finished-anime/{uuid}", headers=admin_auth_headers)
+    await client.post(f"/admin/finished-anime?anime_uuid={uuid}", headers=admin_auth_headers)
+    unmark = await client.delete(f"/admin/finished-anime?anime_uuid={uuid}", headers=admin_auth_headers)
     assert unmark.status_code == 204
 
     listing = await client.get("/admin/finished-anime", headers=admin_auth_headers)
     assert uuid not in _uuids(listing)
-    detail = await client.get(f"/media/anime/{uuid}", headers=admin_auth_headers)
+    detail = await client.get(f"/media/anime?anime_uuid={uuid}", headers=admin_auth_headers)
     assert detail.json()["is_finished"] is False
 
 
 async def test_mark_requires_admin(client, user_auth_headers, completion_anime):
     resp = await client.post(
-        f"/admin/finished-anime/{completion_anime.uuid}", headers=user_auth_headers
+        f"/admin/finished-anime?anime_uuid={completion_anime.uuid}", headers=user_auth_headers
     )
     assert resp.status_code == 403
 
 
 async def test_mark_unknown_anime_404(client, admin_auth_headers):
     resp = await client.post(
-        "/admin/finished-anime/00000000-0000-0000-0000-000000000000", headers=admin_auth_headers
+        "/admin/finished-anime?anime_uuid=00000000-0000-0000-0000-000000000000", headers=admin_auth_headers
     )
     assert resp.status_code == 404

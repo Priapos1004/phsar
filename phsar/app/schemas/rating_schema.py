@@ -94,7 +94,7 @@ class RatingOut(RatingAttributes):
 
 
 class MediaRating(BaseModel):
-    """`GET /ratings/media/{uuid}`: the caller's rating of one media, null when unrated."""
+    """`GET /ratings/media`: the caller's rating of one media, null when unrated."""
     rating: RatingOut | None
 
 

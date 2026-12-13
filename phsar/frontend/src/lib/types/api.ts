@@ -233,7 +233,7 @@ export interface RatingOut {
 	modified_at: string;
 }
 
-/** GET /ratings/media/{uuid} — the caller's rating, null when unrated. */
+/** GET /ratings/media — the caller's rating, null when unrated. */
 export interface MediaRating {
 	rating: RatingOut | null;
 }
@@ -550,12 +550,12 @@ export interface WatchlistOut {
 	modified_at: string;
 }
 
-/** GET /watchlist/media/{uuid} — the caller's entry, null when not watchlisted. */
+/** GET /watchlist/media — the caller's entry, null when not watchlisted. */
 export interface MediaWatchlistEntry {
 	entry: WatchlistOut | null;
 }
 
-/** GET /watchlist/anime/{uuid}?media_uuids=… — an anime's entries plus the media a
+/** GET /watchlist/anime — an anime's entries plus the media a
  *  bulk note over that selection lands on. Read the target; never re-derive it (the
  *  backend owns that rule). */
 export interface WatchlistAnimeEntries {

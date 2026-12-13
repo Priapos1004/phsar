@@ -85,7 +85,7 @@ async def test_per_candidate_endpoints_require_admin(
 ):
     candidate = await _seed_candidate(db_session, mal_id=-9602)
     resp = await client.post(
-        f"{DELETE_URL}/{candidate.uuid}/{action}",
+        f"{DELETE_URL}/{action}?uuid={candidate.uuid}",
         json={"confirm": "whatever"},
         headers=user_auth_headers,
     )
@@ -101,7 +101,7 @@ async def test_remove_refuses_a_confirm_that_is_not_the_admin_username(
     candidate = await _seed_candidate(db_session, mal_id=-9603)
 
     resp = await client.post(
-        f"{DELETE_URL}/{candidate.uuid}/remove",
+        f"{DELETE_URL}/remove?uuid={candidate.uuid}",
         json={"confirm": "definitely-not-the-admin", "blacklist": False},
         headers=admin_auth_headers,
     )
@@ -122,7 +122,7 @@ async def test_dismiss_then_appears_in_the_dismissed_list(
 
     assert (
         await client.post(
-            f"{DELETE_URL}/{candidate.uuid}/dismiss", headers=admin_auth_headers,
+            f"{DELETE_URL}/dismiss?uuid={candidate.uuid}", headers=admin_auth_headers,
         )
     ).status_code == 204
 
@@ -148,10 +148,10 @@ async def test_resurfacing_a_decision_needs_no_confirmation(
     required model would 422 here, which is what would happen if the frontend's
     arm-in-place button were shipped against a gated endpoint."""
     candidate = await _seed_candidate(db_session, mal_id=-9606)
-    await client.post(f"{DELETE_URL}/{candidate.uuid}/dismiss", headers=admin_auth_headers)
+    await client.post(f"{DELETE_URL}/dismiss?uuid={candidate.uuid}", headers=admin_auth_headers)
 
     resp = await client.post(
-        f"{DELETE_URL}/{candidate.uuid}/delete", headers=admin_auth_headers,
+        f"{DELETE_URL}/delete?uuid={candidate.uuid}", headers=admin_auth_headers,
     )
 
     assert resp.status_code == 204
@@ -164,9 +164,9 @@ async def test_resurfacing_a_decision_needs_no_confirmation(
 @pytest.mark.asyncio
 async def test_resolving_twice_is_a_conflict(client, admin_auth_headers, db_session):
     candidate = await _seed_candidate(db_session, mal_id=-9605)
-    await client.post(f"{DELETE_URL}/{candidate.uuid}/dismiss", headers=admin_auth_headers)
+    await client.post(f"{DELETE_URL}/dismiss?uuid={candidate.uuid}", headers=admin_auth_headers)
 
     resp = await client.post(
-        f"{DELETE_URL}/{candidate.uuid}/dismiss", headers=admin_auth_headers,
+        f"{DELETE_URL}/dismiss?uuid={candidate.uuid}", headers=admin_auth_headers,
     )
     assert resp.status_code == 409

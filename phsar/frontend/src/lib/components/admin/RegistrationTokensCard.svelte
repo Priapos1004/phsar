@@ -115,7 +115,7 @@
 		deleting = true;
 		error = '';
 		try {
-			await api.del(`/admin/registration-tokens/${uuid}`);
+			await api.del('/admin/registration-tokens', { params: { uuid } });
 			confirmDeleteUuid = null;
 			pushToast('Token deleted');
 			await fetchTokens();

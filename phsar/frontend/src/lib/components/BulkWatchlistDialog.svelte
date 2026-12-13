@@ -136,8 +136,11 @@
 		try {
 			// Why the selection goes along: docs/features/watchlist.md. Optional media
 			// join it only in add mode, where nothing is listed to prefill.
-			const res = await api.get<WatchlistAnimeEntries>(`/watchlist/anime/${animeUuid}`, {
-				params: new URLSearchParams(mediaUuids.map((u) => ['media_uuids', u])),
+			const res = await api.get<WatchlistAnimeEntries>('/watchlist/anime', {
+				params: new URLSearchParams([
+					['anime_uuid', animeUuid],
+					...mediaUuids.map((u) => ['media_uuids', u]),
+				]),
 			});
 			fetched = res.entries;
 			entries = fetched;

@@ -91,6 +91,17 @@ string. Write `query: Annotated[SearchQuery, Query(...)] = ""`, or no `Query` at
 all. Pinned by `test_out_of_range_is_rejected`, whose `url` list a new search route
 joins.
 
+## A row's id goes in the query
+
+A route never takes a row's identifier, a uuid or a backup filename, in its path:
+`GET /media?media_uuid=`, not `/media/{uuid}`. Coolify's traffic analytics drops the query
+string and lists each distinct path separately, so an id in the path splits one route into
+an entry per id. A name from a closed set the app defines, such as `/browse/{page}`,
+stays in the path, because it cannot fan out. Where dropping the id would land on a list
+route's path and method, the route takes a fixed sub-path instead, such as
+`GET /admin/jobs/detail`. Pinned by `test_no_route_takes_an_id_in_its_path`, whose
+allowlist a new closed-set route joins.
+
 ## A write stamps `modified_at`
 
 `onupdate` runs only through SQLAlchemy, so an `on_conflict_do_update` names the column in its
@@ -183,5 +194,5 @@ never does.
 Boot `uvicorn app.main:app` from `phsar/`, with the dev environment from
 `README.md` active, and wait for `/health`. The cron-authed schedulers take
 `Authorization: Bearer $JOBS_CRON_TOKEN`;
-polling `GET /admin/jobs/{uuid}` is on the **JWT admin** chain instead, so reuse
+polling `GET /admin/jobs/detail` is on the **JWT admin** chain instead, so reuse
 of the cron bearer there returns 401.

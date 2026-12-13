@@ -67,7 +67,7 @@
 
     async function downloadExport(format: 'json' | 'csv') {
         try {
-            await api.downloadBlob(`/users/export?format=${format}`);
+            await api.downloadBlob('/users/export', { params: { format } });
         } catch (err) {
             if (err instanceof ApiError) error = err.detail;
             else error = 'Export failed. Please check your connection.';

@@ -46,7 +46,7 @@ describe('sectionsToClearFor', () => {
 	});
 
 	it('keeps a section across an in-section child route', () => {
-		expect(clearedFor('/admin/jobs/abc-123')).not.toContain('/admin');
+		expect(clearedFor('/admin/jobs')).not.toContain('/admin');
 	});
 
 	it('clears every section for an unrelated destination', () => {
@@ -95,7 +95,7 @@ describe('applyFilterLifecycle', () => {
 	// The page rides the filter, so the hop that has to preserve the filter is the
 	// same one that has to land the admin back on the page they left.
 	it('keeps the admin filter and page across a job detail hop', () => {
-		applyFilterLifecycle('/admin/jobs/abc-123');
+		applyFilterLifecycle('/admin/jobs');
 		expect(get(jobsFilter)).toEqual({ kind: 'backup', status: 'failed', page: 3 });
 	});
 

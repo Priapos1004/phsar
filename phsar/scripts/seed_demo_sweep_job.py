@@ -1,5 +1,5 @@
 """Seed a realistic demo `update_sweep` job for visually evaluating the
-admin job-detail page (`/admin/jobs/[uuid]`) and the Jobs Log without
+admin job-detail page (`/admin/jobs?uuid=`) and the Jobs Log without
 waiting for a real nightly sweep.
 
 Builds a `result_summary` at the current update_sweep version populated from
@@ -360,7 +360,7 @@ async def main(
         await session.commit()
         await session.refresh(job)
         print(f"\nInserted demo job uuid={job.uuid} (version={job.version}).")
-        print(f"View at /admin/jobs/{job.uuid}")
+        print(f"View at /admin/jobs?uuid={job.uuid}")
 
 
 if __name__ == "__main__":

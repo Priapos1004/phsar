@@ -46,7 +46,7 @@ async def rerun_merge_detection(db: AsyncSession = Depends(get_db)):
 
 
 @router.post(
-    "/merge-candidates/{uuid}/merge",
+    "/merge-candidates/merge",
     response_model=admin_schema.MergeResult,
 )
 async def merge_anime_candidate(
@@ -59,7 +59,7 @@ async def merge_anime_candidate(
 
 
 @router.post(
-    "/merge-candidates/{uuid}/dismiss",
+    "/merge-candidates/dismiss",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def dismiss_anime_candidate(uuid: UUID, db: AsyncSession = Depends(get_db)):
@@ -77,7 +77,7 @@ async def list_dismissed_merge_candidates(db: AsyncSession = Depends(get_db)):
 
 
 @router.post(
-    "/merge-candidates/{uuid}/delete",
+    "/merge-candidates/delete",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def delete_merge_decision(

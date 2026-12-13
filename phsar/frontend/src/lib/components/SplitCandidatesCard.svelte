@@ -66,7 +66,7 @@
         error = '';
         info = '';
         try {
-            const result = await api.post<SplitResult>(`/admin/split-candidates/${uuid}/split`, {});
+            const result = await api.post<SplitResult>('/admin/split-candidates/split', {}, { params: { uuid } });
             confirmSplitUuid = null;
             const count = result.new_anime_uuids.length;
             info = `Split succeeded — ${count} new anime row${count === 1 ? '' : 's'} created.`;
@@ -109,7 +109,7 @@
         error = '';
         info = '';
         try {
-            await api.post(`/admin/split-candidates/${uuid}/dismiss`, {});
+            await api.post('/admin/split-candidates/dismiss', {}, { params: { uuid } });
             confirmDismissUuid = null;
             candidates = candidates.filter((c) => c.uuid !== uuid);
             bumpCurationRefresh();

@@ -100,7 +100,7 @@ async def test_backup_download_opts_out_of_compression(
     dump = await backup_service.create_backup(source=backup_service.BackupSource.manual)
 
     resp = await client.get(
-        f"/admin/backups/{dump.filename}",
+        f"/admin/backups/download?filename={dump.filename}",
         headers={**admin_auth_headers, **GZIP_HEADERS},
     )
     assert resp.status_code == 200, resp.text

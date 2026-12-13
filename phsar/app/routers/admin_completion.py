@@ -29,7 +29,7 @@ async def list_finished_anime(db: AsyncSession = Depends(get_db)):
     return await completion_service.list_finished(db)
 
 
-@router.post("/finished-anime/{anime_uuid}", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/finished-anime", status_code=status.HTTP_204_NO_CONTENT)
 async def mark_finished_anime(
     anime_uuid: UUID,
     db: AsyncSession = Depends(get_db),
@@ -39,7 +39,7 @@ async def mark_finished_anime(
     await completion_service.mark_finished(db, anime_uuid, current_user.id)
 
 
-@router.delete("/finished-anime/{anime_uuid}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/finished-anime", status_code=status.HTTP_204_NO_CONTENT)
 async def unmark_finished_anime(anime_uuid: UUID, db: AsyncSession = Depends(get_db)):
     """Remove the story-complete flag."""
     await completion_service.unmark_finished(db, anime_uuid)

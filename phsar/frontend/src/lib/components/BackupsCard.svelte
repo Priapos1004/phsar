@@ -161,7 +161,9 @@
         try {
             // Newest first, and the worker takes jobs in order, so an active backup
             // is always among the newest few.
-            const resp = await api.get<AdminJobsPage>('/admin/jobs?kind=backup&limit=5');
+            const resp = await api.get<AdminJobsPage>('/admin/jobs', {
+                params: { kind: 'backup', limit: '5' },
+            });
             // Checks can overlap; an older one's answer would undo a newer one's.
             if (seq !== checkSeq) return;
             const next = resp.items.find((j) => j.status === 'queued' || j.status === 'running') ?? null;
@@ -262,7 +264,7 @@
         deleting = true;
         error = '';
         try {
-            await api.del(`/admin/backups/${encodeURIComponent(filename)}`);
+            await api.del('/admin/backups', { params: { filename } });
             confirmDeleteFilename = null;
             await refresh();
         } catch (err) {
@@ -282,7 +284,7 @@
         savingName = true;
         error = '';
         try {
-            await api.patch<BackupMetadata>(`/admin/backups/${encodeURIComponent(filename)}`, { name });
+            await api.patch<BackupMetadata>('/admin/backups', { name }, { params: { filename } });
             editingFilename = null;
             await refresh();
         } catch (err) {
@@ -301,7 +303,7 @@
     async function handleDownload(filename: string) {
         error = '';
         try {
-            await api.downloadBlob(`/admin/backups/${encodeURIComponent(filename)}`, filename);
+            await api.downloadBlob('/admin/backups/download', { params: { filename } });
         } catch (err) {
             error = err instanceof ApiError ? err.detail : 'Failed to download backup';
         }
@@ -319,8 +321,9 @@
         restoreError = '';
         try {
             const snapshot = await api.post<BackupMetadata>(
-                `/admin/backups/${encodeURIComponent(restoreFilename)}/restore`,
+                '/admin/backups/restore',
                 { confirm },
+                { params: { filename: restoreFilename } },
             );
             restoreResultMessage = `Restore complete. Pre-restore snapshot saved as ${snapshot.filename}.`;
             restoreFilename = null;

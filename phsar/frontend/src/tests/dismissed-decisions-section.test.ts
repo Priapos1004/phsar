@@ -95,7 +95,9 @@ describe('DismissedDecisionsSection — resurface', () => {
 		await fireEvent.click(screen.getByRole('button', { name: /sure\?/i }));
 
 		await waitFor(() =>
-			expect(api.post).toHaveBeenCalledWith('/admin/delete-candidates/dddddddd-dddd-dddd-dddd-dddddddddddd/delete', {}),
+			expect(api.post).toHaveBeenCalledWith('/admin/delete-candidates/delete', {}, {
+				params: { uuid: 'dddddddd-dddd-dddd-dddd-dddddddddddd' },
+			}),
 		);
 		expect(api.post).toHaveBeenCalledTimes(1);
 	});

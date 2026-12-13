@@ -54,7 +54,7 @@ rating note "my take on the latest".
 ### The update form reads the target, never derives it
 
 `BulkWatchlistDialog` shows the note it is about to edit, so it needs the target. It
-reads it from `GET /watchlist/anime/{uuid}?media_uuids=…` — the anime's entries plus
+reads it from `GET /watchlist/anime?anime_uuid=…&media_uuids=…` — the anime's entries plus
 `note_target_media_uuid`. Two rules hold that together, and each one broken is the same
 failure: the box shows one entry's note and the save writes it over another's, one note
 in, one out, nothing logged.

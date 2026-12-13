@@ -174,7 +174,9 @@
 		hovered = null;
 		if (typeof p !== 'string') return;
 		try {
-			const found = await api.get<GalaxyNeighbour[]>(`/browse/galaxy/${p}/neighbours`);
+			const found = await api.get<GalaxyNeighbour[]>('/browse/galaxy/neighbours', {
+				params: { anime_uuid: p },
+			});
 			// A later pick may have landed first.
 			if (current === p) neighbours = found;
 		} catch {

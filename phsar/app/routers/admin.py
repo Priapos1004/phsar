@@ -63,7 +63,7 @@ async def create_registration_token(
     )
 
 
-@router.delete("/registration-tokens/{uuid}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/registration-tokens", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_registration_token(
     uuid: UUID,
     db: AsyncSession = Depends(get_db),
@@ -126,7 +126,7 @@ async def list_jobs(
     )
 
 
-@router.get("/jobs/{job_uuid}", response_model=job_schema.AdminJobResponse)
+@router.get("/jobs/detail", response_model=job_schema.AdminJobResponse)
 async def get_job_for_admin(
     job_uuid: UUID,
     db: AsyncSession = Depends(get_db),
@@ -175,7 +175,7 @@ async def create_backup(
     )
 
 
-@backups_router.get("/{filename}")
+@backups_router.get("/download")
 async def download_backup(filename: str):
     path = backup_service.get_backup_path(filename)
     return FileResponse(
@@ -196,12 +196,12 @@ async def download_backup(filename: str):
     )
 
 
-@backups_router.delete("/{filename}", status_code=status.HTTP_204_NO_CONTENT)
+@backups_router.delete("", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_backup(filename: str):
     await backup_service.delete_backup(filename)
 
 
-@backups_router.patch("/{filename}", response_model=backup_schema.BackupMetadata)
+@backups_router.patch("", response_model=backup_schema.BackupMetadata)
 async def rename_backup(
     filename: str,
     data: backup_schema.BackupRenameRequest,
@@ -211,7 +211,7 @@ async def rename_backup(
     return await backup_service.set_backup_name(filename, data.name)
 
 
-@backups_router.post("/{filename}/restore", response_model=backup_schema.BackupMetadata)
+@backups_router.post("/restore", response_model=backup_schema.BackupMetadata)
 async def restore_backup(
     filename: str,
     data: backup_schema.BackupRestoreRequest,

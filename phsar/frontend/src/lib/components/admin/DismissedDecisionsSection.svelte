@@ -15,7 +15,7 @@
 		kind: string;
 		/** GET endpoint returning the dismissed list. */
 		listUrl: string;
-		/** Base path; delete POSTs to `${basePath}/${uuid}/delete`. */
+		/** Base path of the candidate routes. */
 		basePath: string;
 		/** Per-row renderer the parent card supplies. */
 		row: Snippet<[T]>;
@@ -93,7 +93,7 @@
 		deletingUuid = uuid;
 		deleteError = '';
 		try {
-			await api.post(`${basePath}/${uuid}/delete`, {});
+			await api.post(`${basePath}/delete`, {}, { params: { uuid } });
 			items = items.filter((it) => it.uuid !== uuid);
 			bumpCurationRefresh();
 			// Resurface now: re-run detection so the freed candidate re-flags

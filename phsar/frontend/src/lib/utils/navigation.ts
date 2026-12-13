@@ -42,7 +42,7 @@ export interface DetailHrefOptions {
      * "Back to library". */
     from?: DetailOrigin | null;
     /** Job uuid carried alongside `from: 'job'` so the back button can link
-     * to that specific `/admin/jobs/[uuid]` row (the admin came from a sweep
+     * to that specific `/admin/jobs?uuid=` row (the admin came from a sweep
      * audit). Propagated on anime↔media jumps like `q`/`from`. */
     job?: string | null;
     /** Carousel key carried alongside `from: 'carousel'`, so the back button can link
