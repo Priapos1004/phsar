@@ -145,6 +145,8 @@
 
     let lastCheckAt = 0;
     let checkSeq = 0;
+    // The last check that settled while it was still the newest.
+    let settledSeq = 0;
     // The succeeded backups among the newest, as of the last check; undefined before
     // the first one, which the mount's own list fetch covers.
     let savedKey: string | undefined;
@@ -175,18 +177,25 @@
             activeBackup = next;
         } catch {
             // A missed check leaves the spinner as it was; the next one corrects it.
+        } finally {
+            if (seq === checkSeq) settledSeq = seq;
         }
+    }
+
+    // Skips a tick while the newest check is out; AdminJobsLogTab's poll says why.
+    function poll() {
+        if (settledSeq === checkSeq) void checkActive();
     }
 
     // Fast while a backup runs, so the stage stays current; slow otherwise, so a
     // backup the bell never shows still turns up within half a minute. Gated on
-    // `visible` and caught up on elapsed time like AdminJobsLogTab's poll, whose
-    // comment says why.
+    // `visible` and caught up on elapsed time like AdminJobsLogTab's polling effect,
+    // whose comment says why.
     $effect(() => {
         if (!visible) return;
         const delay = backupActive ? 1000 : 30000;
-        if (Date.now() - lastCheckAt >= delay) untrack(() => void checkActive());
-        const id = setInterval(() => void checkActive(), delay);
+        if (Date.now() - lastCheckAt >= delay) untrack(poll);
+        const id = setInterval(poll, delay);
         return () => clearInterval(id);
     });
 

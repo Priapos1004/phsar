@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor } from '@testing-library/svelte';
 import AdminJobsLogTab from '#lib/components/admin/AdminJobsLogTab.svelte';
-import { api } from '#lib/api.ts';
-import { clearJobsFilter } from '#lib/stores/adminJobsFilter.ts';
+import { api, ApiError } from '#lib/api.ts';
+import { clearJobsFilter, jobsFilter } from '#lib/stores/adminJobsFilter.ts';
 import type { AdminJobsPage } from '#lib/types/api.ts';
+import { adminJob, adminJobsPage } from './fixtures/job.ts';
 
 vi.mock('#lib/api.ts', () => ({
 	api: { get: vi.fn() },
@@ -20,8 +21,13 @@ vi.mock('#lib/api.ts', () => ({
 
 const IDLE_POLL_MS = 30000;
 
-function emptyPage(): AdminJobsPage {
-	return { items: [], total: 0, limit: 50, offset: 0 };
+/** Every load from here on waits until the test answers it, in any order. */
+function holdLoads(): ((page: AdminJobsPage) => void)[] {
+	const answers: ((page: AdminJobsPage) => void)[] = [];
+	vi.mocked(api.get).mockImplementation(
+		() => new Promise((resolve) => answers.push(resolve)) as ReturnType<typeof api.get>,
+	);
+	return answers;
 }
 
 /** Let the pending load() settle before asserting on call counts. */
@@ -32,7 +38,7 @@ async function settle() {
 describe('AdminJobsLogTab poll gating', () => {
 	beforeEach(() => {
 		clearJobsFilter();
-		vi.mocked(api.get).mockResolvedValue(emptyPage());
+		vi.mocked(api.get).mockResolvedValue(adminJobsPage());
 		vi.useFakeTimers();
 	});
 
@@ -108,5 +114,72 @@ describe('AdminJobsLogTab poll gating', () => {
 
 		await vi.advanceTimersByTimeAsync(IDLE_POLL_MS * 4);
 		expect(api.get).not.toHaveBeenCalled();
+	});
+
+	it('polls one load at a time while every load outlasts the poll', async () => {
+		const running = adminJob({ status: 'running' });
+		vi.mocked(api.get).mockResolvedValueOnce(adminJobsPage(running));
+		render(AdminJobsLogTab, { props: { visible: true } });
+		await settle();
+		expect(screen.getByText('running')).toBeInTheDocument();
+
+		// The load the 3 s tick sent is still out at 6 s, so that tick skips.
+		const answers = holdLoads();
+		await vi.advanceTimersByTimeAsync(6000);
+		expect(answers).toHaveLength(1);
+		answers[0](adminJobsPage({ ...running, status: 'succeeded' }));
+		await settle();
+		expect(screen.getByText('succeeded')).toBeInTheDocument();
+		// A silent load that settled opens the gate as a manual one does.
+		await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
+		expect(answers).toHaveLength(2);
+	});
+
+	it('polls again once a later load answers, past one that never does', async () => {
+		vi.mocked(api.get).mockResolvedValue(adminJobsPage(adminJob({ status: 'running' })));
+		render(AdminJobsLogTab, { props: { visible: true } });
+		await settle();
+
+		vi.mocked(api.get).mockReturnValueOnce(new Promise(() => {}) as ReturnType<typeof api.get>);
+		await vi.advanceTimersByTimeAsync(3000); // this tick's load never answers
+		jobsFilter.update((f) => ({ ...f, status: 'running' })); // the filter's load does
+		await settle();
+		const calls = vi.mocked(api.get).mock.calls.length;
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(api.get).toHaveBeenCalledTimes(calls + 1);
+	});
+
+	it('drops the error banner once a poll loads rows', async () => {
+		vi.mocked(api.get).mockRejectedValueOnce(new ApiError(500, 'Jobs failed to load'));
+		render(AdminJobsLogTab, { props: { visible: true } });
+		await settle();
+		expect(screen.getByText('Jobs failed to load')).toBeInTheDocument();
+
+		vi.mocked(api.get).mockResolvedValue(adminJobsPage(adminJob({ status: 'succeeded' })));
+		await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
+		expect(screen.queryByText('Jobs failed to load')).not.toBeInTheDocument();
+		expect(screen.getByText('succeeded')).toBeInTheDocument();
+	});
+
+	it('drops an answer for a filter since left, and polls on', async () => {
+		render(AdminJobsLogTab, { props: { visible: true } });
+		await settle();
+
+		// The idle poll's load is still out when the admin filters to failed jobs.
+		const answers = holdLoads();
+		await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
+		jobsFilter.update((f) => ({ ...f, status: 'failed' }));
+		await settle();
+		expect(answers).toHaveLength(2);
+
+		answers[1](adminJobsPage(adminJob({ status: 'failed' })));
+		await settle();
+		answers[0](adminJobsPage(adminJob({ status: 'running' }))); // the left filter's, landing last
+		await settle();
+		expect(screen.queryByText('running')).not.toBeInTheDocument();
+		expect(screen.getByText('failed')).toBeInTheDocument();
+		// …nor hold the poll shut.
+		await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
+		expect(answers).toHaveLength(3);
 	});
 });

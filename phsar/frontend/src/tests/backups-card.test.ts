@@ -4,7 +4,7 @@ import { render, screen, fireEvent } from '@testing-library/svelte';
 import BackupsCard from '#lib/components/BackupsCard.svelte';
 import type { AdminJobResponse, BackupMetadata, JobStatus } from '#lib/types/api.ts';
 import { jsonResponse } from './fixtures/response.ts';
-import { adminJob } from './fixtures/job.ts';
+import { adminJob, adminJobsPage } from './fixtures/job.ts';
 
 vi.mock('#lib/stores/auth.ts', async () => {
 	const { writable } = await import('svelte/store');
@@ -39,16 +39,12 @@ function makeJob(overrides: Partial<AdminJobResponse> = {}): AdminJobResponse {
 	});
 }
 
-function jobsPage(items: AdminJobResponse[]) {
-	return { items, total: items.length, limit: 5, offset: 0 };
-}
-
 type FetchMock = ReturnType<typeof vi.fn>;
 
 /** `/admin/jobs` answers with whatever `items()` returns at the time; the dump list is empty. */
-function mockJobs(items: () => AdminJobResponse[]): FetchMock {
+function mockJobs(items: () => AdminJobResponse[] | Promise<AdminJobResponse[]>): FetchMock {
 	const fetchMock = vi.fn(async (url: string) =>
-		jsonResponse(String(url).includes('/admin/jobs') ? jobsPage(items()) : backupList([])),
+		jsonResponse(String(url).includes('/admin/jobs') ? adminJobsPage(...(await items())) : backupList([])),
 	);
 	globalThis.fetch = fetchMock as typeof fetch;
 	return fetchMock;
@@ -139,7 +135,7 @@ describe('BackupsCard', () => {
 				return jsonResponse({ job_uuid: '22222222-2222-2222-2222-222222222222' }, 202);
 			}
 			if (String(url).includes('/admin/jobs')) {
-				return jsonResponse(jobsPage(queued ? [makeJob({ status: 'queued' })] : []));
+				return jsonResponse(queued ? adminJobsPage(makeJob({ status: 'queued' })) : adminJobsPage());
 			}
 			return jsonResponse(backupList([]));
 		});
@@ -219,16 +215,13 @@ describe('BackupsCard', () => {
 		expect(listFetches(fetchMock)).toBe(listFetchesBefore + 1);
 	});
 
-	it('ignores an older check that answers after a newer one', async () => {
+	it('ignores an older check that answers after a newer one, and polls on', async () => {
 		vi.useFakeTimers();
-		const running = jobsPage([makeJob({ stage: 'Dumping' })]);
-		const answers: ((body: unknown) => void)[] = [];
-		const fetchMock = vi.fn(async (url: string) => {
-			if (!String(url).includes('/admin/jobs')) return jsonResponse(backupList([]));
-			if (jobPolls(fetchMock) === 1) return jsonResponse(running);
-			return new Promise<Response>((resolve) => answers.push((body) => resolve(jsonResponse(body))));
-		});
-		globalThis.fetch = fetchMock as typeof fetch;
+		const running = makeJob({ stage: 'Dumping' });
+		const answers: ((items: AdminJobResponse[]) => void)[] = [];
+		const fetchMock = mockJobs(() =>
+			jobPolls(fetchMock) === 1 ? [running] : new Promise<AdminJobResponse[]>((resolve) => answers.push(resolve)),
+		);
 		const { bumpBackupSaved } = await import('#lib/stores/jobs.ts');
 
 		render(BackupsCard);
@@ -240,12 +233,75 @@ describe('BackupsCard', () => {
 		await vi.advanceTimersByTimeAsync(0);
 		expect(answers).toHaveLength(2);
 
-		answers[1](jobsPage([makeJob({ status: 'succeeded' })]));
+		answers[1]([makeJob({ status: 'succeeded' })]);
 		await vi.advanceTimersByTimeAsync(0);
 		expect(spinner()).not.toBeInTheDocument();
-		answers[0](running);
+		answers[0]([running]);
 		await vi.advanceTimersByTimeAsync(0);
 		expect(spinner()).not.toBeInTheDocument();
+		// The older answer landing last must not hold the poll shut.
+		const polls = jobPolls(fetchMock);
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(jobPolls(fetchMock)).toBe(polls + 1);
+	});
+
+	it('polls on after a check fails', async () => {
+		vi.useFakeTimers();
+		let fail = false;
+		const fetchMock = mockJobs(() => {
+			if (fail) throw new Error('down');
+			return [makeJob({ stage: 'Dumping' })];
+		});
+
+		render(BackupsCard);
+		await vi.advanceTimersByTimeAsync(0);
+		fail = true;
+		await vi.advanceTimersByTimeAsync(1000); // this tick's check fails
+		fail = false;
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(jobPolls(fetchMock)).toBe(3);
+		expect(spinner()).toBeInTheDocument();
+	});
+
+	it('keeps up while every check takes longer than the poll', async () => {
+		vi.useFakeTimers();
+		let status: JobStatus = 'running';
+		// After the mount's, each check answers in 1.5 s, as from a backend busy with the dump.
+		const fetchMock = mockJobs(async () => {
+			if (jobPolls(fetchMock) > 1) await new Promise((resolve) => setTimeout(resolve, 1500));
+			return [makeJob({ status, stage: 'Dumping' })];
+		});
+
+		render(BackupsCard);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(spinner()).toBeInTheDocument();
+
+		status = 'succeeded';
+		// The check sent at 1 s answers at 2.5 s; the 2 s tick skipped while it was out.
+		await vi.advanceTimersByTimeAsync(2500);
+		expect(jobPolls(fetchMock)).toBe(2);
+		expect(spinner()).not.toBeInTheDocument();
+	});
+
+	it('polls again once a later check answers, past one that never does', async () => {
+		vi.useFakeTimers();
+		let hang = false;
+		const fetchMock = mockJobs(async () => {
+			if (hang) await new Promise(() => {});
+			return [makeJob({ stage: 'Dumping' })];
+		});
+		const { bumpBackupSaved } = await import('#lib/stores/jobs.ts');
+
+		render(BackupsCard);
+		await vi.advanceTimersByTimeAsync(0);
+		hang = true;
+		await vi.advanceTimersByTimeAsync(1000); // this tick's check never answers
+		hang = false;
+		bumpBackupSaved(); // the bell's nudge sends one that does
+		await vi.advanceTimersByTimeAsync(0);
+		const polls = jobPolls(fetchMock);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(jobPolls(fetchMock)).toBe(polls + 1);
 	});
 
 	it('fetches nothing extra when the admin flicks away and back while idle', async () => {

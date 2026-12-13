@@ -1,4 +1,4 @@
-import type { AdminJobResponse, Job } from '#lib/types/api.ts';
+import type { AdminJobResponse, AdminJobsPage, Job } from '#lib/types/api.ts';
 
 /** A job row with every field set; a suite overrides what its case is about. */
 export function job(overrides: Partial<Job> = {}): Job {
@@ -23,4 +23,9 @@ export function job(overrides: Partial<Job> = {}): Job {
 /** The admin Jobs Log row: a job plus who requested it and its parent. */
 export function adminJob(overrides: Partial<AdminJobResponse> = {}): AdminJobResponse {
 	return { ...job(), requested_by_username: null, parent_job_uuid: null, ...overrides };
+}
+
+/** One page of the admin jobs list, holding exactly these rows. */
+export function adminJobsPage(...items: AdminJobResponse[]): AdminJobsPage {
+	return { items, total: items.length, limit: 50, offset: 0 };
 }
