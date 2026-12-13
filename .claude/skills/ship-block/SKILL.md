@@ -132,8 +132,12 @@ so stamping earlier would vouch for work done afterwards.
 ## 7. Present the commit plan and stop
 
 Propose commits as **logical blocks**, with the message for each — see "Commit blocks"
-and "Commit messages" in [.claude/rules/workflow.md](../../rules/workflow.md). State
-step 5's lint result. Then **stop and wait** — the user approves before anything is
+and "Commit messages" in [.claude/rules/workflow.md](../../rules/workflow.md). The run's
+last commit carries its counts as a trailer on the line directly above the attribution,
+with no blank line between, or git won't read it as one:
+`Review-rounds: code N, comment re-checks N, prose N, visual N`. That is step 2's rounds,
+the behaviour reviewer's re-checks of a comment, step 4's passes and the visual verdicts.
+State step 5's lint result. Then **stop and wait** — the user approves before anything is
 committed.
 
 ## Re-entrancy
@@ -145,10 +149,14 @@ passed; otherwise the pipeline goes on in order.
 
 - **Code, beyond a mechanical auto-fix** → step 1 if it changes what a page shows,
   else step 2. A refactor that means to keep behaviour counts: that intent is what
-  review checks. So does a comment or docstring whose claim changes, since only step 2
-  checks a claim against the code.
+  review checks.
+- **A comment or docstring that adds, alters or narrows a claim, with no code changed** →
+  the behaviour reviewer alone, on the whole block, launched the way step 2 launches it but
+  with no lint (step 5 lints); then on from the step after the one the fix was made in,
+  and from step 5 at the latest. It is the one reviewer that checks every claim against
+  the code. One that only deletes a claim, or rewords it, goes back nowhere.
 - **Adds, renames or deletes a file** → step 3, which owns the README tree.
-- **Other prose beyond wording** → step 4.
+- **Other prose beyond wording, outside comments and docstrings** → step 4.
 
 Every round reviews the whole block: a fix can break what an earlier round passed.
 
