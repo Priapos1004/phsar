@@ -187,6 +187,10 @@ export async function fetchMatchingAnimeUuids(filters: MediaSearchFilters): Prom
 	return api.get<string[]>('/search/anime/uuids', { params: buildSearchParams(filters) });
 }
 
+export async function fetchAnimeRanks(params: MediaSearchFilters): Promise<Record<string, number>> {
+	return api.get<Record<string, number>>('/search/anime/ranks', { params: buildSearchParams(params) });
+}
+
 // ---------------------------------------------------------------------------
 // Sort
 // ---------------------------------------------------------------------------

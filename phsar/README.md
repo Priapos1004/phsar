@@ -301,6 +301,7 @@ phsar/
 │   │   │   │   ├── SearchLinks.svelte
 │   │   │   │   ├── SkeletonMediaInfo.svelte
 │   │   │   │   ├── SortControl.svelte
+│   │   │   │   ├── SortOptions.svelte
 │   │   │   │   ├── SplitCandidatesCard.svelte
 │   │   │   │   ├── TabNav.svelte
 │   │   │   │   ├── TagBarLabel.svelte

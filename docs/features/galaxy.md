@@ -159,8 +159,10 @@ since the map loaded has neighbours too.
 ## The tab
 
 The map is drawn in the browser from that one payload, its sector colours included
-(`sectorHues`); the MAL score colouring ranks by Top N%, and My scores reads the viewer's
-own rank from `/ratings/coverage`, the one the search's "your top" filter keeps by. Find an anime is
+(`sectorHues`). A ranking colours by each anime's Top N% under one of the search's sorts, by the
+badge's rule ([search](search.md#anime-view-filters)): Top rated by the stars' own badge, Your
+rating by the viewer's own rank from `/ratings/coverage` (the one the search's "your top" filter
+keeps by), and the rest from `/search/anime/ranks`, For you within what it recommends. Find an anime is
 the search's own title match (`/search/anime`), kept to anime with a star. With nothing typed,
 Find suggests the day's picks (`dailyPicks`), reading watchlist priority from
 `/watchlist/media-tags`. The filters ask `/search/anime/uuids` which anime they keep, and the

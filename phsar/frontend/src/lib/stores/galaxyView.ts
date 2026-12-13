@@ -1,4 +1,4 @@
-import type { GalaxyColour } from '#lib/utils/galaxy.ts';
+import { RANK_SORTS, type GalaxyColour } from '#lib/utils/galaxy.ts';
 import {
 	LIST_FILTERS,
 	MAX_GENRE_GROUPS,
@@ -26,7 +26,7 @@ interface GalaxyView {
 export const NO_FILTERS = defaultSearch('anime');
 const DEFAULT_GALAXY_VIEW: GalaxyView = { colour: 'sector', filters: NO_FILTERS, names: true };
 
-const COLOURS: Record<GalaxyColour, true> = { sector: true, score: true, mine: true, own: true };
+const COLOURS = Object.fromEntries(['sector', 'mine', ...RANK_SORTS].map((c) => [c, true])) as Record<GalaxyColour, true>;
 const STATES = Object.fromEntries(RATED_STATES.anime.map((s) => [s.value, true])) as Record<RatedState, true>;
 
 const number = (raw: unknown) => (typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined);

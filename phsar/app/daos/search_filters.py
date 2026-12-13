@@ -1,6 +1,7 @@
 import logging
 import re
 from datetime import UTC, date, datetime
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -124,14 +125,15 @@ def anime_mal_figures(anime_id_scope):
     )
 
 
-def top_percent_of(metric):
-    """`metric`'s "Top N%" over the rows its query yields, best first: the rank as a
-    percentage of the rows, rounded up — ties share their best rank, and the worst row reads
-    100. One rule for MAL's badge and the caller's own.
+def top_percent_of(metric, *, ascending: bool = False):
+    """`metric`'s "Top N%" over the rows its query yields, best first — the highest, or the
+    lowest when `ascending`, as a ranking's own rank 1 is: the rank as a percentage of the
+    rows, rounded up — ties share their best rank, and the worst row reads 100. One rule for
+    every "Top N%" the app shows.
 
     `rank()` rather than a count of the better rows, which would spare one badge its
     sort: the filter needs every row's rank."""
-    rank = func.rank().over(order_by=metric.desc())
+    rank = func.rank().over(order_by=metric.asc() if ascending else metric.desc())
     total = func.count().over()
     return (rank * 100 + total - 1) // total
 
@@ -765,6 +767,37 @@ def ranked_by(sort: SortKey, query: str) -> SortKey:
     return SortKey.TOP_RATED if sort == SortKey.RELEVANCE and not query else sort
 
 
+def sort_key(sort: SortKey, name_language: NameLanguage, *, having: bool = False, personal=None) -> Any:
+    """The value `sort` orders a row by, as `sort_order` reads it: NULL where the row has no
+    value for the sort, which is what `sort_order` puts last."""
+    model: type[Anime] | type[Media] = Anime if having else Media
+    if having:
+        score, votes = weighted_mean_score_expr(), weighted_mean_votes_expr()
+    else:
+        score, votes = Media.score, Media.scored_by
+    match sort:
+        case SortKey.SCORE:
+            return score
+        case SortKey.POPULARITY:
+            return votes
+        case SortKey.ADDED:
+            return model.created_at
+        case SortKey.RELEASE | SortKey.AIRED:
+            return SEASON_SORT_KEYS[sort](having=having)
+        case SortKey.ANNOUNCED:
+            return _announced_key(having=having)
+        case SortKey.TITLE:
+            return display_title(model, name_language)
+        case SortKey.RANDOM:
+            return func.md5(cast(model.uuid, Text) + utc_today().isoformat())
+        case SortKey.YOUR_RATING | SortKey.FOR_YOU:
+            assert personal is not None
+            return personal
+        case SortKey.TOP_RATED:
+            return weighted_score_expr(score, votes)
+    raise ValueError(f"{sort} orders by its query's own match, no value of the row's")
+
+
 def sort_order(
     sort: SortKey, sort_dir: SortDir | None, name_language: NameLanguage, *, query: str,
     having: bool = False, personal=None, tiebreak: tuple = (),
@@ -791,31 +824,8 @@ def sort_order(
         sort_dir = None
     sort = ranked
     model: type[Anime] | type[Media] = Anime if having else Media
-    if having:
-        score, votes = weighted_mean_score_expr(), weighted_mean_votes_expr()
-    else:
-        score, votes = Media.score, Media.scored_by
-    weighted = weighted_score_expr(score, votes)
-    match sort:
-        case SortKey.SCORE:
-            key = score
-        case SortKey.POPULARITY:
-            key = votes
-        case SortKey.ADDED:
-            key = model.created_at
-        case SortKey.RELEASE | SortKey.AIRED:
-            key = SEASON_SORT_KEYS[sort](having=having)
-        case SortKey.ANNOUNCED:
-            key = _announced_key(having=having)
-        case SortKey.TITLE:
-            key = display_title(model, name_language)
-        case SortKey.RANDOM:
-            key = func.md5(cast(model.uuid, Text) + utc_today().isoformat())
-        case SortKey.YOUR_RATING | SortKey.FOR_YOU:
-            assert personal is not None
-            key = personal
-        case SortKey.TOP_RATED:
-            key = weighted
+    key = sort_key(sort, name_language, having=having, personal=personal)
+    weighted = sort_key(SortKey.TOP_RATED, name_language, having=having)
     ascending = sort_dir == SortDir.ASC if sort_dir else sort in ASCENDING_SORTS
     direction = asc if ascending else desc
     return [direction(key).nulls_last(), *tiebreak, weighted.desc().nulls_last(), direction(model.id)]

@@ -15,6 +15,7 @@ import {
 	spreadLabels,
 	nebulaPixels,
 	packCovers,
+	personal,
 	sectorHues,
 	shownGroup,
 	soleRegions,
@@ -210,6 +211,13 @@ describe('clampZoom', () => {
 
 	it('leaves a zoom that stays above the deepest zoom to ECharts', () => {
 		expect(clampZoom(zoom(40, 40, 10), zoom(42, 42, 6))).toBeNull();
+	});
+});
+
+describe('personal', () => {
+	it("takes the rankings by the viewer's own data and My progress, nothing else", () => {
+		expect((['mine', 'your_rating', 'for_you'] as const).map(personal)).toEqual([true, true, true]);
+		expect((['sector', 'top_rated', 'popularity', 'added', 'aired'] as const).map(personal)).toEqual([false, false, false, false, false]);
 	});
 });
 

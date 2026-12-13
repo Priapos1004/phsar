@@ -17,11 +17,14 @@
 	import X from '@lucide/svelte/icons/x';
 	import { api, ApiError } from '#lib/api.ts';
 	import FilterSheet from '#lib/components/FilterSheet.svelte';
+	import SortOptions from '#lib/components/SortOptions.svelte';
 	import GalaxyMap from '#lib/components/GalaxyMap.svelte';
 	import { Input } from '#lib/components/ui/input/index.ts';
+	import * as Select from '#lib/components/ui/select/index.ts';
 	import Tooltip from '#lib/components/Tooltip.svelte';
 	import TypeToConfirmDialog from '#lib/components/TypeToConfirmDialog.svelte';
 	import { ensureGenresLoaded, genreDescriptions } from '#lib/stores/genres.ts';
+	import { galaxyRanks, settledGalaxyRanks } from '#lib/stores/browseRows.ts';
 	import { galaxyView } from '#lib/stores/galaxyView.ts';
 	import { ensureRatingCoverage, ratedScores, ratedStates, ratedTopPercents, ratingCoverage } from '#lib/stores/ratingCoverage.ts';
 	import { addOptimisticJob, bumpJobsRefresh } from '#lib/stores/jobs.ts';
@@ -32,8 +35,9 @@
 	import type { GalaxyMap as GalaxyMapData, GalaxyNeighbour, GalaxyShared, GalaxyStar } from '#lib/types/api.ts';
 	import { formatScoreWithStep, formatShortDate, resolveTitle } from '#lib/utils/formatString.ts';
 	import {
-		NO_VALUE, SCORE_RAMP, blankColour, dailyPicks, groupSizes, groupStats, mineColour, personal, starFigures,
-		malScore, sameGroup, soleRegions, type GalaxyColour, type GroupRef, type Pick, type PickReason
+		NO_VALUE, RANK_ENDS, RANK_OPTIONS, RANK_RAMP, blankColour, dailyPicks, groupSizes, groupStats, isRank, mineColour,
+		personal, rankName, starFigures, malScore, sameGroup, soleRegions, type GalaxyColour, type GroupRef, type Pick,
+		type PickReason, type RankSort
 	} from '#lib/utils/galaxy.ts';
 	import { COVERAGE_STYLE, coverageRing } from '#lib/utils/ratingCoverage.ts';
 	import { buildDetailHref } from '#lib/utils/navigation.ts';
@@ -66,10 +70,39 @@
 
 	const COLOURS: { value: GalaxyColour; label: string }[] = [
 		{ value: 'sector', label: 'Sectors' },
-		{ value: 'score', label: 'MAL score' },
-		{ value: 'mine', label: 'My progress' },
-		{ value: 'own', label: 'My scores' }
+		{ value: 'mine', label: 'My progress' }
 	];
+	const setColour = (c: GalaxyColour) => galaxyView.update((v) => ({ ...v, colour: c }));
+	let rankLabel = $derived(isRank(colour) ? rankName(colour) : 'Rank by');
+
+	let badgeTops = $derived(new Map((map?.stars ?? []).flatMap((s) => (s.top_percent == null ? [] : [[s.anime_uuid, s.top_percent] as const]))));
+	/** The rankings the page already holds, by the rule `/search/anime/ranks` ranks by: the
+	 *  stars' badge and the viewer's own "Top N%". Only the others are fetched. */
+	let held: Partial<Record<RankSort, Map<string, number>>> = $derived({ top_rated: badgeTops, your_rating: $ratedTopPercents });
+	/** The ranking to fetch, if any; a guest's personal ones would only answer 403. */
+	let fetchSort = $derived(isRank(colour) && !(colour in held) && !(isGuest && personal(colour)) ? colour : null);
+	let rankFailed = $state(false);
+	/** Bumped when a fetch lands, so `ranks` reads the cache again: the cache is the one copy,
+	 *  which a rating write can drop. */
+	let arrived = $state(0);
+	// Derived from the colouring rather than set by an effect, so it changes with the colour in
+	// one update: the map's redraw runs before this component's effects, and would otherwise draw
+	// the new colouring from the old ranking. One already in hand draws at once.
+	let ranks = $derived.by(() => {
+		if (!isRank(colour)) return null;
+		void arrived;
+		return held[colour] ?? (fetchSort && settledGalaxyRanks(fetchSort)) ?? null;
+	});
+	$effect(() => {
+		const sort = fetchSort;
+		rankFailed = false;
+		if (!sort || ranks) return;
+		// Its handler runs after the cache's own, which has stored the answer by then.
+		galaxyRanks(sort).then(
+			() => arrived++,
+			() => fetchSort === sort && (rankFailed = true)
+		);
+	});
 	let ratingStep = $derived(Number($userSettings?.rating_step ?? '0.5'));
 
 	let starByUuid = $derived(new Map(map?.stars.map((s) => [s.anime_uuid, s])));
@@ -298,7 +331,7 @@
 		aria-pressed={colour === c.value}
 		aria-disabled={inert}
 		class="{cls.pagePill} {colour === c.value ? cls.pagePillOn : cls.pagePillOff}"
-		onclick={() => !inert && galaxyView.update((v) => ({ ...v, colour: c.value }))}
+		onclick={() => !inert && setColour(c.value)}
 	>
 		{c.label}
 	</button>
@@ -367,6 +400,25 @@
 					{@render colourPill(c, inert, {})}
 				{/if}
 			{/each}
+			<!-- One pill for every ranking, the menu the search sorts by; "Rank by" until one is
+			     picked, so it reads as a choice to make rather than as a colouring that is on. -->
+			<Select.Root type="single" value={isRank(colour) ? colour : ''} onValueChange={(v) => v && setColour(v as RankSort)}>
+				<Select.Trigger
+					size="sm"
+					aria-label="Rank the stars by"
+					class="{cls.pagePill} {isRank(colour) ? cls.pagePillOn : cls.pagePillOff} shadow-none data-[placeholder]:text-white/60"
+				>
+					<!-- Every label stacked in one cell, only the shown one visible, the rest in the "on"
+					     weight: the pill keeps the widest one's width, so picking or leaving a ranking
+					     never moves the pills after it. -->
+					<span class="grid text-left">
+						{#each ['Rank by', ...RANK_OPTIONS.map((o) => o.label)] as label (label)}
+							<span class="col-start-1 row-start-1 {label === rankLabel ? '' : 'invisible font-medium'}">{label}</span>
+						{/each}
+					</span>
+				</Select.Trigger>
+				<SortOptions options={RANK_OPTIONS} {isGuest} align="start" />
+			</Select.Root>
 			<button
 				type="button"
 				class="relative inline-flex items-center gap-1.5 {cls.pagePill} {filterCount ? cls.pagePillOn : cls.pagePillOff}"
@@ -426,6 +478,11 @@
 			</div>
 		</div>
 
+		{#if rankFailed}
+			<p class="text-xs text-white/70">The ranking could not be loaded.</p>
+		{:else if fetchSort && !ranks}
+			<p class="text-xs text-white/70">Loading the ranking…</p>
+		{/if}
 		{#if litFailed}
 			<p class="text-xs text-white/70">The filters could not be applied to the map.</p>
 		{:else if lit}
@@ -437,34 +494,32 @@
 		<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/70">
 			{#if colour === 'sector'}
 				<span>Colour only tells neighbouring sectors apart. Faded stars sit between regions; hollow ones joined after the map was fitted.</span>
+			{:else if colour === 'mine'}
+				<span class="inline-flex items-center gap-1.5">{@render dot(blankColour(colour, lit != null))} Not rated {mineCounts.none}</span>
+				<span class="inline-flex items-center gap-1.5">
+					{@render dot(mineColour('some'))} In progress, on hold, dropped {mineCounts.some}
+				</span>
+				<span class="inline-flex items-center gap-1.5">{@render dot(mineColour('main'))} Main done {mineCounts.main}</span>
+				<span class="inline-flex items-center gap-1.5">
+					{@render dot(mineColour('all'), COVERAGE_STYLE.all.hairline)} All done {mineCounts.all}
+				</span>
 			{:else}
-				{#if colour !== 'mine'}
-					<span class="tabular-nums">Top 100%</span>
-					<span class="h-2 w-28 rounded-full" style="background:linear-gradient(90deg,{SCORE_RAMP.join(',')})"></span>
-					<span class="tabular-nums">Top 1%</span>
-				{/if}
-				{#if colour === 'score'}
-					<span class="inline-flex items-center gap-1.5">{@render dot(blankColour('score', lit != null))} unscored</span>
-				{:else}
-					<span class="inline-flex items-center gap-1.5">{@render dot(blankColour(colour, lit != null))} Not rated {mineCounts.none}</span>
-					{#if colour === 'mine'}
-						<span class="inline-flex items-center gap-1.5">
-							{@render dot(mineColour('some'))} In progress, on hold, dropped {mineCounts.some}
-						</span>
-						<span class="inline-flex items-center gap-1.5">{@render dot(mineColour('main'))} Main done {mineCounts.main}</span>
-						<span class="inline-flex items-center gap-1.5">
-							{@render dot(mineColour('all'), COVERAGE_STYLE.all.hairline)} All done {mineCounts.all}
-						</span>
-					{/if}
-					<span>Dim names: nothing rated there yet.</span>
+				{@const ends = RANK_ENDS[colour]}
+				<span>{ends.low}</span>
+				<span class="h-2 w-28 rounded-full" style="background:linear-gradient(90deg,{RANK_RAMP.join(',')})"></span>
+				<span>{ends.high}</span>
+				{#if ends.none}
+					<span class="inline-flex items-center gap-1.5">{@render dot(blankColour(colour, lit != null))} {ends.none}</span>
 				{/if}
 			{/if}
+			{#if personal(colour)}<span>Dim names: nothing rated there yet.</span>{/if}
 		</div>
 
 		<div class="gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">
 			<GalaxyMap
 				{map}
 				{colour}
+				{ranks}
 				{lit}
 				states={$ratedStates}
 				scores={$ratedScores}
@@ -507,10 +562,14 @@
 				{/if}
 				{#if star}
 					{@const href = buildDetailHref('anime', star.anime_uuid, { from: 'galaxy' })}
+					{@const starTier = $ratingCoverage.get(star.anime_uuid)}
 					<div class="flex gap-3">
 						<a {href} class="shrink-0" tabindex="-1" aria-hidden="true">{@render cover(star, 'aspect-[2/3] w-20')}</a>
 						<div class="min-w-0">
 							<a {href} class="text-base leading-snug font-semibold hover:underline">{title(star)}</a>
+							<!-- Its cover's marking sits in a link hidden from assistive tech, so the tier is
+							     read out here. -->
+							{#if starTier}<span class="sr-only">{COVERAGE_STYLE[starTier].label}</span>{/if}
 							<p class="mt-1 text-white/70 tabular-nums">{starFigures(star)}</p>
 							{#if star.genres.length}
 								<p class="mt-1 text-xs text-white/60">

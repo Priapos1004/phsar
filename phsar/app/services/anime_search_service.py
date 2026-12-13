@@ -262,6 +262,14 @@ async def matching_anime_uuids(db: AsyncSession, filters: CatalogueSearchFilters
     return await anime_dao.matching_anime_uuids(db, filters, include_ids=include, exclude_ids=exclude)
 
 
+async def anime_ranks(db: AsyncSession, filters: CatalogueSearchFilters, user_id: int, *, sort: SortKey) -> dict[UUID, int]:
+    await ensure_fresh_for(db, user_id, sort, filters)
+    include, exclude = await _personal_anime_scope(db, filters, user_id)
+    if include is not None and not include:
+        return {}
+    return await anime_dao.anime_ranks(db, filters, include_ids=include, exclude_ids=exclude, sort=sort, user_id=user_id)
+
+
 async def search_anime_by_query(
     db: AsyncSession,
     query: str,

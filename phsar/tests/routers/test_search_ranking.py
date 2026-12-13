@@ -1815,6 +1815,17 @@ async def test_for_you_follows_the_stored_ranking(client, user_auth_headers, ran
         assert ordered == expected, direction
 
 
+async def test_the_map_ranks_by_the_stored_ranking(client, user_auth_headers, ranked, db_session):
+    """`/search/anime/ranks` under `for_you`, the galaxy's For you colouring: rank 1 best,
+    the way the ranking ascends, and an anime with no rank left out rather than last."""
+    res = await client.get("/search/anime/ranks", params={"sort": "for_you"}, headers=user_auth_headers)
+    assert res.status_code == 200, res.text
+    rows = await db_session.execute(select(Anime.uuid, Anime.title).where(Anime.id.in_(ranked.values())))
+    top = {title: res.json().get(str(uuid)) for uuid, title in rows.tuples()}
+    assert top["Fy Unranked"] is None
+    assert top["Fy First"] < top["Fy Second"] < top["Fy Third"]
+
+
 @_BOTH_VIEWS
 async def test_for_you_rows_carry_their_reasons(client, user_auth_headers, ranked, db_session, url):
     """The verdict, tier and lines, with the ids a line holds read into names: the

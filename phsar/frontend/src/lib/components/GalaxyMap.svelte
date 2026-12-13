@@ -29,8 +29,8 @@
 	import { RATED_STATES } from '#lib/utils/search.ts';
 	import { escapeHtml, formatScoreWithStep, resolveTitle } from '#lib/utils/formatString.ts';
 	import {
-		COVER_ASPECT, COVER_SPAN, FOCUS_SPAN, LIT_NO_VALUE, MIN_SPAN, NO_VALUE, REGION_LABELS_BELOW, SCORE_RAMP, SPAN_EPS,
-		blankColour, clampZoom, coverCrop, coverSize, evenWindows, fitWindow, groupSizes, groupView, inGroup, labelCentre, mineColour,
+		COVER_ASPECT, COVER_SPAN, FOCUS_SPAN, LIT_NO_VALUE, MIN_SPAN, NO_VALUE, RANK_RAMP, REGION_LABELS_BELOW, SPAN_EPS,
+		blankColour, clampZoom, coverCrop, coverSize, evenWindows, isRank, rankName, fitWindow, groupSizes, groupView, inGroup, labelCentre, mineColour,
 		nebulaPixels, onMap, packCovers, percentWindow, personal, rankShare, sectorHues, spreadLabels, starFigures,
 		sameGroup, shownGroup, soleRegions, type GalaxyColour, type GroupRef, type Pick, type Windows,
 		type MapWindow, type NebulaSource
@@ -43,6 +43,8 @@
 	interface Props {
 		map: GalaxyMap;
 		colour: GalaxyColour;
+		/** Under a ranked colouring, each anime's "Top N%" in it; null until it has loaded. */
+		ranks: Map<string, number> | null;
 		/** The anime the filters keep, lit while the rest dim; null with no filters. */
 		lit: Set<string> | null;
 		states: Map<string, State>;
@@ -65,7 +67,7 @@
 		onPick: (pick: Pick) => void;
 	}
 
-	let { map, colour, lit, states, scores, ownTop, ratingStep, selected, group, neighbours, hovered, nameLanguage, names, onNames, onPick }: Props = $props();
+	let { map, colour, ranks, lit, states, scores, ownTop, ratingStep, selected, group, neighbours, hovered, nameLanguage, names, onNames, onPick }: Props = $props();
 
 	let container: HTMLDivElement;
 	let overview: HTMLCanvasElement;
@@ -112,22 +114,22 @@
 		return state && coverageTier(state);
 	};
 
-	/** Its "Top N%" on the ramp colourings: MAL's, or the viewer's own. */
-	const rankOf = (s: GalaxyStar) =>
-		colour === 'score' ? s.top_percent : colour === 'own' ? ownTop.get(s.anime_uuid) : undefined;
+	/** Its "Top N%" under a ranked colouring; undefined where the ranking leaves it out. */
+	const rankOf = (s: GalaxyStar) => ranks?.get(s.anime_uuid);
 
 	function fill(s: GalaxyStar): string {
 		if (colour === 'sector') return hues.get(s.sector)!;
 		const rank = rankOf(s);
-		if (rank != null) return colours.lerp(rankShare(rank), SCORE_RAMP);
+		if (rank != null) return colours.lerp(rankShare(rank), RANK_RAMP);
 		const tier = colour === 'mine' ? tierOf(s) : undefined;
 		return tier ? mineColour(tier) : blankColour(colour, lit != null);
 	}
 
 	function starItem(s: GalaxyStar, i: number) {
 		const tier = colour === 'mine' ? tierOf(s) : undefined;
-		// Under a personal colouring the viewer's own stars stand out from the rest.
-		const yours = personal(colour) && states.has(s.anime_uuid);
+		// Under a personal colouring the stars it has a value for stand out from the rest: the
+		// viewer's rated ones, or For you's picks.
+		const yours = personal(colour) && (colour === 'mine' ? states.has(s.anime_uuid) : rankOf(s) != null);
 		const opacity = lit || yours ? 1 : personal(colour) ? 0.55 : s.between ? 0.45 : 0.9;
 		const color = fill(s);
 		const ring = tier === 'all' ? SHEEN : undefined;
@@ -248,11 +250,14 @@
 	// ---- the nebula: one image per look, stretched with the zoom ---------------------------
 	// Each image keeps the window it was drawn over and is placed at that window's corners,
 	// so a resize moves it rather than redrawing it.
-	const nebulaCache = new Map<GalaxyColour, { image: HTMLCanvasElement; over: MapWindow }>();
+	// An image holds only while what it was drawn from does: My progress's from the viewer's
+	// ratings, a ranked look's from its ranking; with the filters, every one goes stale.
+	type Nebula = { image: HTMLCanvasElement; over: MapWindow; from: unknown };
+	const drawnFrom = () => (colour === 'mine' ? states : ranks);
+	const nebulaCache = new Map<GalaxyColour, Nebula>();
 	/** The spotlights' images, the last two only, since one per group would pile up: the
 	 *  picked group's survives a hover over another name. */
-	const spotImages = new Map<string, { image: HTMLCanvasElement; over: MapWindow }>();
-	let nebulaStates: Map<string, State> | null = null;
+	const spotImages = new Map<string, Nebula>();
 	let nebulaLit: Set<string> | null = null;
 
 	/** `tints` only under My progress, the one colouring with tiers. */
@@ -271,38 +276,33 @@
 		return personal(colour) ? glow(0.16, [58, 52, 80]) : glow(0.12, [60, 60, 90]);
 	}
 
-	/** Each coverage tier's light: the theme's for what is in progress, gold for main done, and
-	 *  for the obsidian of all done, which cannot glow on a night sky, the silver of
-	 *  its stars' sheen. The theme's colour is oklch, which ECharts' `parse` cannot read, so a
-	 *  canvas pixel resolves it. A theme's mid-dark primary would sink into the silver beside
-	 *  it, so it glows at full brightness, its hue kept. */
+	/** Each coverage tier's light: its stars' own colour for in progress and main done, and
+	 *  for the obsidian of all done, which cannot glow on a night sky, the silver of its stars'
+	 *  sheen. The theme's colour is oklch, which ECharts' `parse` cannot read, so a canvas
+	 *  pixel resolves both. A mid-dark colour would sink into the silver beside it, so each
+	 *  glows at full brightness, its hue kept. */
 	function tierTints(): Record<CoverageTier, number[]> {
 		const g = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')!;
-		g.fillStyle = mineColour('some');
-		g.fillRect(0, 0, 1, 1);
-		const theme = [...g.getImageData(0, 0, 1, 1).data].slice(0, 3);
-		const lift = 255 / Math.max(1, ...theme);
-		return { some: theme.map((c) => c * lift), main: [240, 188, 78], all: colours.parse(SHEEN) };
+		const full = (tier: CoverageTier) => {
+			g.fillStyle = mineColour(tier);
+			g.fillRect(0, 0, 1, 1);
+			const rgb = [...g.getImageData(0, 0, 1, 1).data].slice(0, 3);
+			return rgb.map((c) => (c * 255) / Math.max(1, ...rgb));
+		};
+		return { some: full('some'), main: full('main'), all: colours.parse(SHEEN) };
 	}
 
 	/** Only called while drawing, which needs `win`. */
-	function nebula(): { image: HTMLCanvasElement; over: MapWindow } {
-		// With filters on, only the lit stars glow, in the colouring's own light. Every image
-		// goes stale with the filters, the personal ones with the viewer's ratings (`ownTop`
-		// arrives in the same response as `states`).
+	function nebula(): Nebula {
+		// With filters on, only the lit stars glow, in the colouring's own light.
 		if (lit !== nebulaLit) {
 			nebulaLit = lit;
 			nebulaCache.clear();
 			spotImages.clear();
 		}
-		if (states !== nebulaStates) {
-			nebulaStates = states;
-			for (const key of nebulaCache.keys()) if (personal(key)) nebulaCache.delete(key);
-			spotImages.clear();
-		}
 		const key = spotKey && `${colour} ${spotKey}`;
 		const cached = key ? spotImages.get(key) : nebulaCache.get(colour);
-		if (cached) return cached;
+		if (cached && cached.from === drawnFrom()) return cached;
 		// A dark veil on the personal colourings: the viewer's own stars are the only light.
 		const veil: [number, number, number] = personal(colour) ? [70, 62, 72] : [86, 64, 170];
 		const tints = colour === 'mine' ? tierTints() : null;
@@ -311,7 +311,7 @@
 		image.width = width;
 		image.height = height;
 		image.getContext('2d')!.putImageData(new ImageData(pixels, width, height), 0, 0);
-		const made = { image, over: win! };
+		const made = { image, over: win!, from: drawnFrom() };
 		if (key) {
 			spotImages.set(key, made);
 			if (spotImages.size > 2) spotImages.delete(spotImages.keys().next().value!);
@@ -533,9 +533,13 @@
 	function card(i: number): string {
 		const s = map.stars[i];
 		const state = states.get(s.anime_uuid);
-		// The score as a search card shows it, between the state and the rank My scores colours by.
+		// The score as a search card shows it, between the state and its rank among the viewer's own.
 		const you = state && `${STATE_LABEL.get(state)} · ${formatScoreWithStep(scores.get(s.anime_uuid)!, ratingStep)} · Top ${ownTop.get(s.anime_uuid)}%`;
 		const dim = (t: string) => `<br><span style="opacity:.7">${t}</span>`;
+		// Top rated's rank is in the figures, Your rating's in the "You" line: the card names the rest.
+		const named = isRank(colour) && colour !== 'top_rated' && colour !== 'your_rating' ? colour : null;
+		const rank = named && rankOf(s);
+		const ranking = named && rank != null && `${rankName(named)}: Top ${rank}%`;
 		const title = name(s);
 		return (
 			`<b>${escapeHtml(title)}</b>` +
@@ -544,6 +548,7 @@
 			(sole.has(s.region) ? '' : ` › ${escapeHtml(regionName.get(s.region) ?? '')}`) +
 			`<br>${starFigures(s)}` +
 			(s.genres.length ? dim(escapeHtml(s.genres.slice(0, 6).join(', '))) : '') +
+			(ranking ? `<br>${ranking}` : '') +
 			(you ? `<br>You: ${you}` : '') +
 			(s.trained ? '' : dim('Placed onto the map, not part of its fit yet'))
 		);
@@ -717,7 +722,8 @@
 	let rendered = false;
 	$effect(() => {
 		if (!chart) return;
-		void [map, colour, lit, states, ownTop, spotKey, wide.current];
+		// The viewer's ratings draw nothing outside the personal colourings.
+		void [map, colour, ranks, lit, personal(colour) ? states : null, spotKey, wide.current];
 		untrack(() => {
 			fit();
 			render(!rendered);

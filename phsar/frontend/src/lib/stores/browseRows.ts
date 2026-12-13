@@ -3,12 +3,15 @@ import type {
 	AnimeSearchResult, BrowseCarousel, BrowsePageKey, DiscoverToday, DiscoverMoods, MediaSearchResult,
 } from '#lib/types/api.ts';
 import {
-	fetchAnimeSearchResults, fetchSearchResults, readsOwnData, sameOrder, type MediaSearchFilters, type ViewType,
+	fetchAnimeRanks, fetchAnimeSearchResults, fetchSearchResults, readsOwnData, sameOrder, type MediaSearchFilters,
+	type ViewType,
 } from '#lib/utils/search.ts';
 import {
 	isSetActive, NO_REFINEMENT, refinedSearch, WIDEN_BELOW, widened, type Refinement, type Step,
 } from '#lib/stores/browseRefinements.ts';
 import { catalogueChanged, onBump } from '#lib/stores/jobs.ts';
+import { NO_FILTERS } from '#lib/stores/galaxyView.ts';
+import { RANK_ENDS, type RankSort } from '#lib/utils/galaxy.ts';
 
 /**
  * Session cache for what Browse fetched or worked out today.
@@ -91,6 +94,18 @@ export function browseCarousel(key: string, on: string[], off: string[]): Promis
 		api.get<BrowseCarousel>(`/browse/carousels/${encodeURIComponent(key)}`, { params }),
 	);
 }
+
+/** A galaxy ranking, each anime's "Top N%" by `sort` over the whole catalogue, within the
+ *  sort's own scope: one slot per sort, and one Map per answer, which the map's nebula keys on. */
+export function galaxyRanks(sort: RankSort): Promise<Map<string, number>> {
+	const params = { ...NO_FILTERS, ...RANK_ENDS[sort].scope, sort };
+	return cached(`galaxy:${sort}`, sort, () => fetchAnimeRanks(params).then((r) => new Map(Object.entries(r))), {
+		personal: readsOwnData(params),
+	});
+}
+
+/** The ranking already in hand, so switching back to one draws it at once. */
+export const settledGalaxyRanks = (sort: RankSort) => held(`galaxy:${sort}`, sort)?.value as Map<string, number> | undefined;
 
 /** A row's results, keyed by the search itself, which names everything that changes them —
  *  under `slot` when given, which keeps only the latest search. `page` decides only how long

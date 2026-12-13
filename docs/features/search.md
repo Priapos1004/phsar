@@ -175,6 +175,11 @@ sort at its last aired season.
 (`anime_dao._filtered_anime`, scoped by `_personal_anime_scope`), so its set is the one
 `/search/anime` would list; the [galaxy map](galaxy.md#the-tab) lights it.
 
+**Every match, ranked.** `GET /search/anime/ranks` runs the same phase and gives each anime a
+sort has a value for its Top N% by it, by the badge's rule (`top_percent_of` over `sort_key`, in
+the sort's own direction); an anime with no value is left out rather than ranked last. The
+galaxy map's rankings it doesn't already hold colour by it.
+
 ## Anime score is main-story only
 
 `avg_score` / `avg_scored_by` are relation-weighted means over

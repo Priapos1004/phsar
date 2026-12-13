@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The sort menu and its direction arrow, over any search's params: the search page and
 	// the see-all pages. The caller applies the change — a new token, or a stored choice.
+	import SortOptions from '#lib/components/SortOptions.svelte';
 	import Tooltip from '#lib/components/Tooltip.svelte';
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
@@ -34,23 +35,7 @@
 		<Select.Trigger size="sm" class={cls.pageControl} aria-label="Sort by">
 			{order.option.label}
 		</Select.Trigger>
-		<!-- Each option says what it orders by in place, rather than in a hover tooltip,
-		     which neither touch nor arrow-key navigation would ever show. On a phone the
-		     cap keeps it 32px off each screen edge: the search page's gutter, so there it is
-		     exactly the content column. -->
-		<Select.Content class="w-80 max-w-[calc(100vw-4rem)]" customAnchor={anchor} align="end">
-			{#each sortOptions as opt (opt.value)}
-				{@const guestOnly = isGuest && !!opt.guest}
-				<Select.Item value={opt.value} label={opt.label} disabled={guestOnly}>
-					<div class="flex flex-col">
-						<span>{opt.label}</span>
-						<span class="text-xs text-muted-foreground">
-							{guestOnly ? opt.guest : opt.hint}
-						</span>
-					</div>
-				</Select.Item>
-			{/each}
-		</Select.Content>
+		<SortOptions options={sortOptions} {isGuest} {anchor} align="end" />
 	</Select.Root>
 	<Tooltip text={order.option.dir && order.dir ? `${order.option.dir[order.dir]} (click to reverse)` : `${order.option.label} has no direction`}>
 		{#snippet trigger(props)}

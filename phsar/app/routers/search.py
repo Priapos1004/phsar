@@ -30,6 +30,7 @@ from app.schemas.media_filter_schema import (
 from app.schemas.media_schema import MediaSearchResult
 from app.schemas.search_schema import SearchResultDB
 from app.services.anime_search_service import (
+    anime_ranks,
     matching_anime_uuids,
     search_anime_by_query,
 )
@@ -230,6 +231,19 @@ async def search_anime_uuids(
     stars cannot show."""
     _check_rated_grain(filters, ANIME_RATED_STATES)
     return await matching_anime_uuids(db, filters, current_user.id)
+
+
+@router.get("/anime/ranks", response_model=dict[UUID, int])
+async def search_anime_ranks(
+    sort: SortKey = Depends(get_sort),
+    filters: CatalogueSearchFilters = Depends(get_catalogue_filters),
+    current_user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The galaxy map's rankings (`AnimeDAO.anime_ranks`), uncapped and with no query, as
+    `/anime/uuids`."""
+    _check_rated_grain(filters, ANIME_RATED_STATES)
+    return await anime_ranks(db, filters, current_user.id, sort=sort)
 
 
 @router.get("/mal", response_model=list[SearchResultDB])
