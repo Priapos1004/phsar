@@ -46,6 +46,13 @@ emits less than you wrote. Any animation verified only against `bun run dev` is
 unverified. `styles/classes.ts` records the other transformation step that mangles
 `color-mix`: the share-card rasterizer.
 
+## Derive what a child's effect reads
+
+A value a child component's `$effect` reads is `$derived` from its sources, never written
+by the parent's own `$effect`. A component's top-level effects run after those of the
+children its template renders, so the child runs once with the new inputs beside the stale
+value. `GalaxyTab.svelte`'s `ranks` is the case.
+
 ## Shared components
 
 **Audit every usage before changing one.** Grep for all call sites and review the
@@ -155,12 +162,14 @@ Which formatter a value takes is decided by its wire shape, not by its name. A
 **timestamp** — a Pydantic `datetime`, carrying a time and a zone — is an instant:
 `formatShortDate` / `formatShortDateTime`, rendered in the viewer's zone. A
 **calendar date** — a Pydantic `date`, arriving bare as `"2026-09-21"`:
-`formatAirDate`, and never `new Date()` on one, which parses as UTC midnight and
-renders a day early west of Greenwich.
+`formatAirDate`, or `formatPaddedAirDate` for a past one MAL may have padded, and
+never `new Date()` on one, which parses as UTC midnight and renders a day early west
+of Greenwich.
 
 Picking wrong is silent, wrong for only some viewers, and invisible to a suite
 running in UTC, so guard it by asserting the value never reaches `Date` rather
-than by asserting what it rendered.
+than by asserting what it rendered: `expectNoDateParsedFromString`
+(`tests/fixtures/dates.ts`).
 
 ## A toggle's surface decides its component
 

@@ -22,6 +22,7 @@ import {
 	type MediaSearchFilters,
 } from '#lib/utils/search.ts';
 import type { AnimeSearchResult, MediaSearchResult } from '#lib/types/api.ts';
+import { expectNoDateParsedFromString } from './fixtures/dates.ts';
 import { sliderGrid, thumbValue, toGrid } from '#lib/components/DoubleRangeSlider.svelte';
 import { api } from '#lib/api.ts';
 
@@ -401,6 +402,21 @@ describe('sortLine', () => {
 		['relevance', null],
 	] as const)('shows what %s orders by', (sort, line) => {
 		expect(sortLine(sort, anime, 0.5)).toBe(line);
+	});
+
+	it.each([
+		['finished', { finished_on: '2019-03-28', airing_now: false }, 'Finished Mar 28, 2019'],
+		['finished on a 1st', { finished_on: '2019-03-01', airing_now: false }, 'Finished Mar 2019'],
+		['airing', { airing_now: true }, 'Airing'],
+		['announced', { airing_now: false }, 'Winter 2030'],
+		['without a place', { airing_now: false, sort_season: null }, null],
+	] as const)('under latest aired, shows a %s row as its line names it', (_, place, line) => {
+		expect(sortLine('aired', { ...anime, ...place } as AnimeSearchResult, 0.5)).toBe(line);
+	});
+
+	// `sortLine` also holds `formatMonthDay`, which parses through `Date`: wrong on a calendar date.
+	it('never parses a finish date through Date', () => {
+		expectNoDateParsedFromString(() => sortLine('aired', { ...anime, finished_on: '2019-03-28' } as AnimeSearchResult, 0.5));
 	});
 
 	it('reads the media grain its own score and votes', () => {

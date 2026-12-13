@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import (
     Boolean,
     ColumnElement,
+    Date,
     Float,
     Text,
     and_,
@@ -686,6 +687,14 @@ SEASON_KEY = Media.anime_season_year * 10 + case(
 TBA_SEASON_KEY = 99_999
 
 
+def _season_start(key):
+    """The first day of the season a `SEASON_KEY` names, read off its `year * 10 + rank`
+    (Winter 1 → January, Fall 4 → October); the last date there is for TBA, NULL for NULL.
+    The SQL twin of `recommender_compute._start_day`'s season branch."""
+    first_day = func.make_date(key // 10, key % 10 * 3 - 2, 1, type_=Date)
+    return case((key == TBA_SEASON_KEY, date.max), else_=first_day)
+
+
 def _announced_keys() -> tuple:
     """An anime's announcement for every key on the season timeline: its closest announced
     main-story season, else TBA when it is announced only undated."""
@@ -714,16 +723,29 @@ def season_label(key: int | None) -> str | None:
     return season_filter(SEASONS_IN_ORDER[rank - 1], year)
 
 
-def _aired_key(*, having: bool):
-    """The latest-aired sort's key, per media or, with `having`, per anime:
+def _aired_parts(*, having: bool) -> tuple:
+    """What the latest-aired sort reads off a media or, with `having`, an anime's main story,
+    in its precedence: the day it last finished, whether it airs now, and where its
+    announcement sits on the season timeline (a `SEASON_KEY`, TBA included) —
     docs/features/search.md#sorting."""
+    finished = Media.airing_status == AIRING_STATUS_FINISHED_AIRING
+    airing = Media.airing_status == AIRING_STATUS_CURRENTLY_AIRING
+    finished_on = func.coalesce(Media.aired_to, Media.aired_from)
     if not having:
-        return _release_key(having=False)
-    return func.coalesce(
-        func.max(SEASON_KEY).filter(MAIN_STORY & (Media.airing_status == AIRING_STATUS_FINISHED_AIRING)),
-        func.max(SEASON_KEY).filter(MAIN_STORY & (Media.airing_status == AIRING_STATUS_CURRENTLY_AIRING)),
-        *_announced_keys(),
+        unaired = Media.airing_status == AIRING_STATUS_NOT_YET_AIRED
+        return case((finished, finished_on)), airing, case((unaired, _release_key(having=False)))
+    return (
+        func.max(finished_on).filter(MAIN_STORY & finished),
+        func.bool_or(MAIN_STORY & airing),
+        func.coalesce(*_announced_keys()),
     )
+
+
+def _aired_key(*, having: bool):
+    """The latest-aired sort's key, per media or, with `having`, per anime: one date over
+    `_aired_parts`, docs/features/search.md#sorting."""
+    finished_on, airing, announced = _aired_parts(having=having)
+    return func.coalesce(finished_on, case((airing, utc_today())), _season_start(announced))
 
 
 def _announced_key(*, having: bool):
@@ -740,11 +762,6 @@ def _announced_type(*, having: bool):
         return case((ANNOUNCED_MAIN_STORY, Media.media_type))
     newest_first = aggregate_order_by(Media.media_type, Media.created_at.desc(), Media.id.desc())
     return func.array_agg(newest_first).filter(ANNOUNCED_MAIN_STORY)[1]
-
-
-# The season-timeline sorts and their keys: one table for the ORDER BY and the fill, so the
-# season a row shows is the one it is ordered by.
-SEASON_SORT_KEYS = {SortKey.RELEASE: _release_key, SortKey.AIRED: _aired_key}
 
 
 def display_title(model: type[Anime] | type[Media], name_language: NameLanguage):
@@ -782,8 +799,10 @@ def sort_key(sort: SortKey, name_language: NameLanguage, *, having: bool = False
             return votes
         case SortKey.ADDED:
             return model.created_at
-        case SortKey.RELEASE | SortKey.AIRED:
-            return SEASON_SORT_KEYS[sort](having=having)
+        case SortKey.RELEASE:
+            return _release_key(having=having)
+        case SortKey.AIRED:
+            return _aired_key(having=having)
         case SortKey.ANNOUNCED:
             return _announced_key(having=having)
         case SortKey.TITLE:
@@ -847,12 +866,25 @@ async def announcements_by_id(
     return {id_: (at, kind) for id_, at, kind in (await db.execute(stmt)).tuples().all()}
 
 
-async def sort_season_by_id(
-    db: AsyncSession, sort: SortKey, ids: list[int], *, per_anime: bool,
-) -> dict[int, str | None]:
-    """The season each of `ids` sits at under a `SEASON_SORT_KEYS` sort."""
-    stmt = per_owner(SEASON_SORT_KEYS[sort](having=per_anime), ids=ids, per_anime=per_anime)
+async def release_season_by_id(db: AsyncSession, ids: list[int], *, per_anime: bool) -> dict[int, str | None]:
+    """The season each of `ids` sits at under the release sort."""
+    stmt = per_owner(_release_key(having=per_anime), ids=ids, per_anime=per_anime)
     return {id_: season_label(key) for id_, key in (await db.execute(stmt)).tuples().all()}
+
+
+async def aired_by_id(
+    db: AsyncSession, ids: list[int], *, per_anime: bool,
+) -> dict[int, tuple[date | None, bool, str | None]]:
+    """Each of `ids`' place under the latest-aired sort, as `SortValueFields` carries it."""
+    def place(finished_on, airing, key):
+        if finished_on:
+            return finished_on, False, None
+        if airing:
+            return None, True, None
+        return None, False, season_label(key)
+
+    stmt = per_owner(*_aired_parts(having=per_anime), ids=ids, per_anime=per_anime)
+    return {id_: place(*parts) for id_, *parts in (await db.execute(stmt)).tuples().all()}
 
 
 async def fetch_search_results(db: AsyncSession, *passes, order: list | None = None) -> list:

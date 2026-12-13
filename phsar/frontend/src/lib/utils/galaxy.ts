@@ -42,8 +42,8 @@ export const RANK_ENDS: Record<RankSort, { low: string; high: string; none: stri
 	top_rated: { low: 'Lowest rated', high: 'Top rated', none: 'unscored' },
 	popularity: { low: 'Fewest votes', high: 'Most votes', none: 'unscored' },
 	added: { low: 'Added first', high: 'Added last', none: null },
-	// The latest aired sort places an anime with nothing aired at its next announced season.
-	aired: { low: 'Aired longest ago', high: 'Latest aired or announced', none: 'no season' },
+	// The latest aired sort places an anime with nothing aired at its closest announced season.
+	aired: { low: 'Aired longest ago', high: 'Latest aired or announced', none: 'no air date' },
 	your_rating: { low: 'Your lowest', high: 'Your highest', none: 'not rated' },
 	for_you: { low: 'Least recommended', high: 'Most recommended', none: 'not recommended', scope: { recommended: true } }
 };

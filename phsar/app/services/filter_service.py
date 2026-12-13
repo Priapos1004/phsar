@@ -8,12 +8,12 @@ from app.daos.media_dao import MediaDAO
 from app.daos.rating_dao import RatingDAO
 from app.daos.recommendation_dao import RecommendationDAO
 from app.daos.search_filters import (
-    SEASON_SORT_KEYS,
+    aired_by_id,
     anime_genre_majority_relation,
     announcements_by_id,
     ranked_by,
+    release_season_by_id,
     season_filter,
-    sort_season_by_id,
     top_percents,
     weighted_mean_votes_expr,
 )
@@ -53,7 +53,8 @@ async def sort_values(
     if not ids:
         return {}
     top = await top_percents(db, ids, per_anime=per_anime) if ranked == SortKey.TOP_RATED else {}
-    season = await sort_season_by_id(db, ranked, ids, per_anime=per_anime) if ranked in SEASON_SORT_KEYS else {}
+    season = await release_season_by_id(db, ids, per_anime=per_anime) if ranked == SortKey.RELEASE else {}
+    aired = await aired_by_id(db, ids, per_anime=per_anime) if ranked == SortKey.AIRED else {}
     announced = await announcements_by_id(db, ids, per_anime=per_anime) if ranked == SortKey.ANNOUNCED else {}
     yours = (
         await rating_dao.your_rating_by_id(db, user_id, ids, per_anime=per_anime)
@@ -66,8 +67,10 @@ async def sort_values(
 
     def fields(id_: int) -> SortValueFields:
         at, kind = announced.get(id_, (None, None))
+        finished_on, airing_now, aired_season = aired.get(id_, (None, None, None))
         return SortValueFields(
-            score_top_percent=top.get(id_), sort_season=season.get(id_),
+            score_top_percent=top.get(id_), sort_season=season.get(id_, aired_season),
+            finished_on=finished_on, airing_now=airing_now,
             announced_at=at, announced_type=kind, your_rating=yours.get(id_),
             recommendation=reasons.get(id_),
         )

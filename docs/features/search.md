@@ -221,13 +221,18 @@ follows every real season, so ascending runs oldest → announced → TBA, and d
 the reverse. A row with no season comes last either way. A media still "Not yet aired"
 after its season has passed sorts at that past season.
 
-**Latest aired says how fresh; release says what comes next.** An anime sits at its main
-story's last finished season, else its airing one, else its closest announced season,
-else TBA — so announcements count only for an anime with nothing aired, and one with a
-finished season and another airing sits at the finished one. A media sits at its own
-season, as for release. Release stays beside it: holding a continuation at its last
-finished season, latest aired can't give [`upcoming_main`](#anime-view-filters) its
-soonest-first order. Latest aired descends by default.
+**Latest aired says how fresh; release says what comes next.** Its key is one date. An
+anime sits at the day its main story last finished — an entry's `aired_to`, else its
+`aired_from`, the same day for a one-episode entry and the start of a series MAL gave no
+end — else at today while it airs, else at its closest announced season's first day
+(January, April, July or October 1st), else TBA, after every date. So announcements count
+only for an anime with nothing aired, one with a finished season and another airing sits at
+the finished one, and every airing anime ties at today, where the sort's tiebreak orders
+them. An announcement whose season has begun sits below the airing ones. A media sits at
+its own place by the same steps, side stories included. Release stays beside it: holding a
+continuation at its last finish, latest aired can't give
+[`upcoming_main`](#anime-view-filters) its soonest-first order. Latest aired descends by
+default.
 
 **Title sorts in the user's name language**, through `display_title`. **Random is
 daily**: md5 of the row's uuid and the UTC date, so every viewer gets the same order
@@ -242,7 +247,8 @@ newest added — the anime's own `created_at` — can't surface it.
 
 **A result carries what its sort orders by**, where no other field does: the "Top N%"
 badge under top rated (relevance without a query included), the season a row sits at
-under release and latest aired, the announcement's date and media type under newest
+under release, whichever of the day it finished, its airing now, or its announcement's
+season places it under latest aired, the announcement's date and media type under newest
 announcement, the caller's rating under your rating.
 `filter_service.sort_values` reads it after the search, over the page of hits, from the
 definitions the ORDER BY uses, so the value shown is the one ordered by. Newest added
@@ -310,3 +316,4 @@ The client-side frontier walk is the one sanctioned divergence — see
 - [Search rework](../../compound-docs/2026-10-07-v0.16.0-search-rework.md) — the studies and problem cases behind the v0.16.0 search changes
 - [Search UI](../../compound-docs/2026-10-09-v0.16.1-search-ui.md) — the notes cutoff study and why the anime grain takes the nearest note
 - [Galaxy](../../compound-docs/2026-10-30-v0.16.5-galaxy.md) — why the model is multilingual-e5-small, and the margin re-measured on it
+- [Small fixes](../../compound-docs/2026-12-12-v0.16.8-small-fixes.md) — why latest aired orders by the day a main story finished

@@ -21,6 +21,9 @@ beside this file; doc placement lives in `docs.md`.
   a reason ("the data supports dropping X") is still made alone. What an implementing
   subagent had to interpret goes back to the user too, and so does a review finding
   whose fix would change a decision, before it is applied.
+- **Recommend the option that leaves less debt**, even when it costs more now: the
+  project has no deadline, and rework later costs more. A field with one meaning over an
+  overloaded one; a fix in the shared function over a patch at each caller.
 - **Read the relevant `docs/features/` doc while planning**, before settling on an
   approach. They don't load automatically (root `CLAUDE.md` indexes them), and they
   are where a subsystem's current behaviour is written down whole — the constraint

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from typing import Annotated, Any
 
@@ -60,7 +60,13 @@ class SortValueFields(BaseModel):
     """What a search result's sort orders it by, on both grains' results — each set only
     under that sort (`filter_service.sort_values`)."""
     score_top_percent: int | None = None
+    # A season or "TBA": where release places a row, or where latest aired places one that
+    # neither finished nor airs.
     sort_season: str | None = None
+    # Under `aired`, what places the row: the day it finished, else its airing now. Placed by
+    # its finish, an anime that also airs says False.
+    finished_on: date | None = None
+    airing_now: bool | None = None
     announced_at: datetime | None = None
     announced_type: MediaType | None = None
     your_rating: float | None = None

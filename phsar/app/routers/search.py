@@ -71,8 +71,9 @@ async def get_sort(
         "rating of a media, or the mean over an anime's rated media; unrated last. `for_you` is your "
         "recommendations' order, a media at its anime's place and in watching order within it; "
         "unranked last. `release` is the "
-        "next announced season, else the latest aired; `aired` the latest finished main season, "
-        "else the airing one, else the next announced. `announced` is when the newest announced "
+        "next announced season, else the latest aired; `aired` the day the main story last finished, "
+        "else today while it airs, else its closest announced season's first day, else TBA after "
+        "every date — a media at its own. `announced` is when the newest announced "
         "main-story entry was added; nothing announced last.",
     ),
     current_user: Users = Depends(get_current_user),

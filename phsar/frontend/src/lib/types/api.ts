@@ -62,6 +62,9 @@ export interface SortValues {
 	added_at: string;
 	score_top_percent?: number | null;
 	sort_season?: string | null;
+	/** A calendar date, as `"2026-09-21"`, that MAL may have padded: `formatPaddedAirDate`. */
+	finished_on?: string | null;
+	airing_now?: boolean | null;
 	announced_at?: string | null;
 	announced_type?: string | null;
 	your_rating?: number | null;
