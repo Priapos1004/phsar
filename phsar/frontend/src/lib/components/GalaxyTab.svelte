@@ -35,7 +35,7 @@
 		NO_VALUE, SCORE_RAMP, blankColour, dailyPicks, groupSizes, groupStats, mineColour, personal, starFigures,
 		malScore, sameGroup, soleRegions, type GalaxyColour, type GroupRef, type Pick, type PickReason
 	} from '#lib/utils/galaxy.ts';
-	import { COVERAGE_STYLE } from '#lib/utils/ratingCoverage.ts';
+	import { COVERAGE_STYLE, coverageRing } from '#lib/utils/ratingCoverage.ts';
 	import { buildDetailHref } from '#lib/utils/navigation.ts';
 	import { consumeFocus } from '#lib/utils/scrollFocus.ts';
 	import { fetchAnimeSearchResults, fetchMatchingAnimeUuids, filterChips } from '#lib/utils/search.ts';
@@ -332,12 +332,20 @@
 	</ul>
 {/snippet}
 
-{#snippet cover(s: GalaxyStar | GalaxyNeighbour, size: string)}
-	{#if s.cover_image}
-		<img src={s.cover_image} alt="" loading="lazy" class="{size} shrink-0 rounded-md object-cover" />
-	{:else}
-		<span class="{size} shrink-0 rounded-md bg-white/10"></span>
-	{/if}
+<!-- The rated coverage's ring and band, as the search card draws them, the band narrower to
+     suit a small cover, so the panel's covers show at a glance which anime are already rated.
+     Find passes `framed` false: its covers are too small for a frame to read. -->
+{#snippet cover(s: GalaxyStar | GalaxyNeighbour, size: string, framed = true)}
+	{@const tier = framed ? $ratingCoverage.get(s.anime_uuid) : undefined}
+	{@const coverage = tier ? COVERAGE_STYLE[tier] : null}
+	<span class="relative block {size} shrink-0 rounded-md bg-white/10" style:box-shadow={coverage ? coverageRing(coverage, 1.5, 0.75) : undefined}>
+		{#if s.cover_image}
+			<img src={s.cover_image} alt="" loading="lazy" class="size-full rounded-[inherit] object-cover" />
+		{/if}
+		{#if coverage}
+			<span class="coverage-band" style:--band-w="3px" style:background={coverage.band} role="img" aria-label={coverage.label}></span>
+		{/if}
+	</span>
 {/snippet}
 
 {#if error}
@@ -378,7 +386,7 @@
 					aria-autocomplete="list"
 					autocomplete="off"
 					placeholder="Find an anime"
-					class="{cls.pageControl} h-8 px-3 text-sm placeholder:text-white/40"
+					class="{cls.pageControl} px-3 placeholder:text-white/40"
 					bind:value={findText}
 					oninput={suggest}
 					onkeydown={findKey}
@@ -404,7 +412,7 @@
 												onmousedown={(e) => (e.preventDefault(), choose(s))}
 												onmouseenter={() => (findActive = i)}
 											>
-												{@render cover(s, 'h-9 w-6')}
+												{@render cover(s, 'h-9 w-6', false)}
 												<span class="min-w-0 flex-1 truncate" title={title(s)}>{title(s)}</span>
 												{#if s.year}<span class="shrink-0 text-xs text-muted-foreground tabular-nums">{s.year}</span>{/if}
 											</button>

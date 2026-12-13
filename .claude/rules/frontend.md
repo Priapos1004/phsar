@@ -75,7 +75,7 @@ If a pair has a genuine reason to diverge, **raise it for discussion** rather th
 deciding alone — divergence is how the pairs drifted apart in the first place.
 
 One divergence is settled and stays: the **rated-coverage marking**
-(`utils/ratingCoverage.ts`) is on search, `/ratings` and the Browse tiles only. `/watchlist` asks
+(`utils/ratingCoverage.ts`) is on search, `/ratings`, the Browse tiles and the galaxy panel's covers only. `/watchlist` asks
 what you have *not* watched, and its card is already the most heavily overlaid in
 the app; the library's recent-additions strip and the detail heroes sit next to
 the answer already. Don't add it to them.
@@ -196,6 +196,10 @@ lives in — so a bar chart narrows its label column instead.
 
 A small icon control (a chip's ✕, a close, a retry) carries `cls.hitArea`, so a near miss
 on a phone still lands.
+
+A text field keeps 16px below `md`, or iOS Safari zooms the page into it on focus. Give an
+`Input` or `Textarea` no text size of its own (it ships `text-base md:text-sm`), and give a
+raw `<input>` that same pair.
 
 ## A destructive action's confirm is tiered by what it costs to undo
 

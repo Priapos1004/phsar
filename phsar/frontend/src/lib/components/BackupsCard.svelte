@@ -415,7 +415,6 @@
                             {#if editingFilename === b.filename}
                                 <div class="flex items-center gap-1.5">
                                     <Input
-                                        class="h-8 text-sm"
                                         bind:value={editNameInput}
                                         placeholder="Name this backup to keep it"
                                         disabled={savingName}

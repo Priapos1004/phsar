@@ -122,6 +122,11 @@ export const REGION_LABELS_BELOW = 55;
 export const COVER_SPAN = 11;
 /** The deepest zoom. */
 export const MIN_SPAN = 2.5;
+/** How far a span may miss `MIN_SPAN` and still be at it: a window comes back from ECharts as
+ *  two ends whose difference is a float's width either side of the span a zoom or a glide
+ *  aimed for, so an exact test would re-hold `clampZoom`'s own output forever and leave the
+ *  zoom-in button live at the deepest zoom. */
+export const SPAN_EPS = 1e-9;
 /** The zoom a picked star opens at: deep enough that its cover and those around it read. */
 export const FOCUS_SPAN = 4;
 const MAX_COVERS = 220;
@@ -175,15 +180,33 @@ export function percentWindow(centre: number, width: number): [number, number] {
 	return [start, start + width];
 }
 
+/** The x and y zoom windows, in percent of the map. */
+export type Windows = [[number, number], [number, number]];
+
 /**
  * Both axes' zoom windows at the wider of their two spans, each kept on its centre.
  * ECharts zooms each axis on its own and cuts a window that overruns the map's edge, so
  * zooming out beside an edge narrows one axis more than the other and the map would
  * stretch. Zooming in never cuts, so the wider span is the one the gesture meant.
  */
-export function evenWindows(x: [number, number], y: [number, number]): [[number, number], [number, number]] {
+export function evenWindows(x: [number, number], y: [number, number]): Windows {
 	const width = Math.max(x[1] - x[0], y[1] - y[0]);
 	return [percentWindow((x[0] + x[1]) / 2, width), percentWindow((y[0] + y[1]) / 2, width)];
+}
+
+/**
+ * The windows a zoom that went past `MIN_SPAN` stops at, or null when it stayed above it.
+ * ECharts' own `minSpan` holds the window's start and grows its end, which drags every
+ * zoom-in at the limit toward the map's top right. Both ends of a zoom move linearly
+ * toward the gesture's fixed point, so stepping `t` of the way from `last` to `next` lands
+ * at `MIN_SPAN` around that same point — and, at the limit already, stays put.
+ */
+export function clampZoom(last: Windows, next: Windows): Windows | null {
+	const [from, to] = [last[0][1] - last[0][0], next[0][1] - next[0][0]];
+	if (to > MIN_SPAN - SPAN_EPS) return null;
+	const t = Math.max(0, (from - MIN_SPAN) / (from - to));
+	const lerp = (a: [number, number], b: [number, number]): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+	return [lerp(last[0], next[0]), lerp(last[1], next[1])];
 }
 
 /** A sector or a region, by its number at its level. */

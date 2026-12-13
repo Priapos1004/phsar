@@ -322,3 +322,25 @@ tr.focus-flash,
 		display: none;
   }
 }
+
+/* The rated coverage's band (`COVERAGE_STYLE.band`), laid over a positioned box inside its
+   ring; a smaller box narrows it with `--band-w`. Two mask
+   layers, one fading in from the left and right edges and one from top and bottom;
+   `mask-composite` defaults to `add`, so their union hugs all four edges and falls off toward
+   the middle, strongest in the corners. Held opaque for the outer slice rather than fading
+   both ways — a band soft on both sides reads as a glow rather than as an edge. */
+@utility coverage-band {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	border-radius: inherit;
+	--band-w: 11px;
+	--band-solid: calc(var(--band-w) * 0.3);
+	/* Named once: the falloff shape is one edit, not four in lockstep. */
+	--band-stops: #000 0, #000 var(--band-solid), transparent var(--band-w),
+		transparent calc(100% - var(--band-w)), #000 calc(100% - var(--band-solid)), #000 100%;
+	--band-mask: linear-gradient(to right, var(--band-stops)),
+		linear-gradient(to bottom, var(--band-stops));
+	-webkit-mask-image: var(--band-mask);
+	mask-image: var(--band-mask);
+}

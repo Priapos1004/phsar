@@ -25,14 +25,14 @@
 	import Tooltip from '#lib/components/Tooltip.svelte';
 	import * as cls from '#lib/styles/classes.ts';
 	import { chartTooltipStyle } from '#lib/utils/chartTheme.ts';
-	import { COVERAGE_STYLE, coverageTier } from '#lib/utils/ratingCoverage.ts';
+	import { COVERAGE_STYLE, coverageTier, type CoverageTier } from '#lib/utils/ratingCoverage.ts';
 	import { RATED_STATES } from '#lib/utils/search.ts';
 	import { escapeHtml, formatScoreWithStep, resolveTitle } from '#lib/utils/formatString.ts';
 	import {
-		COVER_ASPECT, COVER_SPAN, FOCUS_SPAN, LIT_NO_VALUE, MIN_SPAN, NO_VALUE, REGION_LABELS_BELOW, SCORE_RAMP,
-		blankColour, coverCrop, coverSize, evenWindows, fitWindow, groupSizes, groupView, inGroup, labelCentre, mineColour,
+		COVER_ASPECT, COVER_SPAN, FOCUS_SPAN, LIT_NO_VALUE, MIN_SPAN, NO_VALUE, REGION_LABELS_BELOW, SCORE_RAMP, SPAN_EPS,
+		blankColour, clampZoom, coverCrop, coverSize, evenWindows, fitWindow, groupSizes, groupView, inGroup, labelCentre, mineColour,
 		nebulaPixels, onMap, packCovers, percentWindow, personal, rankShare, sectorHues, spreadLabels, starFigures,
-		sameGroup, shownGroup, soleRegions, type GalaxyColour, type GroupRef, type Pick,
+		sameGroup, shownGroup, soleRegions, type GalaxyColour, type GroupRef, type Pick, type Windows,
 		type MapWindow, type NebulaSource
 	} from '#lib/utils/galaxy.ts';
 	import type { AnimeRatingCoverage, GalaxyMap, GalaxyStar } from '#lib/types/api.ts';
@@ -77,8 +77,6 @@
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	let Text: any;
 	let win: MapWindow | null = null;
-	/** The visible share of the map's width, in percent. */
-	let span = $state(100);
 	let settleTimer: ReturnType<typeof setTimeout> | undefined;
 
 	let index = $derived(new Map(map.stars.map((s, i) => [s.anime_uuid, i])));
@@ -257,18 +255,34 @@
 	let nebulaStates: Map<string, State> | null = null;
 	let nebulaLit: Set<string> | null = null;
 
-	function nebulaSource(s: GalaxyStar): NebulaSource {
+	/** `tints` only under My progress, the one colouring with tiers. */
+	function nebulaSource(s: GalaxyStar, tints: Record<CoverageTier, number[]> | null): NebulaSource {
 		const glow = (weight: number, tint: number[]) => ({ x: s.x, y: s.y, weight, tint: tint.slice(0, 3) as [number, number, number] });
 		// A greyed-out star keeps the galaxy's outline in the veil and lights nothing.
 		if (dimmed(s)) return { ...glow(1, [0, 0, 0]), veilOnly: true };
 		if (colour === 'sector') return glow(1, colours.parse(hues.get(s.sector)!));
 		const rank = rankOf(s);
 		if (rank != null) return glow(0.12 + 0.88 * rankShare(rank), [90, 150, 255]);
-		const tier = colour === 'mine' ? tierOf(s) : undefined;
-		if (tier) return glow({ all: 1, main: 0.85, some: 0.55 }[tier], [240, 188, 78]);
+		const tier = tierOf(s);
+		// In progress weighs as much as all done, or the theme's light sinks into the silver.
+		if (tints && tier) return glow(tier === 'main' ? 0.85 : 1, tints[tier]);
 		// No value in the colouring: a faint glow, in the lit teal under filters.
 		if (lit) return glow(0.3, colours.parse(LIT_NO_VALUE));
 		return personal(colour) ? glow(0.16, [58, 52, 80]) : glow(0.12, [60, 60, 90]);
+	}
+
+	/** Each coverage tier's light: the theme's for what is in progress, gold for main done, and
+	 *  for the obsidian of all done, which cannot glow on a night sky, the silver of
+	 *  its stars' sheen. The theme's colour is oklch, which ECharts' `parse` cannot read, so a
+	 *  canvas pixel resolves it. A theme's mid-dark primary would sink into the silver beside
+	 *  it, so it glows at full brightness, its hue kept. */
+	function tierTints(): Record<CoverageTier, number[]> {
+		const g = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')!;
+		g.fillStyle = mineColour('some');
+		g.fillRect(0, 0, 1, 1);
+		const theme = [...g.getImageData(0, 0, 1, 1).data].slice(0, 3);
+		const lift = 255 / Math.max(1, ...theme);
+		return { some: theme.map((c) => c * lift), main: [240, 188, 78], all: colours.parse(SHEEN) };
 	}
 
 	/** Only called while drawing, which needs `win`. */
@@ -291,7 +305,8 @@
 		if (cached) return cached;
 		// A dark veil on the personal colourings: the viewer's own stars are the only light.
 		const veil: [number, number, number] = personal(colour) ? [70, 62, 72] : [86, 64, 170];
-		const { pixels, width, height } = nebulaPixels(map.stars.map(nebulaSource), win!, 360, veil);
+		const tints = colour === 'mine' ? tierTints() : null;
+		const { pixels, width, height } = nebulaPixels(map.stars.map((s) => nebulaSource(s, tints)), win!, 360, veil);
 		const image = document.createElement('canvas');
 		image.width = width;
 		image.height = height;
@@ -398,8 +413,13 @@
 
 	/** Set while the map moves its own camera, so a gesture can tell itself apart. */
 	let steering = false;
+	/** The windows the last zoom landed on, which `clampZoom` measures a zoom past the deepest
+	 *  one against: the deepest zoom is held here, not by ECharts' `minSpan`. */
+	let zoomed = $state.raw<Windows>([[0, 100], [0, 100]]);
+	/** The visible share of the map's width, in percent. */
+	let span = $derived(zoomed[0][1] - zoomed[0][0]);
 
-	function setWindows([x, y]: [Range, Range]) {
+	function setWindows([x, y]: Windows) {
 		steering = true;
 		chart.dispatchAction({ type: 'dataZoom', batch: [x, y].map(([start, end], k) => ({ dataZoomIndex: k, start, end })) });
 		steering = false;
@@ -553,7 +573,7 @@
 			yAxis: { type: 'value', show: false, min: win.y[0], max: win.y[1] },
 			...(first && {
 				dataZoom: [0, 1].map((k) => ({
-					type: 'inside', [k ? 'yAxisIndex' : 'xAxisIndex']: 0, filterMode: 'none', minSpan: MIN_SPAN
+					type: 'inside', [k ? 'yAxisIndex' : 'xAxisIndex']: 0, filterMode: 'none'
 				}))
 			}),
 			tooltip: {
@@ -647,7 +667,12 @@
 				if (!steering) cancelAnimationFrame(glideFrame);
 				const [x, y] = [zoomRange(0), zoomRange(1)];
 				if (Math.abs(x[1] - x[0] - (y[1] - y[0])) > 0.01) return setWindows(evenWindows(x, y));
-				span = x[1] - x[0];
+				const held = clampZoom(zoomed, [x, y]);
+				if (held) return setWindows(held);
+				// A zoom held where it was changed nothing, so it leaves the settle alone.
+				const [zx, zy] = zoomed;
+				if (x[0] === zx[0] && x[1] === zx[1] && y[0] === zy[0] && y[1] === zy[1]) return;
+				zoomed = [x, y];
 				// Past the cover zoom they go at once, not when the zoom settles.
 				if (span > COVER_SPAN && packed.length) {
 					packed = [];
@@ -758,7 +783,7 @@
 <div class="galaxy-sky relative {cls.galaxyMapHeight} overflow-hidden rounded-xl border border-white/10">
 	<div bind:this={container} class="absolute inset-0"></div>
 	<div bind:this={controls} class="absolute top-3 right-3 flex flex-col gap-1.5">
-		{@render mapButton('Zoom in', 'Zoom in', () => zoomBy(0.5), span <= MIN_SPAN, Plus)}
+		{@render mapButton('Zoom in', 'Zoom in', () => zoomBy(0.5), span <= MIN_SPAN + SPAN_EPS, Plus)}
 		{@render mapButton('Zoom out', 'Zoom out', () => zoomBy(2), span >= 100, Minus)}
 		{@render mapButton('Whole map', 'Show the whole map', () => glide(whole()), span >= 100, Maximize2)}
 		{@render mapButton(names ? 'Hide names' : 'Show names', 'Sector and region names', () => onNames(!names), false, names ? Captions : CaptionsOff, names)}
