@@ -103,9 +103,9 @@ async def test_verify_token_missing_search_data(client, admin_auth_headers):
     }
     bad_token = create_token(bad_payload, settings.SEARCH_SECRET_KEY)
 
-    response = await client.post(
+    response = await client.get(
         "/filters/verify-token",
-        json={"token": bad_token},
+        params={"token": bad_token},
         headers=admin_auth_headers
     )
     assert response.status_code == 400, f"Expected 400 for missing search data, got {response.status_code}"
@@ -116,9 +116,9 @@ async def test_verify_token_without_version_reads_as_malformed(client, admin_aut
     # Signed with the real key, so only the ver requirement rejects it.
     bad_token = create_token({}, settings.SEARCH_SECRET_KEY)
 
-    response = await client.post(
+    response = await client.get(
         "/filters/verify-token",
-        json={"token": bad_token},
+        params={"token": bad_token},
         headers=admin_auth_headers
     )
     assert response.status_code == 400
@@ -140,9 +140,9 @@ async def test_create_and_verify_token_as_admin(client, admin_auth_headers):
     assert isinstance(token, str)
 
     # Verify token
-    verify_resp = await client.post(
+    verify_resp = await client.get(
         "/filters/verify-token",
-        json={"token": token},
+        params={"token": token},
         headers=admin_auth_headers
     )
     assert verify_resp.status_code == 200, f"Admin verify: Expected 200, got {verify_resp.status_code}"
@@ -154,8 +154,8 @@ async def test_create_and_verify_token_as_admin(client, admin_auth_headers):
 async def _round_trip(client, headers, payload: dict) -> dict:
     create_resp = await client.post("/filters/create-token", json=payload, headers=headers)
     assert create_resp.status_code == 200, create_resp.text
-    verify_resp = await client.post(
-        "/filters/verify-token", json={"token": create_resp.json()["token"]}, headers=headers,
+    verify_resp = await client.get(
+        "/filters/verify-token", params={"token": create_resp.json()["token"]}, headers=headers,
     )
     assert verify_resp.status_code == 200, verify_resp.text
     return verify_resp.json()
@@ -185,7 +185,7 @@ async def test_token_without_the_optional_filters_reads_their_defaults(client, u
 async def test_a_flat_genre_token_reads_as_one_group(client, user_auth_headers, legacy, genres):
     """A link carrying the flat genre pair still filters by its genres, not by none."""
     token = create_url_token({"query": "spy", **legacy})
-    resp = await client.post("/filters/verify-token", json={"token": token}, headers=user_auth_headers)
+    resp = await client.get("/filters/verify-token", params={"token": token}, headers=user_auth_headers)
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["genres"] == genres
@@ -216,7 +216,7 @@ async def test_token_carries_the_stripped_query(client, user_auth_headers):
 async def test_token_that_no_longer_validates_reads_as_malformed(client, user_auth_headers):
     """An earlier link over today's query cap: a 400, not a 500."""
     token = create_url_token({**VALID_FILTER_PAYLOAD, "query": "x" * 201})
-    resp = await client.post("/filters/verify-token", json={"token": token}, headers=user_auth_headers)
+    resp = await client.get("/filters/verify-token", params={"token": token}, headers=user_auth_headers)
     assert resp.status_code == 400
     assert "malformed" in resp.text.lower()
 
@@ -230,9 +230,9 @@ async def test_token_endpoints_as_user(client, user_auth_headers):
     assert create_resp.status_code == 200, f"User create: Expected 200, got {create_resp.status_code}"
     token = create_resp.json()["token"]
 
-    verify_resp = await client.post(
+    verify_resp = await client.get(
         "/filters/verify-token",
-        json={"token": token},
+        params={"token": token},
         headers=user_auth_headers
     )
     assert verify_resp.status_code == 200, f"User verify: Expected 200, got {verify_resp.status_code}"
@@ -247,9 +247,9 @@ async def test_token_endpoints_as_restricted_user(client, restricted_user_auth_h
     assert create_resp.status_code == 200, f"Restricted create: Expected 200, got {create_resp.status_code}"
     token = create_resp.json()["token"]
 
-    verify_resp = await client.post(
+    verify_resp = await client.get(
         "/filters/verify-token",
-        json={"token": token},
+        params={"token": token},
         headers=restricted_user_auth_headers
     )
     assert verify_resp.status_code == 200, f"Restricted verify: Expected 200, got {verify_resp.status_code}"
@@ -262,5 +262,5 @@ async def test_token_endpoints_without_token(client):
 
     # Invalid token
     fake_token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.invalid.payload"
-    verify_resp = await client.post("/filters/verify-token", json={"token": fake_token})
+    verify_resp = await client.get("/filters/verify-token", params={"token": fake_token})
     assert verify_resp.status_code == 401, f"Verify invalid token: Expected 401, got {verify_resp.status_code}"

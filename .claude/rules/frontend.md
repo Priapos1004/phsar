@@ -13,10 +13,10 @@ paths: "phsar/frontend/**"
   Tailwind colors — themes override tokens, so a literal color silently ignores the
   user's chosen theme.
 - API calls go through the centralized client in `lib/api.ts`; response types live in
-  `lib/types/api.ts`. Two deliberate exceptions use raw `fetch`, both commented in
-  place: `MaintenanceBanner` (routing through `api.ts` would trip its own 503 handler
-  and log the user out) and `shareImage.ts` (fetches cover bytes from MAL's CDN, not
-  from this API). A query, a row's id above all, goes in the client's `params`, which
+  `lib/types/api.ts`. Two deliberate exceptions skip the client's response handling,
+  both commented in place: `MaintenanceBanner` reads through `timedFetch`, keeping the
+  read timeout, and `shareImage.ts` uses raw `fetch` (cover bytes from MAL's CDN, not
+  this API). A query, a row's id above all, goes in the client's `params`, which
   encodes it, never in the path (backend.md's "A row's id goes in the query").
 - **Every import names its file**, extension included: `#lib/api.ts`,
   `#lib/components/ui/button/index.ts`. Anything under `lib/` is imported through

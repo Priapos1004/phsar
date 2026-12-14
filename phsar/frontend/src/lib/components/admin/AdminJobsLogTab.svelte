@@ -108,7 +108,7 @@
 	// A tick skips while the newest load is still out. Without the skip, a load slower
 	// than the tick always has a newer one behind it, so the `loadRequestId` check drops
 	// every answer and the list never updates. Keyed on the newest load, not on every one,
-	// so one that never answers stops the poll only until a later load answers.
+	// so one that hangs holds the poll only until it times out (api.ts) or a later load answers.
 	function poll() {
 		if (settledRequestId === loadRequestId) void load(true);
 	}

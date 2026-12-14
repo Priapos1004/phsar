@@ -92,9 +92,12 @@ export function parseContentDispositionFilename(header: string | null): string |
 	return plain?.[1].trim();
 }
 
-/** Encoded into the query string: frontend.md's stack conventions say what goes here. */
 interface RequestOptions {
+	/** Encoded into the query string: frontend.md's stack conventions say what goes here. */
 	params?: URLSearchParams | Record<string, string>;
+	signal?: AbortSignal;
+	/** See `READ_TIMEOUT_MS`. */
+	timeoutMs?: number;
 }
 
 function apiUrl(path: string, options?: RequestOptions): string {
@@ -102,45 +105,66 @@ function apiUrl(path: string, options?: RequestOptions): string {
 	return query ? `${API_URL}${path}?${query}` : `${API_URL}${path}`;
 }
 
-async function jsonRequest<T>(
-	method: string,
-	path: string,
-	body?: unknown,
-	options?: RequestOptions,
-): Promise<T> {
-	const res = await fetch(apiUrl(path, options), {
-		method,
-		headers: {
-			'Content-Type': 'application/json',
-			...getAuthHeaders(),
-		},
-		body: body ? JSON.stringify(body) : undefined,
-	});
-	return handleResponse<T>(res);
+/**
+ * How long a read waits for the server to start answering before it gives up, so a request
+ * that never answers can't stall a page or a poll for good. The backend doesn't stop a
+ * request's work when the client gives up on it, so a write that timed out may still have
+ * gone through, and reporting it as failed could be wrong; another method that is safe to
+ * give up on can opt in through `timeoutMs`. A download takes none either: its file may be
+ * built whole before the first byte, as the user export's is, with the user watching. It
+ * bounds the wait for the headers only, so a large body on a slow connection still arrives
+ * in full.
+ */
+export const READ_TIMEOUT_MS = 30_000;
+
+/**
+ * The one place a request goes out, so the options apply the same way to every method. The
+ * timeout's clock is a `setTimeout`, not `AbortSignal.timeout`: vitest's fake timers don't
+ * reach the latter under jsdom, so no test could drive it. A caller's signal is forwarded
+ * into the timeout's rather than merged with `AbortSignal.any`, which needs Safari 17.4;
+ * merge them once the build target (Vite's default, unset in `vite.config.ts`) reaches it.
+ */
+async function send(path: string, init: RequestInit, options?: RequestOptions): Promise<Response> {
+	const url = apiUrl(path, options);
+	const signal = options?.signal;
+	if (options?.timeoutMs === undefined) return fetch(url, { ...init, signal });
+	const limit = new AbortController();
+	if (signal?.aborted) limit.abort(signal.reason);
+	signal?.addEventListener('abort', () => limit.abort(signal.reason), { once: true });
+	const id = setTimeout(
+		() => limit.abort(new DOMException('The server took too long to answer.', 'TimeoutError')),
+		options.timeoutMs,
+	);
+	try {
+		return await fetch(url, { ...init, signal: limit.signal });
+	} finally {
+		clearTimeout(id);
+	}
+}
+
+/** A read with the default timeout, for a caller that must skip `handleResponse`. */
+export function timedFetch(path: string): Promise<Response> {
+	return send(path, {}, { timeoutMs: READ_TIMEOUT_MS });
+}
+
+async function jsonRequest<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+	const headers = { 'Content-Type': 'application/json', ...getAuthHeaders() };
+	return handleResponse<T>(await send(path, { method, headers, body: body ? JSON.stringify(body) : undefined }, options));
 }
 
 export const api = {
 	async get<T = unknown>(path: string, options?: RequestOptions): Promise<T> {
-		const res = await fetch(apiUrl(path, options), {
-			headers: getAuthHeaders(),
-		});
-		return handleResponse<T>(res);
+		const timeoutMs = options?.timeoutMs ?? READ_TIMEOUT_MS;
+		return handleResponse<T>(await send(path, { headers: getAuthHeaders() }, { ...options, timeoutMs }));
 	},
 
 	async post<T = unknown>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
 		return jsonRequest<T>('POST', path, body, options);
 	},
 
-	async postForm<T = unknown>(path: string, body: URLSearchParams): Promise<T> {
-		const res = await fetch(apiUrl(path), {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/x-www-form-urlencoded',
-				...getAuthHeaders(),
-			},
-			body,
-		});
-		return handleResponse<T>(res);
+	async postForm<T = unknown>(path: string, body: URLSearchParams, options?: RequestOptions): Promise<T> {
+		const headers = { 'Content-Type': 'application/x-www-form-urlencoded', ...getAuthHeaders() };
+		return handleResponse<T>(await send(path, { method: 'POST', headers, body }, options));
 	},
 
 	async put<T = unknown>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
@@ -158,7 +182,7 @@ export const api = {
 
 	/** No filename argument: an endpoint downloaded through this sends Content-Disposition, which main.py exposes to CORS. */
 	async downloadBlob(path: string, options?: RequestOptions): Promise<void> {
-		const res = await fetch(apiUrl(path, options), { headers: getAuthHeaders() });
+		const res = await send(path, { headers: getAuthHeaders() }, options);
 		if (!res.ok) {
 			await handleResponse(res);
 			return;
@@ -167,13 +191,8 @@ export const api = {
 		triggerBlobDownload(blob, parseContentDispositionFilename(res.headers.get('Content-Disposition')));
 	},
 
-	async postMultipart<T = unknown>(path: string, formData: FormData): Promise<T> {
-		const res = await fetch(apiUrl(path), {
-			method: 'POST',
-			headers: getAuthHeaders(),
-			body: formData,
-		});
-		return handleResponse<T>(res);
+	async postMultipart<T = unknown>(path: string, formData: FormData, options?: RequestOptions): Promise<T> {
+		return handleResponse<T>(await send(path, { method: 'POST', headers: getAuthHeaders(), body: formData }, options));
 	},
 };
 

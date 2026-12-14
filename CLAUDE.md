@@ -213,7 +213,7 @@ SvelteKit with Svelte 5 runes, Tailwind CSS 4, shadcn-svelte. Conventions are in
 [.claude/rules/frontend.md](.claude/rules/frontend.md); component, store and theme
 detail in [frontend/CLAUDE.md](phsar/frontend/CLAUDE.md).
 
-`lib/api.ts` is the single API client (it handles the maintenance 503),
+`lib/api.ts` is the single API client,
 `lib/stores/` holds auth/settings/spoiler/bell state, `lib/themes.ts` + `app.css`
 the theme tokens.
 

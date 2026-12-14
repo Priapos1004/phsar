@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { PUBLIC_API_BASE_URL as API_URL } from '$app/env/public';
+	import { timedFetch } from '#lib/api.ts';
 	import { token } from '#lib/stores/auth.ts';
 	import { maintenanceRefresh } from '#lib/stores/maintenance.ts';
 	import { bumpCatalogueChanged, onBump } from '#lib/stores/jobs.ts';
@@ -24,14 +24,14 @@
 	let minutesUntil = $state<number | null>(null);
 	let pollTimer: ReturnType<typeof setInterval> | null = null;
 
-	// Bypass api.ts on purpose: a 503 with `{maintenance: true}` would otherwise
-	// trigger the global redirect to /login, defeating the pre-warning point
-	// of the banner. The status endpoint is allowlisted in the backend's
-	// maintenance gate so it returns truthful info during a window too. No
-	// auth header — endpoint is public.
+	// Bypass api.ts's response handling on purpose: a 503 with `{maintenance: true}`
+	// would otherwise trigger the global redirect to /login, defeating the
+	// pre-warning point of the banner. The status endpoint is allowlisted in the
+	// backend's maintenance gate so it returns truthful info during a window too.
+	// No auth header — endpoint is public.
 	async function fetchStatus() {
 		try {
-			const res = await fetch(`${API_URL}/maintenance/status`);
+			const res = await timedFetch('/maintenance/status');
 			if (!res.ok) return;
 			const body: MaintenanceStatus = await res.json();
 			const newMinutesUntil = body.scheduled_at

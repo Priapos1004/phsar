@@ -1,8 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import JobBell from '#lib/components/JobBell.svelte';
+import { READ_TIMEOUT_MS } from '#lib/api.ts';
 import type { Job } from '#lib/types/api.ts';
 import { job } from './fixtures/job.ts';
+import { hangingFetch, jsonResponse } from './fixtures/response.ts';
+
+// JobBell's idle cadence; the component keeps it private.
+const IDLE_POLL_MS = 30_000;
 
 vi.mock('#lib/stores/auth.ts', async () => {
 	const { writable } = await import('svelte/store');
@@ -39,14 +44,11 @@ describe('JobBell', () => {
 		globalThis.fetch = originalFetch;
 		sessionStorage.clear();
 		vi.useRealTimers();
+		vi.restoreAllMocks();
 	});
 
 	function mockJobsResponse(jobs: Job[]) {
-		globalThis.fetch = vi.fn().mockResolvedValue({
-			ok: true,
-			status: 200,
-			json: () => Promise.resolve(jobs),
-		});
+		globalThis.fetch = vi.fn().mockResolvedValue(jsonResponse(jobs));
 	}
 
 	it('shows the active job count badge when jobs are running', async () => {
@@ -310,19 +312,33 @@ describe('JobBell', () => {
 
 	it('never starts a tick while a fetch is still in flight', async () => {
 		// The idle tick's fetch hangs; an optimistic row switches the pace meanwhile.
-		const fetchMock = vi
-			.fn()
-			.mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve([]) })
-			.mockReturnValue(new Promise(() => {}));
+		const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse([])).mockImplementation(hangingFetch);
 		globalThis.fetch = fetchMock;
 
 		render(JobBell);
-		await vi.advanceTimersByTimeAsync(30_000);
+		await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 		const { addOptimisticJob } = await import('#lib/stores/jobs.ts');
 		addOptimisticJob(makeJob({ status: 'queued' }));
 		await vi.advanceTimersByTimeAsync(5000);
 		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
+	it('polls on after a fetch that never answers, once the read times out', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		// The idle tick's fetch hangs until api.ts's read timeout gives up on it.
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(jsonResponse([]))
+			.mockImplementationOnce(hangingFetch)
+			.mockResolvedValue(jsonResponse([]));
+		globalThis.fetch = fetchMock;
+
+		render(JobBell);
+		await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS + IDLE_POLL_MS);
+		expect(fetchMock).toHaveBeenCalledTimes(3);
 	});
 
 	it('bumps catalogueChanged exactly once per newly-succeeded scrape', async () => {
@@ -739,9 +755,8 @@ describe('JobBell', () => {
 
 		render(JobBell);
 		await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
-		// Idle poll cadence (30s) — advance past it; same row comes back, still
-		// no transition.
-		await vi.advanceTimersByTimeAsync(30_000);
+		// Past the idle poll; the same row comes back, still no transition.
+		await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
 		expect(get(activeToast)).toBeNull();
 	});
 });

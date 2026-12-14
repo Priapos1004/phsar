@@ -13,7 +13,7 @@
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { token } from '#lib/stores/auth.ts';
-	import { api, ApiError } from '#lib/api.ts';
+	import { api, ApiError, READ_TIMEOUT_MS } from '#lib/api.ts';
 	import {
 		evaluateSession,
 		expFromToken,
@@ -49,13 +49,19 @@
 		// logout, a maintenance-503 null, or another tab's change.
 		const sentToken = get(token);
 		refreshInFlight = true;
+		// A refresh that never answers would hold `refreshInFlight` for good and sign an
+		// active user out at expiry. As a POST it has no timeout by default, but giving up
+		// on it is safe: tokens are never revoked, so the old one stays valid until its
+		// `exp`, and the next tick retries.
 		try {
-			const res = await api.post<TokenResponse>('/auth/refresh');
+			const res = await api.post<TokenResponse>('/auth/refresh', undefined, {
+				timeoutMs: READ_TIMEOUT_MS,
+			});
 			if (get(token) === sentToken) token.set(res.access_token);
 		} catch (err) {
 			// 401 = the token died between the tick and the request landing →
-			// terminal. Network error → ignore; the next tick retries, and if the
-			// token genuinely expires the 'logout' branch catches it.
+			// terminal. Network error or timeout → ignore; the next tick retries, and
+			// if the token genuinely expires the 'logout' branch catches it.
 			if (err instanceof ApiError && err.status === 401) latchExpired();
 		} finally {
 			refreshInFlight = false;

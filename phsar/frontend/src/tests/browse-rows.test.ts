@@ -231,8 +231,6 @@ describe('search page cache', () => {
 	beforeEach(() => {
 		get.mockReset();
 		get.mockResolvedValue([]);
-		post.mockReset();
-		post.mockResolvedValue(FRESH);
 		clearBrowseRows();
 	});
 
@@ -241,7 +239,8 @@ describe('search page cache', () => {
 			await verifiedToken('token');
 			await searchRows('search-all', FRESH, 'anime', 1000);
 		}
-		expect(post).toHaveBeenCalledOnce();
+		expect(get).toHaveBeenCalledWith('/filters/verify-token', { params: { token: 'token' } });
+		expect(calls('/filters/verify-token')).toBe(1);
 		expect(rowCalls()).toBe(1);
 	});
 

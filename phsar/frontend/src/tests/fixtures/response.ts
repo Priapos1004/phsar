@@ -11,3 +11,10 @@ export function jsonResponse(body: unknown, status = 200): Response {
 		json: () => Promise.resolve(body),
 	} as Response;
 }
+
+/** A `fetch` stand-in that never answers, and rejects with the signal's reason once it
+ *  aborts, as the real one does: what a test of a timeout or a cancel needs. */
+export const hangingFetch: typeof fetch = (_input, init) =>
+	new Promise((_, reject) => {
+		init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+	});

@@ -134,7 +134,7 @@ const searchId = (params: MediaSearchFilters, grain: ViewType, limit: number) =>
 /** A search token's filters: a token always decodes to the same ones, so it is one slot
  *  whichever page asks. */
 export function verifiedToken(token: string): Promise<MediaSearchFilters> {
-	return cached('search:token', token, () => api.post<MediaSearchFilters>('/filters/verify-token', { token }), {
+	return cached('search:token', token, () => api.get<MediaSearchFilters>('/filters/verify-token', { params: { token } }), {
 		lasting: true,
 	});
 }

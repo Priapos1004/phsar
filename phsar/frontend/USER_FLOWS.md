@@ -53,7 +53,7 @@ rely on a specific claim — then correct it here, and narrow this note as secti
 
 ### 1.5 Maintenance Mode
 - **Sticky pre-warning banner.** A yellow `Notice` card sits in a sticky container at the top of every page (including `/login` and `/register`), pinned alongside the navbar so scrolling the page keeps both visible. Renders only when a maintenance window is upcoming or active.
-  - Polls `GET /maintenance/status` every 30s, so an idle session still catches a window only seconds long. The component explains why it polls that fast and why it bypasses the API client to do it.
+  - Polls `GET /maintenance/status` every 30s, so an idle session still catches a window only seconds long. The component explains why it polls that fast and why it skips the API client's response handling to do it.
   - Also subscribes to the auth `token` store and to a shared `maintenanceRefresh` bump signal — any login/logout transition AND any 503-with-maintenance response triggers an immediate refetch, so the banner reacts in milliseconds rather than waiting for the next 30s poll.
   - When `scheduled_at` is within 30 min: "Scheduled maintenance starts in ~N minutes — pause your current episode." (singular "minute" at exactly 1).
   - When `active` is true: "Maintenance in progress. Please try again later."
@@ -210,7 +210,7 @@ The Galaxy tab is a map of every anime: each a star, near the ones it is most li
 
 ### 4.3 Search Results Page
 1. Page reads `q` param from URL
-2. POSTs token to `/filters/verify-token` → receives decoded filter params (including `view_type`)
+2. `GET /filters/verify-token?token=…` → receives decoded filter params (including `view_type`)
 3. View toggle is set to match the decoded `view_type`
 4. The query box, the mode and the filter chips show the decoded search. A **guest** opening a shared link that reads the caller's own ratings, notes, watchlist or recommendations gets the search without those parts (a notes search becomes a title search) and a yellow notice saying so
 5. `GET /search/anime?...` or `GET /search/media?...` fetches results based on view type
@@ -791,7 +791,7 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 | `/filters/options?view_type=anime\|media` | GET | The filter sheet's first opening per view (cached for the session by the `filterOptions` store; cleared when the catalogue changes, as Home's rows are (3)) |
 | `/filters/genres` | GET | Genre tooltips (cached once per session by the `genres` store) |
 | `/filters/create-token` | POST | Search submission |
-| `/filters/verify-token` | POST | Search page load |
+| `/filters/verify-token` | GET | Search page load |
 | `/browse/{page}` | GET | `news` for Browse's News tab, `home` for the home page's rows: each with the search it runs and the page it sits on |
 | `/browse/carousels/{key}` | GET | A row's see-all load: the row with its toggles switched (`on` / `off` filter-set keys) |
 | `/browse/moods` | GET | The Discover tab: the wheel's moods, and today's mood with its rows once spun — always, for a guest |
@@ -899,6 +899,7 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 | Rating delete failure | Red error message below rating card |
 | Account deletion wrong password | "Invalid password." error below form |
 | Account deletion network failure | "Failed to delete account." error below form |
+| A read the server doesn't start answering within 30 s | Fails as a network error would: the page shows its error (the search pages say "The server took too long to answer."), a poll tries again at its next tick, and the load after a sign-in falls back to the default settings |
 | Any API call returns 503 `{maintenance: true}` | Token cleared, `maintenanceRefresh` bumped (so the global banner refetches in ms), hard-navigate to `/login` if not already there. The sticky global banner conveys the state. |
 | `/auth/login` during maintenance | 503 silently swallowed by the form catch (no inline error). The global banner is the only signal. Submit not disabled, retry later. |
 | Duplicate backup upload | 409 "This dump is identical to an existing backup: '<filename>'." — the new upload is discarded |

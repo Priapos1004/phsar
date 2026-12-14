@@ -53,7 +53,8 @@ the similarly-named ones in [jobs](../../docs/features/jobs.md).
 ## lib/
 
 `api.ts` is the single API client. It owns the maintenance-503 behaviour and the
-deliberate absence of a global 401 handler, both argued at the throw site.
+deliberate absence of a global 401 handler, both argued at the throw site, and the
+read timeout, argued at `READ_TIMEOUT_MS`.
 `types/api.ts` mirrors the backend's Pydantic schemas.
 
 | Area | Start here |
