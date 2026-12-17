@@ -21,6 +21,12 @@ export const POLL_MS = {
 	 * since its reason is not idle cost: it must not move if `idle` does.
 	 */
 	maintenance: 30_000,
+	/**
+	 * The maintenance status while the server can't be reached: that check is the one poll on
+	 * every page, signed out too, so it is what clears the banner once the server is back. One
+	 * small public read per page.
+	 */
+	reconnect: 5000,
 };
 
 // One listener for every poll on the page, attached while any poll reads it.

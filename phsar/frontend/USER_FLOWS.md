@@ -53,7 +53,7 @@ rely on a specific claim — then correct it here, and narrow this note as secti
 
 ### 1.5 Maintenance Mode
 - **Sticky pre-warning banner.** A yellow `Notice` card sits in a sticky container at the top of every page (including `/login` and `/register`), pinned alongside the navbar so scrolling the page keeps both visible. Renders only when a maintenance window is upcoming or active.
-  - Polls `GET /maintenance/status` every 30s (`POLL_MS` in `lib/utils/poll.svelte.ts` says why), and not while the page is hidden: returning to it checks at once once 30s have passed. The component says why it skips the API client's response handling.
+  - Polls `GET /maintenance/status` every 30s, or every 5s while the server can't be reached (14) (`POLL_MS` in `lib/utils/poll.svelte.ts` says why), and not while the page is hidden: returning to it checks at once once its delay has passed. The component says why it skips the API client's response handling.
   - Also subscribes to the auth `token` store and to a shared `maintenanceRefresh` bump signal — any login/logout transition AND any 503-with-maintenance response triggers an immediate refetch, or one straight after a check in flight, so the banner reacts in milliseconds rather than waiting for the next 30s poll.
   - When `scheduled_at` is within 30 min: "Scheduled maintenance starts in ~N minutes — pause your current episode." (singular "minute" at exactly 1).
   - When `active` is true: "Maintenance in progress. Please try again later."
@@ -900,6 +900,7 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 | Account deletion wrong password | "Invalid password." error below form |
 | Account deletion network failure | "Failed to delete account." error below form |
 | A read the server doesn't start answering within 30 s | Fails as a network error would: the page shows its error (the search pages say "The server took too long to answer."), a poll tries again at its next tick, and the load after a sign-in falls back to the default settings |
+| A connection fails, or a read times out (row above) | A yellow "Can't reach the server. Retrying…" banner in the sticky header on every page, `/login` and `/register` included, below the maintenance banner, which checks faster meanwhile (1.5). It goes as soon as the server answers again, during a maintenance window too, when the maintenance banner takes over. A page's request that fails while others are being answered shows only the page's own error |
 | Any API call returns 503 `{maintenance: true}` | Token cleared, `maintenanceRefresh` bumped (so the global banner refetches in ms), hard-navigate to `/login` if not already there. The sticky global banner conveys the state. |
 | `/auth/login` during maintenance | 503 silently swallowed by the form catch (no inline error). The global banner is the only signal. Submit not disabled, retry later. |
 | Duplicate backup upload | 409 "This dump is identical to an existing backup: '<filename>'." — the new upload is discarded |

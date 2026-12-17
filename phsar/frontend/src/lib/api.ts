@@ -1,6 +1,7 @@
 import { PUBLIC_API_BASE_URL as API_URL } from '$app/env/public';
 import { get } from 'svelte/store';
 import { token } from '#lib/stores/auth.ts';
+import { serverUnreachable } from '#lib/stores/connection.ts';
 import { bumpMaintenanceRefresh } from '#lib/stores/maintenance.ts';
 import { triggerBlobDownload } from '#lib/utils/download.ts';
 import { isAuthPage } from '#lib/utils/returnTo.ts';
@@ -122,26 +123,43 @@ function apiUrl(path: string, options?: RequestOptions): string {
  */
 export const READ_TIMEOUT_MS = 30_000;
 
+// Counted so a read left on a dead connection, failing after the server answered another
+// request, doesn't set the store again.
+let answers = 0;
+
 /**
  * The one place a request goes out, so the options apply the same way to every method. The
  * timeout's clock is a `setTimeout`, not `AbortSignal.timeout`: vitest's fake timers don't
  * reach the latter under jsdom, so no test could drive it. A caller's signal is forwarded
  * into the timeout's rather than merged with `AbortSignal.any`, which needs Safari 17.4;
- * merge them once the build target (Vite's default, unset in `vite.config.ts`) reaches it.
+ * merge them once the build target (Vite's default, unset in `vite.config.ts`) reaches it. It
+ * also records whether the server answers, in `serverUnreachable`.
  */
 async function send(path: string, init: RequestInit, options?: RequestOptions): Promise<Response> {
-	const url = apiUrl(path, options);
-	const signal = options?.signal;
-	if (options?.timeoutMs === undefined) return fetch(url, { ...init, signal });
-	const limit = new AbortController();
-	if (signal?.aborted) limit.abort(signal.reason);
-	signal?.addEventListener('abort', () => limit.abort(signal.reason), { once: true });
-	const id = setTimeout(
-		() => limit.abort(new DOMException('The server took too long to answer.', 'TimeoutError')),
-		options.timeoutMs,
-	);
+	let signal = options?.signal;
+	let timeout: DOMException | undefined;
+	let id: ReturnType<typeof setTimeout> | undefined;
+	if (options?.timeoutMs !== undefined) {
+		const caller = signal;
+		const limit = new AbortController();
+		if (caller?.aborted) limit.abort(caller.reason);
+		caller?.addEventListener('abort', () => limit.abort(caller.reason), { once: true });
+		timeout = new DOMException('The server took too long to answer.', 'TimeoutError');
+		id = setTimeout(() => limit.abort(timeout), options.timeoutMs);
+		signal = limit.signal;
+	}
+	const answersAtStart = answers;
 	try {
-		return await fetch(url, { ...init, signal: limit.signal });
+		const res = await fetch(apiUrl(path, options), { ...init, signal });
+		answers++;
+		serverUnreachable.set(false);
+		return res;
+	} catch (err) {
+		// Who stopped it is read off the signal, which keeps its first abort's reason, never off the
+		// error: a caller may abort with any reason, a poll's run limit with a TimeoutError of its own.
+		const unanswered = !signal?.aborted || signal.reason === timeout;
+		if (unanswered && answers === answersAtStart) serverUnreachable.set(true);
+		throw err;
 	} finally {
 		clearTimeout(id);
 	}

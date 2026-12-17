@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { timedFetch } from '#lib/api.ts';
 	import { token } from '#lib/stores/auth.ts';
+	import { serverUnreachable } from '#lib/stores/connection.ts';
 	import { maintenanceRefresh } from '#lib/stores/maintenance.ts';
 	import { bumpCatalogueChanged, onBump } from '#lib/stores/jobs.ts';
 	import Notice from '#lib/components/Notice.svelte';
@@ -55,7 +56,9 @@
 	// is already 503'ing — a contradictory message.
 	let visible = $derived(active || showCountdown);
 
-	const statusPoll = poll(fetchStatus, { delay: () => POLL_MS.maintenance });
+	const statusPoll = poll(fetchStatus, {
+		delay: () => ($serverUnreachable ? POLL_MS.reconnect : POLL_MS.maintenance),
+	});
 
 	onMount(() => {
 		// Re-fetch on every auth transition (mount, login, logout). Stores

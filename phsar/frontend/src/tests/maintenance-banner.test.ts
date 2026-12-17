@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
+import { get } from 'svelte/store';
 import MaintenanceBanner from '#lib/components/MaintenanceBanner.svelte';
 import { catalogueChanged, onBump } from '#lib/stores/jobs.ts';
+import { serverUnreachable } from '#lib/stores/connection.ts';
 import { bumpMaintenanceRefresh } from '#lib/stores/maintenance.ts';
 import { POLL_MS } from '#lib/utils/poll.svelte.ts';
 import { jsonResponse } from './fixtures/response.ts';
@@ -11,6 +13,7 @@ describe('MaintenanceBanner', () => {
 
 	beforeEach(() => {
 		vi.useFakeTimers();
+		serverUnreachable.set(false);
 	});
 
 	afterEach(() => {
@@ -107,6 +110,40 @@ describe('MaintenanceBanner', () => {
 		await vi.advanceTimersByTimeAsync(0);
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 		await vi.advanceTimersByTimeAsync(POLL_MS.maintenance - 1);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("checks at the reconnect pace while the server can't be reached, and at its own once it answers", async () => {
+		const fetchMock = vi
+			.fn()
+			.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+			.mockResolvedValue(jsonResponse({ active: false, scheduled_at: null }));
+		globalThis.fetch = fetchMock;
+		render(MaintenanceBanner);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(get(serverUnreachable)).toBe(true);
+
+		await vi.advanceTimersByTimeAsync(POLL_MS.reconnect);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		expect(get(serverUnreachable)).toBe(false);
+
+		await vi.advanceTimersByTimeAsync(POLL_MS.reconnect);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		await vi.advanceTimersByTimeAsync(POLL_MS.maintenance - POLL_MS.reconnect);
+		expect(fetchMock).toHaveBeenCalledTimes(3);
+	});
+
+	it('checks at once when another request finds the server unreachable', async () => {
+		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ active: false, scheduled_at: null }));
+		globalThis.fetch = fetchMock;
+		render(MaintenanceBanner);
+		await vi.advanceTimersByTimeAsync(POLL_MS.reconnect + 1000);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+
+		serverUnreachable.set(true);
+		// Within a few ms, not at the 30 s check: an overdue timer re-armed during an advance lands 1 ms late.
+		await vi.advanceTimersByTimeAsync(10);
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 

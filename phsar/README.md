@@ -354,6 +354,7 @@ phsar/
 │   │   │   │   ├── bell-session.ts
 │   │   │   │   ├── browseRefinements.ts
 │   │   │   │   ├── browseRows.ts
+│   │   │   │   ├── connection.ts
 │   │   │   │   ├── filterOptions.ts
 │   │   │   │   ├── galaxyView.ts
 │   │   │   │   ├── genres.ts

@@ -1,20 +1,23 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { get } from 'svelte/store';
 import { api, READ_TIMEOUT_MS, timedFetch } from '#lib/api.ts';
+import { serverUnreachable } from '#lib/stores/connection.ts';
 import { hangingFetch, jsonResponse } from './fixtures/response.ts';
 import { track } from './fixtures/promise.ts';
 
+const originalFetch = globalThis.fetch;
+
+beforeEach(() => {
+	vi.useFakeTimers();
+	serverUnreachable.set(false);
+});
+
+afterEach(() => {
+	globalThis.fetch = originalFetch;
+	vi.useRealTimers();
+});
+
 describe('api read timeout', () => {
-	const originalFetch = globalThis.fetch;
-
-	beforeEach(() => {
-		vi.useFakeTimers();
-	});
-
-	afterEach(() => {
-		globalThis.fetch = originalFetch;
-		vi.useRealTimers();
-	});
-
 	it('gives up on a read the server never answers, with a TimeoutError', async () => {
 		globalThis.fetch = hangingFetch;
 		const failure = api.get('/jobs/mine').catch((err: unknown) => err);
@@ -24,6 +27,7 @@ describe('api read timeout', () => {
 		expect(state()).toBe('pending');
 		await vi.advanceTimersByTimeAsync(1);
 		expect(await failure).toMatchObject({ name: 'TimeoutError' });
+		expect(get(serverUnreachable)).toBe(true);
 	});
 
 	it('lets a body take as long as it needs once the headers are in', async () => {
@@ -108,5 +112,40 @@ describe('api read timeout', () => {
 
 		await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
 		expect(await failure).toMatchObject({ name: 'TimeoutError' });
+	});
+});
+
+describe('serverUnreachable', () => {
+	it('is set by a connection that fails, on a write with no timeout too', async () => {
+		globalThis.fetch = () => Promise.reject(new TypeError('Failed to fetch'));
+		await api.post('/admin/backups').catch(() => {});
+		expect(get(serverUnreachable)).toBe(true);
+	});
+
+	it("is left alone by a caller's abort, even one with a TimeoutError of its own", async () => {
+		globalThis.fetch = hangingFetch;
+		const controller = new AbortController();
+		const failure = api.get('/jobs/mine', { signal: controller.signal }).catch(() => {});
+		// What poll's run limit aborts with.
+		controller.abort(new DOMException('The poll gave up on a run.', 'TimeoutError'));
+		await failure;
+		expect(get(serverUnreachable)).toBe(false);
+	});
+
+	it('is left alone by a failure the server answered another request during', async () => {
+		globalThis.fetch = vi.fn().mockImplementationOnce(hangingFetch).mockResolvedValue(jsonResponse({}));
+		const stale = api.get('/jobs/mine').catch(() => {});
+		await api.get('/maintenance/status');
+
+		await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+		await stale;
+		expect(get(serverUnreachable)).toBe(false);
+	});
+
+	it('is cleared by the next response, an error status included', async () => {
+		serverUnreachable.set(true);
+		globalThis.fetch = () => Promise.resolve(jsonResponse({ detail: 'boom' }, 500));
+		await api.get('/jobs/mine').catch(() => {});
+		expect(get(serverUnreachable)).toBe(false);
 	});
 });
