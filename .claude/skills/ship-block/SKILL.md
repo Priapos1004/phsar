@@ -143,9 +143,11 @@ committed.
 ## Re-entrancy
 
 A fix made during this pipeline is new, unreviewed work: never bundle reviewed-A with
-fresh-B into one commit. Where a fix sends the block back depends on what it changes,
-and a fix matching two goes to the earlier step. It goes back only to a step already
-passed; otherwise the pipeline goes on in order.
+fresh-B into one commit. A finding the behaviour reviewer rated LOW or below, fixed as its
+**Fix** proposes and only in comments, docstrings or existing docs, goes back nowhere: the
+reviewer checked that wording against the code when it proposed it. Where any other fix
+sends the block back depends on what it changes, and a fix matching two goes to the earlier
+step. It goes back only to a step already passed; otherwise the pipeline goes on in order.
 
 - **Code, beyond a mechanical auto-fix** → step 1 if it changes what a page shows,
   else step 2. A refactor that means to keep behaviour counts: that intent is what
