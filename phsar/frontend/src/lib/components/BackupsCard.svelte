@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, untrack } from 'svelte';
+    import { onMount } from 'svelte';
     import { api, ApiError } from '#lib/api.ts';
     import { Button } from '#lib/components/ui/button/index.ts';
     import * as Card from '#lib/components/ui/card/index.ts';
@@ -25,7 +25,8 @@
     import X from '@lucide/svelte/icons/x';
     import { pushToast } from '#lib/stores/toast.ts';
     import { formatBytes, formatShortDateTime } from '#lib/utils/formatString.ts';
-    import { addOptimisticJob, backupSaved, bumpJobsRefresh, onBump } from '#lib/stores/jobs.ts';
+    import { addOptimisticJob } from '#lib/stores/jobs.ts';
+    import { poll, POLL_MS } from '#lib/utils/poll.svelte.ts';
     import * as cls from '#lib/styles/classes.ts';
     import type { AdminJobResponse, AdminJobsPage, BackupListResponse, BackupMetadata, BackupSource } from '#lib/types/api.ts';
 
@@ -136,75 +137,41 @@
         }
     }
 
-    // The check runs on mount even on a hidden tab: it sets the baseline that
-    // a backup succeeding before the tab is first shown is measured against.
-    onMount(() => {
-        void refresh();
-        void checkActive();
-    });
-
-    let lastCheckAt = 0;
-    let checkSeq = 0;
-    // The last check that settled while it was still the newest.
-    let settledSeq = 0;
     // The succeeded backups among the newest, as of the last check; undefined before
     // the first one, which the mount's own list fetch covers.
     let savedKey: string | undefined;
 
-    function progressKey(job: AdminJobResponse | null): string | null {
-        return job && `${job.uuid} ${job.status} ${job.stage}`;
-    }
-
-    async function checkActive() {
-        lastCheckAt = Date.now();
-        const seq = ++checkSeq;
+    async function checkActive(signal: AbortSignal) {
         try {
             // Newest first, and the worker takes jobs in order, so an active backup
             // is always among the newest few.
             const resp = await api.get<AdminJobsPage>('/admin/jobs', {
                 params: { kind: 'backup', limit: '5' },
+                signal,
             });
-            // Checks can overlap; an older one's answer would undo a newer one's.
-            if (seq !== checkSeq) return;
-            const next = resp.items.find((j) => j.status === 'queued' || j.status === 'running') ?? null;
             // A new succeeded backup means a new dump. Watching that rather than the
             // spinner stopping also catches a backup that started and ended between
             // two idle checks, which is most nightly ones.
             const saved = resp.items.filter((j) => j.status === 'succeeded').map((j) => j.uuid).join();
             if (savedKey !== undefined && saved !== savedKey) void refresh();
             savedKey = saved;
-            // The bell polls on its own clock; nudge it whenever the backup moves, so
-            // the two never disagree for the length of a poll.
-            if (progressKey(next) !== progressKey(activeBackup)) bumpJobsRefresh();
-            activeBackup = next;
+            activeBackup = resp.items.find((j) => j.status === 'queued' || j.status === 'running') ?? null;
         } catch {
             // A missed check leaves the spinner as it was; the next one corrects it.
-        } finally {
-            if (seq === checkSeq) settledSeq = seq;
         }
     }
 
-    // Skips a tick while the newest check is out; AdminJobsLogTab's poll says why.
-    function poll() {
-        if (settledSeq === checkSeq) void checkActive();
-    }
-
-    // Fast while a backup runs, so the stage stays current; slow otherwise, so a
-    // backup the bell never shows still turns up within half a minute. Gated on
-    // `visible` and caught up on elapsed time like AdminJobsLogTab's polling effect,
-    // whose comment says why.
-    $effect(() => {
-        if (!visible) return;
-        const delay = backupActive ? 1000 : 30000;
-        if (Date.now() - lastCheckAt >= delay) untrack(poll);
-        const id = setInterval(poll, delay);
-        return () => clearInterval(id);
+    const checks = poll(checkActive, {
+        delay: () => (backupActive ? POLL_MS.active : POLL_MS.idle),
+        enabled: () => visible,
     });
 
-    // The bell bumps `backupSaved` when it observes a newly-succeeded backup job:
-    // check at once, so the spinner drops and the new row appears in the same moment
-    // the bell marks it done rather than at this card's next poll.
-    $effect(() => onBump(backupSaved, () => void checkActive()));
+    // The check runs on mount even on a hidden tab: it sets the baseline that
+    // a backup succeeding before the tab is first shown is measured against.
+    onMount(() => {
+        void refresh();
+        void checks.now();
+    });
 
     async function handleCreate() {
         if (creating) return;
@@ -232,7 +199,7 @@
                 finished_at: null,
             });
             pushToast("Backup queued. We'll let you know when it's ready.");
-            await checkActive();
+            await checks.now();
         } catch (err) {
             error = err instanceof ApiError ? err.detail : 'Failed to queue backup';
         } finally {

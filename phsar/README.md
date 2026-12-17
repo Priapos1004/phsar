@@ -392,6 +392,7 @@ phsar/
 │   │   │       ├── mediaChangeSort.ts
 │   │   │       ├── moodReveal.ts
 │   │   │       ├── navigation.ts
+│   │   │       ├── poll.svelte.ts
 │   │   │       ├── ratingAttributes.ts
 │   │   │       ├── ratingCoverage.ts
 │   │   │       ├── ratingLimits.ts
@@ -456,8 +457,10 @@ phsar/
 │   │       │   ├── dates.ts
 │   │       │   ├── job.ts
 │   │       │   ├── jwt.ts
+│   │       │   ├── promise.ts
 │   │       │   ├── readiness-cases.json
 │   │       │   ├── response.ts
+│   │       │   ├── visibility.ts
 │   │       │   ├── watchlistItem.ts
 │   │       │   └── watchlistOut.ts
 │   │       ├── admin-jobs-filter.test.ts
@@ -504,6 +507,7 @@ phsar/
 │   │       ├── navbar.test.ts
 │   │       ├── navigation.test.ts
 │   │       ├── persisted-filter.test.ts
+│   │       ├── poll.svelte.test.ts
 │   │       ├── poster-card.test.ts
 │   │       ├── rating-attributes.test.ts
 │   │       ├── rating-coverage-store.test.ts

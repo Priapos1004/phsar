@@ -18,6 +18,10 @@ paths: "phsar/frontend/**"
   read timeout, and `shareImage.ts` uses raw `fetch` (cover bytes from MAL's CDN, not
   this API). A query, a row's id above all, goes in the client's `params`, which
   encodes it, never in the path (backend.md's "A row's id goes in the query").
+- **A repeating request goes through `poll`** (`lib/utils/poll.svelte.ts`), its cadence
+  from `POLL_MS`: a hand-rolled `setInterval` overlaps requests slower than its interval
+  and keeps polling in a hidden tab. `SessionTimeoutBanner`'s clock is not a poll; its
+  header says why.
 - **Every import names its file**, extension included: `#lib/api.ts`,
   `#lib/components/ui/button/index.ts`. Anything under `lib/` is imported through
   `#lib/…` (the `imports` field in `package.json`) from anywhere; only the files of one

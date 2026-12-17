@@ -36,6 +36,9 @@ async def refresh(current_user = Depends(get_current_user)):
     # get_current_user (not require_user_or_admin) so restricted/guest users
     # keep their sessions alive too. Role is re-read from the DB user, so a
     # role change propagates into the next token. No refresh-token table and
-    # no absolute session cap — the frontend drives this on activity.
+    # no absolute session cap — the frontend drives this on activity. No rotation
+    # either: the old token stays valid until its `exp`, which SessionTimeoutBanner
+    # relies on when it gives up on a refresh that takes too long. Revoking the old
+    # token here would sign out a user whose refresh timed out after this answered.
     access_token = create_user_access_token(current_user.username, current_user.role)
     return auth_schema.Token(access_token=access_token)

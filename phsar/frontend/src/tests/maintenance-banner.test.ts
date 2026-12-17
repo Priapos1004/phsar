@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
 import MaintenanceBanner from '#lib/components/MaintenanceBanner.svelte';
 import { catalogueChanged, onBump } from '#lib/stores/jobs.ts';
+import { bumpMaintenanceRefresh } from '#lib/stores/maintenance.ts';
+import { POLL_MS } from '#lib/utils/poll.svelte.ts';
+import { jsonResponse } from './fixtures/response.ts';
 
 describe('MaintenanceBanner', () => {
 	const originalFetch = globalThis.fetch;
@@ -74,10 +77,37 @@ describe('MaintenanceBanner', () => {
 		expect(ended).not.toHaveBeenCalled();
 
 		mockStatus(false, null);
-		await vi.advanceTimersByTimeAsync(30_000);
-		await vi.advanceTimersByTimeAsync(30_000);
+		await vi.advanceTimersByTimeAsync(POLL_MS.maintenance);
+		await vi.advanceTimersByTimeAsync(POLL_MS.maintenance);
 		expect(ended).toHaveBeenCalledTimes(1);
 		unsubscribe();
+	});
+
+	it('sends one status check at a time, folding refreshes into one check after it', async () => {
+		const status = { active: false, scheduled_at: null };
+		let answerFirst!: () => void;
+		const fetchMock = vi
+			.fn()
+			.mockImplementationOnce(
+				() => new Promise((resolve) => (answerFirst = () => resolve(jsonResponse(status)))),
+			)
+			.mockResolvedValue(jsonResponse(status));
+		globalThis.fetch = fetchMock;
+		render(MaintenanceBanner);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+
+		bumpMaintenanceRefresh();
+		bumpMaintenanceRefresh();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+
+		// Answered long before the next regular check is due: only the bumps send one now.
+		answerFirst();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		await vi.advanceTimersByTimeAsync(POLL_MS.maintenance - 1);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 
 	it('uses singular "minute" for the 1-minute case', async () => {

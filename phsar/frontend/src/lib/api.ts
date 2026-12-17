@@ -95,6 +95,11 @@ export function parseContentDispositionFilename(header: string | null): string |
 interface RequestOptions {
 	/** Encoded into the query string: frontend.md's stack conventions say what goes here. */
 	params?: URLSearchParams | Record<string, string>;
+	/**
+	 * A timed request leaves an abort listener on this signal until it fires, so a signal lives
+	 * only as long as the requests it serves (`poll` makes one per run), never a component's
+	 * lifetime.
+	 */
 	signal?: AbortSignal;
 	/** See `READ_TIMEOUT_MS`. */
 	timeoutMs?: number;
@@ -143,8 +148,8 @@ async function send(path: string, init: RequestInit, options?: RequestOptions): 
 }
 
 /** A read with the default timeout, for a caller that must skip `handleResponse`. */
-export function timedFetch(path: string): Promise<Response> {
-	return send(path, {}, { timeoutMs: READ_TIMEOUT_MS });
+export function timedFetch(path: string, options?: Pick<RequestOptions, 'signal'>): Promise<Response> {
+	return send(path, {}, { ...options, timeoutMs: READ_TIMEOUT_MS });
 }
 
 async function jsonRequest<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {

@@ -2,13 +2,10 @@ import { get, writable } from 'svelte/store';
 import type { Job } from '#lib/types/api.ts';
 import { createBumpStore } from '#lib/stores/_bumpStore.ts';
 
-// Anything that enqueues a job, or sees one move, bumps this so the bell
-// refetches /jobs/mine immediately, instead of waiting for its 30s idle poll.
+// Anything that enqueues a job bumps this so the bell refetches /jobs/mine
+// immediately, instead of waiting for its idle poll, or seeds an optimistic row
+// (below), which puts the bell on its active pace.
 export const [jobsRefresh, bumpJobsRefresh] = createBumpStore();
-
-// The bell bumps this whenever it observes a newly-succeeded backup job;
-// whatever shows the dump list subscribes.
-export const [backupSaved, bumpBackupSaved] = createBumpStore();
 
 // Merge/Split candidate cards bump this after a successful merge / dismiss
 // / split / dismiss action so the bell's pinned reminder reflects the new
@@ -19,8 +16,9 @@ export const [curationRefresh, bumpCurationRefresh] = createBumpStore();
 
 // The catalogue changed under whatever caches it, as far as this client can see: a scrape
 // of yours landing, a merge, split or remove, or a maintenance window closing — the
-// nightly sweeps and a restore run in one. A window shorter than the banner's poll, or
-// another user's scrape, goes unseen until a reload.
+// nightly sweeps and a restore run in one. Anything this tab neither did nor saw goes
+// unseen until a reload: a window between two status checks or while the page is hidden,
+// another user's scrape, another tab's or admin's curation.
 export const [catalogueChanged, bumpCatalogueChanged] = createBumpStore();
 
 /**
@@ -43,7 +41,7 @@ export function addOptimisticJob(job: Job): void {
 }
 
 export function reconcileOptimisticJobs(fetched: Job[]): void {
-	// Called after every /jobs/mine poll (every 2s while jobs are active).
+	// Called after every /jobs/mine poll.
 	// Short-circuit when the store is empty OR no overlap with fetched so
 	// idle polls don't churn the bell's $derived(mergedJobs) every tick.
 	const current = get(optimisticJobs);

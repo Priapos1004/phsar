@@ -63,6 +63,7 @@ read timeout, argued at `READ_TIMEOUT_MS`.
 | Filter persistence | `stores/persistedFilter.ts` — the factory, its version envelope, and the reset/snapshot/restore registry — under every section's filter store. `utils/filterLifecycle.ts` decides *when* a section resets; [navigation](../../docs/features/navigation.md) covers the rule |
 | Per-user cleanup | `clearPerUserStores` in `routes/+layout.svelte`; anything keyed to *which* user belongs in it |
 | Formatting | `utils/formatString.ts`, where the score rounding and step-awareness rules live |
+| Polling | `utils/poll.svelte.ts` — the one helper every repeating request goes through, and `POLL_MS`, where every cadence is chosen beside the others |
 | Ratings + watchlist maths | `utils/ratingStats.ts`, `utils/watchlistStats.ts` — pure, unit-tested, and the reason there is no per-user stats endpoint. `buildWatchlistView` is the list tab's filter→verdict→rows pipeline; its header states why the order is load-bearing |
 | Tier → style lookups | `utils/ratingCoverage.ts` (rated coverage), `utils/watchlist.ts` (readiness, watchtime), `utils/recommendation.ts` (a recommendation's dot and the wording of its reasons) — a row carries a raw state and a record in the util renders it, so the mapping is testable without a DOM |
 | Charts | `utils/chartTheme.ts`, `utils/chartColors.ts`, `echarts.ts` |

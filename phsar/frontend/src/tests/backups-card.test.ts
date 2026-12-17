@@ -5,6 +5,7 @@ import BackupsCard from '#lib/components/BackupsCard.svelte';
 import type { AdminJobResponse, BackupMetadata, JobStatus } from '#lib/types/api.ts';
 import { jsonResponse } from './fixtures/response.ts';
 import { adminJob, adminJobsPage } from './fixtures/job.ts';
+import { POLL_MS } from '#lib/utils/poll.svelte.ts';
 
 vi.mock('#lib/stores/auth.ts', async () => {
 	const { writable } = await import('svelte/store');
@@ -126,7 +127,7 @@ describe('BackupsCard', () => {
 		});
 	});
 
-	it('holds Create off while the backup it queued is pending, nudging the bell once', async () => {
+	it('holds Create off while the backup it queued is pending', async () => {
 		let queued = false;
 		const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
 			const method = (init?.method ?? 'GET').toUpperCase();
@@ -140,8 +141,6 @@ describe('BackupsCard', () => {
 			return jsonResponse(backupList([]));
 		});
 		globalThis.fetch = fetchMock as typeof fetch;
-		const { jobsRefresh } = await import('#lib/stores/jobs.ts');
-		const baseline = get(jobsRefresh);
 
 		render(BackupsCard);
 		const button = await vi.waitFor(() => screen.getByRole('button', { name: /Create backup/ }));
@@ -156,9 +155,6 @@ describe('BackupsCard', () => {
 		expect(button).toBeDisabled();
 
 		expect(posts(fetchMock)).toHaveLength(1);
-		// Without the nudge the bell would wait out its idle poll to show the
-		// queued row; a second one would cost the bell a duplicate fetch.
-		expect(get(jobsRefresh)).toBe(baseline + 1);
 	});
 
 	it('shows a running backup, polls it each second, and refetches the list when it ends', async () => {
@@ -167,35 +163,25 @@ describe('BackupsCard', () => {
 		const fetchMock = mockJobs(() => [makeJob({ status, stage: 'Dumping' })]);
 
 		// A backup already running when the page loads, enqueued from anywhere.
-		const { bumpBackupSaved, jobsRefresh } = await import('#lib/stores/jobs.ts');
-		const bellNudges = get(jobsRefresh);
 		render(BackupsCard);
 		await vi.advanceTimersByTimeAsync(0);
 		expect(spinner()).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: /Create backup/ })).toBeDisabled();
 		const listFetchesWhileRunning = listFetches(fetchMock);
-		// Seeing the backup nudges the bell; an unchanged tick does not.
-		expect(get(jobsRefresh)).toBe(bellNudges + 1);
 
-		await vi.advanceTimersByTimeAsync(1000);
+		await vi.advanceTimersByTimeAsync(POLL_MS.active);
 		expect(jobPolls(fetchMock)).toBe(2);
-		expect(get(jobsRefresh)).toBe(bellNudges + 1);
 
 		status = 'succeeded';
-		await vi.advanceTimersByTimeAsync(1000);
+		await vi.advanceTimersByTimeAsync(POLL_MS.active);
 		expect(spinner()).not.toBeInTheDocument();
 		expect(screen.getByRole('button', { name: /Create backup/ })).toBeEnabled();
 		expect(listFetches(fetchMock)).toBe(listFetchesWhileRunning + 1);
-		// …and so does seeing it end, so the bell marks it done in the same moment.
-		expect(get(jobsRefresh)).toBe(bellNudges + 2);
-
-		// The bell then reports the same backup saved: nothing new to fetch.
-		bumpBackupSaved();
-		await vi.advanceTimersByTimeAsync(0);
-		expect(listFetches(fetchMock)).toBe(listFetchesWhileRunning + 1);
 
 		// Idle again: back to the slow poll.
-		await vi.advanceTimersByTimeAsync(5000);
+		await vi.advanceTimersByTimeAsync(POLL_MS.idle - 1);
+		expect(jobPolls(fetchMock)).toBe(3);
+		await vi.advanceTimersByTimeAsync(1);
 		expect(jobPolls(fetchMock)).toBe(4);
 	});
 
@@ -210,39 +196,9 @@ describe('BackupsCard', () => {
 
 		// The nightly backup, a few seconds long, came and went unseen.
 		items = [makeJob({ status: 'succeeded' })];
-		await vi.advanceTimersByTimeAsync(30_000);
+		await vi.advanceTimersByTimeAsync(POLL_MS.idle);
 		expect(spinner()).not.toBeInTheDocument();
 		expect(listFetches(fetchMock)).toBe(listFetchesBefore + 1);
-	});
-
-	it('ignores an older check that answers after a newer one, and polls on', async () => {
-		vi.useFakeTimers();
-		const running = makeJob({ stage: 'Dumping' });
-		const answers: ((items: AdminJobResponse[]) => void)[] = [];
-		const fetchMock = mockJobs(() =>
-			jobPolls(fetchMock) === 1 ? [running] : new Promise<AdminJobResponse[]>((resolve) => answers.push(resolve)),
-		);
-		const { bumpBackupSaved } = await import('#lib/stores/jobs.ts');
-
-		render(BackupsCard);
-		await vi.advanceTimersByTimeAsync(0);
-		expect(spinner()).toBeInTheDocument();
-
-		await vi.advanceTimersByTimeAsync(1000); // the poll's check, left hanging
-		bumpBackupSaved(); // a newer check, from the bell
-		await vi.advanceTimersByTimeAsync(0);
-		expect(answers).toHaveLength(2);
-
-		answers[1]([makeJob({ status: 'succeeded' })]);
-		await vi.advanceTimersByTimeAsync(0);
-		expect(spinner()).not.toBeInTheDocument();
-		answers[0]([running]);
-		await vi.advanceTimersByTimeAsync(0);
-		expect(spinner()).not.toBeInTheDocument();
-		// The older answer landing last must not hold the poll shut.
-		const polls = jobPolls(fetchMock);
-		await vi.advanceTimersByTimeAsync(30_000);
-		expect(jobPolls(fetchMock)).toBe(polls + 1);
 	});
 
 	it('polls on after a check fails', async () => {
@@ -256,9 +212,9 @@ describe('BackupsCard', () => {
 		render(BackupsCard);
 		await vi.advanceTimersByTimeAsync(0);
 		fail = true;
-		await vi.advanceTimersByTimeAsync(1000); // this tick's check fails
+		await vi.advanceTimersByTimeAsync(POLL_MS.active); // this tick's check fails
 		fail = false;
-		await vi.advanceTimersByTimeAsync(1000);
+		await vi.advanceTimersByTimeAsync(POLL_MS.active);
 		expect(jobPolls(fetchMock)).toBe(3);
 		expect(spinner()).toBeInTheDocument();
 	});
@@ -277,31 +233,46 @@ describe('BackupsCard', () => {
 		expect(spinner()).toBeInTheDocument();
 
 		status = 'succeeded';
-		// The check sent at 1 s answers at 2.5 s; the 2 s tick skipped while it was out.
-		await vi.advanceTimersByTimeAsync(2500);
+		// The check sent one active delay in answers 1.5 s later, and none goes out beside it.
+		await vi.advanceTimersByTimeAsync(POLL_MS.active + 1500);
 		expect(jobPolls(fetchMock)).toBe(2);
 		expect(spinner()).not.toBeInTheDocument();
 	});
 
-	it('polls again once a later check answers, past one that never does', async () => {
+	it('checks once more after the check in flight when Create lands, never beside it', async () => {
 		vi.useFakeTimers();
-		let hang = false;
-		const fetchMock = mockJobs(async () => {
-			if (hang) await new Promise(() => {});
-			return [makeJob({ stage: 'Dumping' })];
+		let queued = false;
+		const held: (() => void)[] = [];
+		const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+			const method = (init?.method ?? 'GET').toUpperCase();
+			if (String(url).endsWith('/admin/backups') && method === 'POST') {
+				queued = true;
+				return jsonResponse({ job_uuid: '33333333-3333-3333-3333-333333333333' }, 202);
+			}
+			if (String(url).includes('/admin/jobs')) {
+				// The idle check is out when Create lands, and answers from before the POST.
+				if (jobPolls(fetchMock) === 2) {
+					await new Promise<void>((resolve) => held.push(resolve));
+					return jsonResponse(adminJobsPage());
+				}
+				return jsonResponse(queued ? adminJobsPage(makeJob({ status: 'queued' })) : adminJobsPage());
+			}
+			return jsonResponse(backupList([]));
 		});
-		const { bumpBackupSaved } = await import('#lib/stores/jobs.ts');
+		globalThis.fetch = fetchMock as typeof fetch;
 
 		render(BackupsCard);
+		await vi.advanceTimersByTimeAsync(POLL_MS.idle);
+		expect(held).toHaveLength(1);
+
+		await fireEvent.click(screen.getByRole('button', { name: /Create backup/ }));
 		await vi.advanceTimersByTimeAsync(0);
-		hang = true;
-		await vi.advanceTimersByTimeAsync(1000); // this tick's check never answers
-		hang = false;
-		bumpBackupSaved(); // the bell's nudge sends one that does
+		expect(jobPolls(fetchMock)).toBe(2);
+
+		held[0]();
 		await vi.advanceTimersByTimeAsync(0);
-		const polls = jobPolls(fetchMock);
-		await vi.advanceTimersByTimeAsync(1000);
-		expect(jobPolls(fetchMock)).toBe(polls + 1);
+		expect(jobPolls(fetchMock)).toBe(3);
+		expect(spinner()).toBeInTheDocument();
 	});
 
 	it('fetches nothing extra when the admin flicks away and back while idle', async () => {
@@ -328,9 +299,9 @@ describe('BackupsCard', () => {
 
 		// The nightly backup: a system job, so nothing on this page enqueued it.
 		items = [makeJob({ stage: 'Dumping' })];
-		await vi.advanceTimersByTimeAsync(29_000);
+		await vi.advanceTimersByTimeAsync(POLL_MS.idle - 1);
 		expect(spinner()).not.toBeInTheDocument();
-		await vi.advanceTimersByTimeAsync(1000);
+		await vi.advanceTimersByTimeAsync(1);
 		expect(spinner()).toBeInTheDocument();
 	});
 
@@ -343,13 +314,13 @@ describe('BackupsCard', () => {
 		expect(jobPolls(fetchMock)).toBe(1);
 
 		await rerender({ visible: false });
-		await vi.advanceTimersByTimeAsync(5000);
+		await vi.advanceTimersByTimeAsync(POLL_MS.active * 5);
 		expect(jobPolls(fetchMock)).toBe(1);
 
 		await rerender({ visible: true });
 		await vi.advanceTimersByTimeAsync(0);
 		expect(jobPolls(fetchMock)).toBe(2);
-		await vi.advanceTimersByTimeAsync(1000);
+		await vi.advanceTimersByTimeAsync(POLL_MS.active);
 		expect(jobPolls(fetchMock)).toBe(3);
 	});
 
@@ -482,38 +453,22 @@ describe('BackupsCard', () => {
 		expect(screen.queryByText('schema outdated')).not.toBeInTheDocument();
 	});
 
-	it('drops the spinner as soon as the bell reports the backup saved', async () => {
-		vi.useFakeTimers();
-		let status: JobStatus = 'running';
-		const fetchMock = mockJobs(() => [makeJob({ status, stage: 'Applying retention' })]);
-
-		render(BackupsCard);
-		await vi.advanceTimersByTimeAsync(0);
-		expect(spinner()).toBeInTheDocument();
-		const listFetchesBefore = listFetches(fetchMock);
-
-		// Between this card's polls, the bell sees the backup succeed.
-		status = 'succeeded';
-		const { bumpBackupSaved } = await import('#lib/stores/jobs.ts');
-		bumpBackupSaved();
-		await vi.advanceTimersByTimeAsync(0);
-		expect(spinner()).not.toBeInTheDocument();
-		expect(listFetches(fetchMock)).toBe(listFetchesBefore + 1);
-	});
-
-	it('reloads the list for a backup the bell saw end before the tab was first shown', async () => {
+	it('reloads the list for a backup that ended before the tab was first shown', async () => {
 		vi.useFakeTimers();
 		let items: AdminJobResponse[] = [];
 		const fetchMock = mockJobs(() => items);
 
-		render(BackupsCard, { props: { visible: false } });
+		const { rerender } = render(BackupsCard, { props: { visible: false } });
 		await vi.advanceTimersByTimeAsync(0);
 		const listFetchesBefore = listFetches(fetchMock);
 
 		// A retry from the bell, while the admin is on another tab.
 		items = [makeJob({ status: 'succeeded' })];
-		const { bumpBackupSaved } = await import('#lib/stores/jobs.ts');
-		bumpBackupSaved();
+		await vi.advanceTimersByTimeAsync(POLL_MS.idle);
+		expect(jobPolls(fetchMock)).toBe(1);
+
+		// The first check on show is a catch-up, measured against the mount's baseline.
+		await rerender({ visible: true });
 		await vi.advanceTimersByTimeAsync(0);
 		expect(listFetches(fetchMock)).toBe(listFetchesBefore + 1);
 	});

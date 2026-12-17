@@ -1,15 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { api, READ_TIMEOUT_MS, timedFetch } from '#lib/api.ts';
 import { hangingFetch, jsonResponse } from './fixtures/response.ts';
-
-function track(promise: Promise<unknown>): () => 'pending' | 'settled' {
-	let state: 'pending' | 'settled' = 'pending';
-	promise.then(
-		() => (state = 'settled'),
-		() => (state = 'settled'),
-	);
-	return () => state;
-}
+import { track } from './fixtures/promise.ts';
 
 describe('api read timeout', () => {
 	const originalFetch = globalThis.fetch;
@@ -64,6 +56,37 @@ describe('api read timeout', () => {
 		globalThis.fetch = hangingFetch;
 		const controller = new AbortController();
 		const failure = api.get('/jobs/mine', { signal: controller.signal }).catch((err: unknown) => err);
+
+		controller.abort();
+		expect(await failure).toMatchObject({ name: 'AbortError' });
+	});
+
+	it("stops a read whose caller's signal has already aborted", async () => {
+		globalThis.fetch = hangingFetch;
+		const controller = new AbortController();
+		controller.abort();
+
+		const failure = api.get('/jobs/mine', { signal: controller.signal }).catch((err: unknown) => err);
+		expect(await failure).toMatchObject({ name: 'AbortError' });
+	});
+
+	it("stops a write when the caller's signal aborts", async () => {
+		globalThis.fetch = hangingFetch;
+		const controller = new AbortController();
+		const failure = api
+			.post('/admin/backups', {}, { signal: controller.signal })
+			.catch((err: unknown) => err);
+
+		controller.abort();
+		expect(await failure).toMatchObject({ name: 'AbortError' });
+	});
+
+	it("stops a timedFetch when the caller's signal aborts", async () => {
+		globalThis.fetch = hangingFetch;
+		const controller = new AbortController();
+		const failure = timedFetch('/maintenance/status', { signal: controller.signal }).catch(
+			(err: unknown) => err,
+		);
 
 		controller.abort();
 		expect(await failure).toMatchObject({ name: 'AbortError' });

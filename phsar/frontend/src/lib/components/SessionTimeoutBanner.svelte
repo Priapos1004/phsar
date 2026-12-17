@@ -7,8 +7,8 @@
 	 * (see lib/utils/sessionTimeout.ts): an active user gets a silent
 	 * POST /auth/refresh before the token lapses, an idle user gets a countdown
 	 * banner over the last few minutes, and at the deadline `onExpire` fires
-	 * (the layout shows its "Session Expired" dialog). Modeled on
-	 * MaintenanceBanner — self-contained timers, onMount/onDestroy cleanup.
+	 * (the layout shows its "Session Expired" dialog). Not a poll: it sends a
+	 * refresh only on activity, so it keeps its own timer rather than `poll`.
 	 */
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
@@ -51,8 +51,7 @@
 		refreshInFlight = true;
 		// A refresh that never answers would hold `refreshInFlight` for good and sign an
 		// active user out at expiry. As a POST it has no timeout by default, but giving up
-		// on it is safe: tokens are never revoked, so the old one stays valid until its
-		// `exp`, and the next tick retries.
+		// on it is safe (the `/auth/refresh` handler says why), and the next tick retries.
 		try {
 			const res = await api.post<TokenResponse>('/auth/refresh', undefined, {
 				timeoutMs: READ_TIMEOUT_MS,

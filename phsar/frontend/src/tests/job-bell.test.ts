@@ -2,12 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import JobBell from '#lib/components/JobBell.svelte';
 import { READ_TIMEOUT_MS } from '#lib/api.ts';
+import { POLL_MS } from '#lib/utils/poll.svelte.ts';
 import type { Job } from '#lib/types/api.ts';
 import { job } from './fixtures/job.ts';
 import { hangingFetch, jsonResponse } from './fixtures/response.ts';
-
-// JobBell's idle cadence; the component keeps it private.
-const IDLE_POLL_MS = 30_000;
+import { restorePageVisibility, stubPageVisibility } from './fixtures/visibility.ts';
 
 vi.mock('#lib/stores/auth.ts', async () => {
 	const { writable } = await import('svelte/store');
@@ -43,6 +42,7 @@ describe('JobBell', () => {
 	afterEach(() => {
 		globalThis.fetch = originalFetch;
 		sessionStorage.clear();
+		restorePageVisibility();
 		vi.useRealTimers();
 		vi.restoreAllMocks();
 	});
@@ -295,7 +295,7 @@ describe('JobBell', () => {
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 
 		// The next poll comes at the active pace, not at the old idle timer.
-		await vi.advanceTimersByTimeAsync(2000);
+		await vi.advanceTimersByTimeAsync(POLL_MS.active);
 		expect(fetchMock).toHaveBeenCalledTimes(3);
 	});
 
@@ -306,7 +306,7 @@ describe('JobBell', () => {
 
 		const { addOptimisticJob } = await import('#lib/stores/jobs.ts');
 		addOptimisticJob(makeJob({ status: 'queued' }));
-		await vi.advanceTimersByTimeAsync(2000);
+		await vi.advanceTimersByTimeAsync(POLL_MS.active);
 		expect(globalThis.fetch).toHaveBeenCalledTimes(2);
 	});
 
@@ -316,7 +316,7 @@ describe('JobBell', () => {
 		globalThis.fetch = fetchMock;
 
 		render(JobBell);
-		await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
+		await vi.advanceTimersByTimeAsync(POLL_MS.idle);
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 		const { addOptimisticJob } = await import('#lib/stores/jobs.ts');
 		addOptimisticJob(makeJob({ status: 'queued' }));
@@ -335,9 +335,13 @@ describe('JobBell', () => {
 		globalThis.fetch = fetchMock;
 
 		render(JobBell);
-		await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
+		await vi.advanceTimersByTimeAsync(POLL_MS.idle);
 		expect(fetchMock).toHaveBeenCalledTimes(2);
-		await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS + IDLE_POLL_MS);
+		// Due one idle delay after the hung one started, so the next goes out as it gives
+		// up, not a whole idle delay later.
+		await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		await vi.advanceTimersByTimeAsync(POLL_MS.active);
 		expect(fetchMock).toHaveBeenCalledTimes(3);
 	});
 
@@ -604,37 +608,6 @@ describe('JobBell', () => {
 		});
 	});
 
-	it('bumps backupSaved exactly once per newly-succeeded backup', async () => {
-		vi.useRealTimers();
-
-		const succeeded = makeJob({
-			kind: 'backup',
-			status: 'succeeded',
-			finished_at: '2026-05-09T10:05:00Z',
-			payload: { source: 'manual' },
-			result_summary: {
-				filename: 'phsar-2026-05-09T10-04-00Z.dump',
-				size_bytes: 1024,
-				integrity: 'ok',
-				source: 'manual',
-				deduped_against: null,
-			},
-			uuid: '66666666-6666-6666-6666-666666666666',
-		});
-		mockJobsResponse([succeeded]);
-
-		const { get } = await import('svelte/store');
-		const { backupSaved, bumpJobsRefresh } = await import('#lib/stores/jobs.ts');
-		const baseline = get(backupSaved);
-
-		render(JobBell);
-		await vi.waitFor(() => expect(get(backupSaved)).toBe(baseline + 1));
-
-		bumpJobsRefresh();
-		await new Promise((r) => setTimeout(r, 50));
-		expect(get(backupSaved)).toBe(baseline + 1);
-	});
-
 	it('renders a succeeded scrape row as a link to /library/add', async () => {
 		mockJobsResponse([
 			makeJob({ status: 'succeeded', finished_at: '2026-05-09T10:01:00Z' }),
@@ -711,8 +684,8 @@ describe('JobBell', () => {
 		// First fetch saw it running — no transition yet.
 		expect(get(activeToast)).toBeNull();
 
-		// Next active poll (2s) returns the succeeded row → transition → toast.
-		await vi.advanceTimersByTimeAsync(2000);
+		// The next active poll returns the succeeded row → transition → toast.
+		await vi.advanceTimersByTimeAsync(POLL_MS.active);
 		await vi.waitFor(() => {
 			const t = get(activeToast);
 			expect(t?.variant).toBe('success');
@@ -738,10 +711,40 @@ describe('JobBell', () => {
 
 		render(JobBell);
 		await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-		await vi.advanceTimersByTimeAsync(2000);
+		await vi.advanceTimersByTimeAsync(POLL_MS.active);
 		await vi.waitFor(() => {
 			expect(get(activeToast)?.variant).toBe('error');
 		});
+	});
+
+	it('polls nothing while the page is hidden, and toasts a job that ended meanwhile on return', async () => {
+		const running = makeJob({ status: 'running', uuid: 'c3c3c3c3-c3c3-c3c3-c3c3-c3c3c3c3c3c3' });
+		const succeeded = makeJob({
+			status: 'succeeded',
+			finished_at: '2026-05-09T10:01:00Z',
+			uuid: 'c3c3c3c3-c3c3-c3c3-c3c3-c3c3c3c3c3c3',
+		});
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(jsonResponse([running]))
+			.mockResolvedValue(jsonResponse([succeeded]));
+		globalThis.fetch = fetchMock;
+		const setHidden = stubPageVisibility();
+		const { activeToast } = await import('#lib/stores/toast.ts');
+		const { get } = await import('svelte/store');
+
+		render(JobBell);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+
+		setHidden(true);
+		await vi.advanceTimersByTimeAsync(POLL_MS.active * 10);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+
+		setHidden(false);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		expect(get(activeToast)?.variant).toBe('success');
 	});
 
 	it('does not toast a job that is already finished on the first fetch', async () => {
@@ -756,7 +759,7 @@ describe('JobBell', () => {
 		render(JobBell);
 		await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
 		// Past the idle poll; the same row comes back, still no transition.
-		await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
+		await vi.advanceTimersByTimeAsync(POLL_MS.idle);
 		expect(get(activeToast)).toBeNull();
 	});
 });
