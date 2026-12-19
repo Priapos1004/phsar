@@ -224,10 +224,8 @@ returns 503 `{maintenance: true}` for non-allowlisted requests. Two things about
 are easy to break:
 
 - **Middleware order.** `app.add_middleware()` *prepends*, so the last registered is
-  outermost. Register the maintenance gate first, then GZip, then CORS — so CORS
-  wraps both and a 503 still carries `Access-Control-Allow-Origin`. Without it the
-  browser blocks the response, `fetch()` throws, and the user sees a generic error
-  instead of the maintenance banner. Pinned by `test_503_carries_cors_headers_for_cross_origin_requests`.
+  outermost, and CORS must stay last; `main.create_app` comments why. Pinned by
+  `test_503_carries_cors_headers_for_cross_origin_requests` and `test_server_errors.py`.
 - **It is pure ASGI**, not `BaseHTTPMiddleware` — a short-circuit there doesn't
   compose with CORSMiddleware's send wrapper.
 

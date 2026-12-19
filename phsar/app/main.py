@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from starlette.middleware.errors import ServerErrorMiddleware
 
 from app.core.config import settings
 from app.core.db import async_session_maker
@@ -182,6 +183,11 @@ async def lifespan(app: FastAPI):
     await job_worker.stop()
     logger.info("🛑 Shutting down FastAPI app")
 
+async def _server_error(request: Request, exc: Exception) -> JSONResponse:
+    # Fixed: the exception's own text could carry internals.
+    return JSONResponse(status_code=500, content={"detail": "Something went wrong on the server."})
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="phsar - Anime Ratings",
@@ -210,8 +216,16 @@ def create_app() -> FastAPI:
     # A binary endpoint whose payload is ALREADY compressed should opt out rather
     # than pay gzip for nothing. `routers/admin.download_backup` is the worked
     # example and carries the mechanism.
+    #
+    # Starlette answers an exception no handler claims from a ServerErrorMiddleware
+    # outside all of these, so that 500 misses CORS too. A second one right inside
+    # CORS answers first, then re-raises, so the outer one still has the server
+    # log the traceback.
+    # `exception_handler(Exception)` can't do it: Starlette gives that handler to
+    # the outer one.
     app.add_middleware(MaintenanceGateMiddleware)
     app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
+    app.add_middleware(ServerErrorMiddleware, handler=_server_error)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
