@@ -57,7 +57,7 @@ describe('CompletionStatusCard', () => {
 		expect(api.del).not.toHaveBeenCalled();
 
 		// The armed button now asks for confirmation; the second click removes.
-		await fireEvent.click(screen.getByLabelText('Confirm removal of story-complete flag'));
+		await fireEvent.click(screen.getByLabelText('Confirm: Remove story-complete flag'));
 		expect(api.del).toHaveBeenCalledWith('/admin/finished-anime', {
 			params: { anime_uuid: ANIME_UUID },
 		});

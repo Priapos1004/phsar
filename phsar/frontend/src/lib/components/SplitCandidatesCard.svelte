@@ -16,6 +16,7 @@
     import { buildDetailHref } from '#lib/utils/navigation.ts';
     import { formatRelationType, resolveTitle } from '#lib/utils/formatString.ts';
     import { userSettings } from '#lib/stores/userSettings.ts';
+    import { confirmClick } from '#lib/utils/arm.svelte.ts';
     import type {
         SplitBackfillResult,
         SplitCandidateListItem,
@@ -257,14 +258,14 @@
                                 <Button variant="secondary" size="sm" onclick={() => (confirmSplitUuid = null)} disabled={busyUuid === c.uuid}>
                                     Cancel
                                 </Button>
-                                <Button size="sm" onclick={() => handleSplit(c.uuid)} disabled={busyUuid === c.uuid}>
+                                <Button size="sm" onclick={confirmClick(() => void handleSplit(c.uuid))} disabled={busyUuid === c.uuid}>
                                     {busyUuid === c.uuid ? 'Splitting…' : 'Confirm split'}
                                 </Button>
                             {:else if confirmDismissUuid === c.uuid}
                                 <Button variant="secondary" size="sm" onclick={() => (confirmDismissUuid = null)} disabled={busyUuid === c.uuid}>
                                     Cancel
                                 </Button>
-                                <Button variant="destructive" size="sm" onclick={() => handleDismiss(c.uuid)} disabled={busyUuid === c.uuid}>
+                                <Button variant="destructive" size="sm" onclick={confirmClick(() => void handleDismiss(c.uuid))} disabled={busyUuid === c.uuid}>
                                     {busyUuid === c.uuid ? 'Dismissing…' : 'Confirm dismiss'}
                                 </Button>
                             {:else}

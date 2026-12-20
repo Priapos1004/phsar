@@ -19,6 +19,7 @@
 	import { formatMediaType, formatShortDate, resolveTitle } from '#lib/utils/formatString.ts';
 	import { userSettings } from '#lib/stores/userSettings.ts';
 	import type { DeleteBackfillResult, DeleteCandidateListItem } from '#lib/types/api.ts';
+	import { confirmClick } from '#lib/utils/arm.svelte.ts';
 
 	let nameLanguage = $derived($userSettings?.name_language ?? 'english');
 
@@ -273,7 +274,7 @@
 								>
 								<Button
 									size="sm"
-									onclick={() => handleDismiss(c.uuid)}
+									onclick={confirmClick(() => void handleDismiss(c.uuid))}
 									disabled={busyUuid === c.uuid}
 								>
 									{busyUuid === c.uuid ? 'Keeping…' : 'Confirm keep'}

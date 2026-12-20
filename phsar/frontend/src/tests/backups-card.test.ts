@@ -3,7 +3,7 @@ import { get } from 'svelte/store';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import BackupsCard from '#lib/components/BackupsCard.svelte';
 import type { AdminJobResponse, BackupMetadata, JobStatus } from '#lib/types/api.ts';
-import { jsonResponse } from './fixtures/response.ts';
+import { hangingFetch, jsonResponse } from './fixtures/response.ts';
 import { adminJob, adminJobsPage } from './fixtures/job.ts';
 import { POLL_MS } from '#lib/utils/poll.svelte.ts';
 
@@ -407,6 +407,46 @@ describe('BackupsCard', () => {
 		render(BackupsCard);
 		await vi.waitFor(() => expect(screen.getByText(rows[0].filename)).toBeInTheDocument());
 	}
+
+	const deletes = () =>
+		vi.mocked(globalThis.fetch).mock.calls.filter(([, init]) => init?.method === 'DELETE');
+
+	it('deletes nothing on a double-click', async () => {
+		await renderWithBackups([makeBackup()]);
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete backup' }), { detail: 1 });
+		await fireEvent.click(screen.getByRole('button', { name: 'Confirm: Delete backup' }), { detail: 2 });
+		expect(deletes()).toHaveLength(0);
+	});
+
+	it('deletes a dump only on a second click, once armed', async () => {
+		await renderWithBackups([makeBackup()]);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete backup' }));
+		expect(deletes()).toHaveLength(0);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Confirm: Delete backup' }));
+		expect(deletes()).toHaveLength(1);
+	});
+
+	it('finds a running download again after the card remounts', async () => {
+		const dump = makeBackup();
+		globalThis.fetch = vi.fn((url: string, init?: RequestInit) => {
+			if (String(url).includes('/admin/backups/download')) return hangingFetch(url, init);
+			return Promise.resolve(
+				String(url).endsWith('/admin/backups') ? jsonResponse(backupList([dump])) : jsonResponse({}),
+			);
+		}) as unknown as typeof fetch;
+		const first = render(BackupsCard);
+		await vi.waitFor(() => expect(screen.getByText(dump.filename)).toBeInTheDocument());
+		await fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+		first.unmount();
+
+		render(BackupsCard);
+		await vi.waitFor(() => expect(screen.getByText('Waiting for the server…')).toBeInTheDocument());
+		// Cancelled, so the tracker the whole file shares is idle again for the tests after.
+		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		await vi.waitFor(() => expect(screen.queryByText('Waiting for the server…')).toBeNull());
+	});
 
 	it('shows "ok" for an intact dump on the live schema', async () => {
 		await renderWithBackups(

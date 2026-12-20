@@ -217,19 +217,29 @@ raw `<input>` that same pair.
 
 ## A destructive action's confirm is tiered by what it costs to undo
 
-Three mechanisms, and the tier is chosen by the cost of being wrong, not by how
-destructive the verb sounds:
+Two tiers, chosen by the cost of being wrong, not by how destructive the verb
+sounds; a user's own data takes the confirm the paragraph under the table names:
 
-| Undoing it costs | Use |
+| Being wrong costs | Use |
 |---|---|
-| nothing — the state simply comes back | **click-to-arm in place**: first click re-labels and reddens the control, a second within ~3s confirms, auto-disarm after |
-| a little — redoing the work by hand | **inline confirm/cancel pair** beside the row |
-| nothing can undo it | **type-to-confirm dialog** — the admin's username, or the account password outside admin — repeating at the point of decision what will be destroyed |
+| nothing that can't come back or be redone: the state returns, the work can be redone by hand, or what goes is a past copy (a backup dump) | **click-to-arm in place**: the first click arms the control (an icon swaps to a red ✓, a text label to a shorter "Sure?"), a second within ~3s confirms (never the second half of a double-click), and it disarms on its own after |
+| live data nothing can bring back, such as catalogue rows, the live galaxy layout, the account or a restore over the database | **type-to-confirm dialog** — the admin's username, or the account password outside admin — repeating at the point of decision what will be destroyed |
 
-The arm-in-place mechanism lives in `CompletionStatusCard` and
-`DismissedDecisionsSection`; copy whichever is closer rather than re-deriving the
-timer. A type-to-confirm is `TypeToConfirmDialog`, with `password` outside admin, never a new
-copy: hand-written ones drift in their copy and in when Enter may confirm.
+There is no confirm/cancel pair for a slip: it guards against one with a second click, as
+arming does, and its Cancel adds nothing the auto-disarm doesn't, while the two buttons
+cost the row its width on a phone. In the first tier, a confirm/cancel pair naming the
+action ("Confirm merge") replaces the arm where the admin may stop to weigh what the row
+lays out before confirming, as on the merge (a split undoes it), split and delete
+candidates: an arm's timer would disarm under them, and the pair waits for a choice. Its
+confirm ignores the second click of a double-click, as an arm does.
+Removing a user's own data (ratings, rewatches, watchlist entries or lists) takes a confirm
+that names what goes: a dialog of its own, or an arm where the control already sits in a
+dialog that shows what it removes (as `WatchlistDialog`'s Remove does).
+
+An arm is `Arm` (`lib/utils/arm.svelte.ts`), drawn on an icon control by `ArmIconButton`; a
+pair's confirm takes `confirmClick` from the same module; and a type-to-confirm is
+`TypeToConfirmDialog`, with `password` outside admin. Never a new copy of any of them:
+hand-written ones drift in their timing, their copy, and when Enter may confirm.
 
 **Arming a text button needs a width floor.** The icon-button case gets
 no-reflow for free — a fixed square swapping one glyph for another — but a

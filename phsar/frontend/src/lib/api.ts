@@ -203,14 +203,45 @@ export const api = {
 		return jsonRequest<T>('DELETE', path, options?.body, options);
 	},
 
-	/** No filename argument: an endpoint downloaded through this sends Content-Disposition, which main.py exposes to CORS. */
-	async downloadBlob(path: string, options?: RequestOptions): Promise<void> {
+	/**
+	 * No filename argument: an endpoint downloaded through this sends Content-Disposition, which
+	 * main.py exposes to CORS. `onProgress` hears once when the headers are in and again after
+	 * each chunk. Its total is `Content-Length`, or null when that is missing or the body is
+	 * compressed: a compressed body's `Content-Length` is the compressed size while the stream
+	 * yields the decoded bytes, and main.py exposes Content-Encoding so this can tell.
+	 *
+	 * The whole file is held as a Blob until it is saved, so the largest it can take is whatever
+	 * the browser will hold for one tab. The way past that is a native download through a
+	 * short-lived signed URL.
+	 */
+	async downloadBlob(
+		path: string,
+		options?: RequestOptions & { onProgress?: (received: number, total: number | null) => void },
+	): Promise<void> {
 		const res = await send(path, { headers: getAuthHeaders() }, options);
 		if (!res.ok) {
 			await handleResponse(res);
 			return;
 		}
-		const blob = await res.blob();
+		const encoding = res.headers.get('Content-Encoding');
+		const length = Number(res.headers.get('Content-Length'));
+		const total = (!encoding || encoding === 'identity') && length > 0 ? length : null;
+		let received = 0;
+		options?.onProgress?.(received, total);
+		// Counted on the way through, and the browser builds the Blob, so the file isn't held twice.
+		const counted = res.body?.pipeThrough(
+			new TransformStream<Uint8Array, Uint8Array>({
+				transform(chunk, controller) {
+					received += chunk.byteLength;
+					options?.onProgress?.(received, total);
+					controller.enqueue(chunk);
+				},
+			}),
+		);
+		const type = res.headers.get('Content-Type') ?? '';
+		const blob = await new Response(counted, { headers: { 'Content-Type': type } }).blob();
+		// A cancel after the last chunk errors nothing, as the body has ended.
+		options?.signal?.throwIfAborted();
 		triggerBlobDownload(blob, parseContentDispositionFilename(res.headers.get('Content-Disposition')));
 	},
 

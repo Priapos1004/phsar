@@ -157,7 +157,8 @@ it.
 ## Download
 
 The download opts out of gzip, so a dump arrives as raw
-`pg_dump -Fc` bytes with a real `Content-Length`. The mechanism and the RFC wart
+`pg_dump -Fc` bytes with a real `Content-Length`, which the Backups card's download bar
+counts against. The mechanism and the RFC wart
 that comes with it are argued at the call site, `routers/admin.download_backup`.
 
 ## Path safety

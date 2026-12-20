@@ -205,6 +205,7 @@ phsar/
 │   │   │   ├── utils.ts
 │   │   │   ├── components/
 │   │   │   │   ├── AnimeShare.svelte
+│   │   │   │   ├── ArmIconButton.svelte
 │   │   │   │   ├── AttributeBadges.svelte
 │   │   │   │   ├── AttributeDetailBars.svelte
 │   │   │   │   ├── AttributeGrid.svelte
@@ -237,6 +238,7 @@ phsar/
 │   │   │   │   ├── DiscoverTab.svelte
 │   │   │   │   ├── DiscoverWheel.svelte
 │   │   │   │   ├── DoubleRangeSlider.svelte
+│   │   │   │   ├── DownloadProgressBar.svelte
 │   │   │   │   ├── EChart.svelte
 │   │   │   │   ├── ExpressionText.svelte
 │   │   │   │   ├── FilterSheet.svelte
@@ -340,6 +342,7 @@ phsar/
 │   │   │   │       ├── input-group/
 │   │   │   │       ├── label/
 │   │   │   │       ├── popover/
+│   │   │   │       ├── progress/
 │   │   │   │       ├── select/
 │   │   │   │       ├── separator/
 │   │   │   │       ├── sheet/
@@ -355,6 +358,7 @@ phsar/
 │   │   │   │   ├── browseRefinements.ts
 │   │   │   │   ├── browseRows.ts
 │   │   │   │   ├── connection.ts
+│   │   │   │   ├── downloads.ts
 │   │   │   │   ├── filterOptions.ts
 │   │   │   │   ├── galaxyView.ts
 │   │   │   │   ├── genres.ts
@@ -375,6 +379,7 @@ phsar/
 │   │   │   ├── types/
 │   │   │   │   └── api.ts
 │   │   │   └── utils/
+│   │   │       ├── arm.svelte.ts
 │   │   │       ├── chartColors.ts
 │   │   │       ├── backupStatus.ts
 │   │   │       ├── chartTheme.ts
@@ -382,6 +387,7 @@ phsar/
 │   │   │       ├── color.ts
 │   │   │       ├── discoverMoods.ts
 │   │   │       ├── download.ts
+│   │   │       ├── downloadProgress.svelte.ts
 │   │   │       ├── filterLifecycle.ts
 │   │   │       ├── formatString.ts
 │   │   │       ├── galaxy.ts
@@ -468,6 +474,7 @@ phsar/
 │   │       ├── admin-jobs-poll.test.ts
 │   │       ├── api-download.test.ts
 │   │       ├── api.test.ts
+│   │       ├── arm.svelte.test.ts
 │   │       ├── attribute-aggregate.test.ts
 │   │       ├── attribute-detail-bars.test.ts
 │   │       ├── attribute-select.test.ts
@@ -485,6 +492,7 @@ phsar/
 │   │       ├── dev-dependencies.test.ts
 │   │       ├── discover-moods.test.ts
 │   │       ├── dismissed-decisions-section.test.ts
+│   │       ├── download-progress.test.ts
 │   │       ├── env.test.ts
 │   │       ├── filter-lifecycle.test.ts
 │   │       ├── format-string.test.ts
@@ -520,6 +528,7 @@ phsar/
 │   │       ├── recommendation.test.ts
 │   │       ├── recommendation-dot.test.ts
 │   │       ├── recommender-audit.test.ts
+│   │       ├── registration-tokens-card.test.ts
 │   │       ├── resume-session.test.ts
 │   │       ├── return-to.test.ts
 │   │       ├── route-paths.test.ts

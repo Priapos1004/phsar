@@ -103,6 +103,19 @@ describe('MergeCandidatesCard', () => {
 		await vi.waitFor(() => expect(get(catalogueChanged)).toBe(catalogueBaseline + 1));
 	});
 
+	it('merges nothing on a double-click', async () => {
+		const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+			jsonResponse(String(url).endsWith('/admin/merge-candidates') ? [makeCandidate()] : {}),
+		);
+		globalThis.fetch = fetchMock as typeof fetch;
+		render(MergeCandidatesCard);
+		await vi.waitFor(() => expect(screen.getByText('Anime A')).toBeInTheDocument());
+
+		await fireEvent.click(screen.getByRole('button', { name: /merge/i }), { detail: 1 });
+		await fireEvent.click(screen.getByRole('button', { name: /confirm merge/i }), { detail: 2 });
+		expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/merge-candidates/merge?'))).toBe(false);
+	});
+
 	it('after Swap, merge POSTs the swapped side (anime_b) as keep_uuid', async () => {
 		const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
 			if (typeof url === 'string' && url.endsWith('/admin/merge-candidates')) {

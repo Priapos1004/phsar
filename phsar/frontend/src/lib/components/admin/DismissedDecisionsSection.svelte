@@ -7,7 +7,7 @@
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import { bumpCurationRefresh, curationRefresh, onBump } from '#lib/stores/jobs.ts';
 	import { formatShortDateTime } from '#lib/utils/formatString.ts';
-	import { onDestroy } from 'svelte';
+	import { Arm, ARMED_HINT } from '#lib/utils/arm.svelte.ts';
 	import type { Snippet } from 'svelte';
 
 	interface Props {
@@ -41,10 +41,7 @@
 	let items = $state<T[]>([]);
 	let error = $state('');
 
-	// First rung of the confirm ladder in rules/frontend.md.
-	const ARM_TIMEOUT_MS = 3000;
-	let armedUuid = $state<string | null>(null);
-	let armTimer: ReturnType<typeof setTimeout> | undefined;
+	const resurfaceArm = new Arm();
 	let deletingUuid = $state<string | null>(null);
 	let deleteError = $state('');
 
@@ -70,24 +67,10 @@
 		}
 	}
 
-	function disarm() {
-		clearTimeout(armTimer);
-		armedUuid = null;
-	}
-
-	function requestDelete(uuid: string) {
-		if (armedUuid === uuid) {
-			disarm();
-			void handleDelete(uuid);
-			return;
-		}
-		clearTimeout(armTimer);
+	function requestDelete(uuid: string, clicks: number) {
 		deleteError = '';
-		armedUuid = uuid;
-		armTimer = setTimeout(() => (armedUuid = null), ARM_TIMEOUT_MS);
+		resurfaceArm.request(uuid, () => void handleDelete(uuid), clicks);
 	}
-
-	onDestroy(() => clearTimeout(armTimer));
 
 	async function handleDelete(uuid: string) {
 		deletingUuid = uuid;
@@ -131,7 +114,7 @@
 			{/if}
 			<div class="space-y-2 mt-2">
 				{#each items as item (item.uuid)}
-					{@const armed = armedUuid === item.uuid}
+					{@const armed = resurfaceArm.armed(item.uuid)}
 					<div class="rounded border bg-muted/20 px-3 py-2 flex items-start justify-between gap-3">
 						<div class="min-w-0 space-y-1">
 							{@render row(item)}
@@ -141,7 +124,7 @@
 								</p>
 							{/if}
 						</div>
-						<Tooltip text={armed ? 'Click again to confirm' : resurfaceHint}>
+						<Tooltip text={armed ? ARMED_HINT : resurfaceHint}>
 							{#snippet trigger(props)}
 								<Button
 									{...props}
@@ -151,7 +134,7 @@
 									class="shrink-0 min-w-[7.5rem] {armed
 										? 'text-destructive hover:text-destructive'
 										: ''}"
-									onclick={() => requestDelete(item.uuid)}
+									onclick={(e) => requestDelete(item.uuid, e.detail)}
 								>
 									<RotateCcw class="size-4 mr-1" />
 									{armed ? 'Sure?' : 'Resurface'}

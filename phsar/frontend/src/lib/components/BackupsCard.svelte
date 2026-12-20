@@ -5,6 +5,9 @@
     import * as Card from '#lib/components/ui/card/index.ts';
     import Tooltip from '#lib/components/Tooltip.svelte';
     import Notice from '#lib/components/Notice.svelte';
+    import DownloadProgressBar from '#lib/components/DownloadProgressBar.svelte';
+    import { backupDownload as download } from '#lib/stores/downloads.ts';
+    import ArmIconButton from '#lib/components/ArmIconButton.svelte';
     import TypeToConfirmDialog from '#lib/components/TypeToConfirmDialog.svelte';
     import * as Select from '#lib/components/ui/select/index.ts';
     import { Input } from '#lib/components/ui/input/index.ts';
@@ -27,6 +30,7 @@
     import { formatBytes, formatShortDateTime } from '#lib/utils/formatString.ts';
     import { addOptimisticJob } from '#lib/stores/jobs.ts';
     import { poll, POLL_MS } from '#lib/utils/poll.svelte.ts';
+    import { Arm } from '#lib/utils/arm.svelte.ts';
     import * as cls from '#lib/styles/classes.ts';
     import type { AdminJobResponse, AdminJobsPage, BackupListResponse, BackupMetadata, BackupSource } from '#lib/types/api.ts';
 
@@ -67,7 +71,7 @@
             : `Backup in progress${activeBackup?.stage ? `: ${activeBackup.stage}` : ''}`,
     );
     let uploading = $state(false);
-    let confirmDeleteFilename = $state<string | null>(null);
+    const deleteArm = new Arm();
     let deleting = $state(false);
 
     let editingFilename = $state<string | null>(null);
@@ -232,7 +236,6 @@
         error = '';
         try {
             await api.del('/admin/backups', { params: { filename } });
-            confirmDeleteFilename = null;
             await refresh();
         } catch (err) {
             error = err instanceof ApiError ? err.detail : 'Failed to delete backup';
@@ -266,15 +269,6 @@
     // One-click unpin from the row action (pinned rows only) — unpinning never
     // requires entering edit mode. Saving a blank name in the editor also clears it.
     const handleUnpin = (filename: string) => saveName(filename, null);
-
-    async function handleDownload(filename: string) {
-        error = '';
-        try {
-            await api.downloadBlob('/admin/backups/download', { params: { filename } });
-        } catch (err) {
-            error = err instanceof ApiError ? err.detail : 'Failed to download backup';
-        }
-    }
 
     function openRestore(filename: string) {
         restoreFilename = filename;
@@ -334,6 +328,7 @@
         </div>
     </Card.Header>
     <Card.Content class="space-y-4">
+        <DownloadProgressBar {download} />
         {#if error}
             <p class="text-destructive text-sm">{error}</p>
         {/if}
@@ -501,7 +496,7 @@
                             {/if}
                             <Tooltip text="Download">
                                 {#snippet trigger(props)}
-                                    <Button {...props} variant="ghost" size="sm" onclick={() => handleDownload(b.filename)} aria-label="Download">
+                                    <Button {...props} variant="ghost" size="sm" onclick={() => download.start(b.filename, '/admin/backups/download', { filename: b.filename })} disabled={download.active} aria-label="Download">
                                         <Download class="size-4" />
                                     </Button>
                                 {/snippet}
@@ -520,24 +515,15 @@
                                     </Button>
                                 {/snippet}
                             </Tooltip>
-                            {#if confirmDeleteFilename === b.filename}
-                                <div class="flex gap-1.5">
-                                    <Button variant="secondary" size="sm" onclick={() => (confirmDeleteFilename = null)} disabled={deleting}>
-                                        Cancel
-                                    </Button>
-                                    <Button variant="destructive" size="sm" onclick={() => handleDelete(b.filename)} disabled={deleting}>
-                                        {deleting ? '...' : 'Confirm'}
-                                    </Button>
-                                </div>
-                            {:else}
-                                <Tooltip text="Delete backup">
-                                    {#snippet trigger(props)}
-                                        <Button {...props} variant="ghost" size="sm" onclick={() => (confirmDeleteFilename = b.filename)} aria-label="Delete backup">
-                                            <Trash class="size-4 text-destructive" />
-                                        </Button>
-                                    {/snippet}
-                                </Tooltip>
-                            {/if}
+                            <ArmIconButton
+                                arm={deleteArm}
+                                key={b.filename}
+                                icon={Trash}
+                                iconClass="text-destructive"
+                                label="Delete backup"
+                                disabled={deleting}
+                                onconfirm={() => void handleDelete(b.filename)}
+                            />
                         </div>
                     </div>
                 {/each}

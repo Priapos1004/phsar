@@ -104,6 +104,14 @@ describe('api read timeout', () => {
 		expect(state()).toBe('pending');
 	});
 
+	it('never times out a download, whose file may be built whole before the first byte', async () => {
+		globalThis.fetch = hangingFetch;
+		const state = track(api.downloadBlob('/users/export'));
+
+		await vi.advanceTimersByTimeAsync(2 * READ_TIMEOUT_MS);
+		expect(state()).toBe('pending');
+	});
+
 	it('gives up on a write that opts in', async () => {
 		globalThis.fetch = hangingFetch;
 		const failure = api

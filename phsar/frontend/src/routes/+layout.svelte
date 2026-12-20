@@ -9,6 +9,7 @@
     import { refreshTags, clearTags } from '#lib/stores/tags.ts';
     import { clearRatingScores } from '#lib/stores/ratingScores.ts';
     import { clearBrowseRows } from '#lib/stores/browseRows.ts';
+    import { clearDownloads } from '#lib/stores/downloads.ts';
   import { clearRatingCoverage } from '#lib/stores/ratingCoverage.ts';
     import { resetAllPersistedFilters } from '#lib/stores/persistedFilter.ts';
     import { applyFilterLifecycle } from '#lib/utils/filterLifecycle.ts';
@@ -56,6 +57,7 @@
       clearRatingScores();
       clearRatingCoverage();
       clearBrowseRows();
+      clearDownloads();
       resetAllPersistedFilters();
     }
 

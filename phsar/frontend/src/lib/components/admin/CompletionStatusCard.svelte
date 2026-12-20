@@ -1,18 +1,19 @@
 <script lang="ts">
-	import { onDestroy, onMount } from 'svelte';
+	import { onMount } from 'svelte';
 	import { api, ApiError } from '#lib/api.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import Tooltip from '#lib/components/Tooltip.svelte';
-	import Check from '@lucide/svelte/icons/check';
+	import ArmIconButton from '#lib/components/ArmIconButton.svelte';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import X from '@lucide/svelte/icons/x';
 	import { fetchAnimeSearchResults } from '#lib/utils/search.ts';
 	import { resolveTitle, formatShortDate } from '#lib/utils/formatString.ts';
 	import { buildDetailHref } from '#lib/utils/navigation.ts';
+	import { Arm } from '#lib/utils/arm.svelte.ts';
 	import { userSettings } from '#lib/stores/userSettings.ts';
 	import type { AnimeSearchResult, FinishedAnimeItem } from '#lib/types/api.ts';
 	import * as cls from '#lib/styles/classes.ts';
@@ -24,12 +25,7 @@
 	let refreshing = $state(false);
 	let error = $state('');
 	let busyUuid = $state<string | null>(null);
-	// Click-to-arm guard against accidental removal: the first click arms the
-	// row (X → red Check), a second click within the window confirms. Mirrors
-	// the Merge/Split candidate confirm-step. Auto-disarms after ARM_TIMEOUT_MS.
-	const ARM_TIMEOUT_MS = 3000;
-	let armedUuid = $state<string | null>(null);
-	let armTimer: ReturnType<typeof setTimeout> | undefined;
+	const unmarkArm = new Arm();
 
 	let query = $state('');
 	let results = $state<AnimeSearchResult[]>([]);
@@ -116,23 +112,6 @@
 		}
 	}
 
-	function disarm() {
-		clearTimeout(armTimer);
-		armedUuid = null;
-	}
-
-	// First click arms; a second click on the same armed row confirms removal.
-	function requestUnmark(uuid: string) {
-		if (armedUuid === uuid) {
-			disarm();
-			void unmark(uuid);
-			return;
-		}
-		clearTimeout(armTimer);
-		armedUuid = uuid;
-		armTimer = setTimeout(() => (armedUuid = null), ARM_TIMEOUT_MS);
-	}
-
 	async function unmark(uuid: string) {
 		busyUuid = uuid;
 		error = '';
@@ -145,8 +124,6 @@
 			busyUuid = null;
 		}
 	}
-
-	onDestroy(() => clearTimeout(armTimer));
 </script>
 
 {#snippet cover(src: string | null, alt: string)}
@@ -253,25 +230,14 @@
 								Marked {formatShortDate(a.marked_at)}{a.marked_by_username ? ` by ${a.marked_by_username}` : ''}
 							</p>
 						</div>
-						<Tooltip text={armedUuid === a.uuid ? 'Click again to confirm removal' : 'Remove story-complete flag'}>
-							{#snippet trigger(props)}
-								<Button
-									{...props}
-									size="icon"
-									variant="ghost"
-									onclick={() => requestUnmark(a.uuid)}
-									disabled={busyUuid === a.uuid}
-									class={armedUuid === a.uuid ? 'text-destructive hover:text-destructive' : ''}
-									aria-label={armedUuid === a.uuid ? 'Confirm removal of story-complete flag' : 'Remove story-complete flag'}
-								>
-									{#if armedUuid === a.uuid}
-										<Check class="size-4" />
-									{:else}
-										<X class="size-4" />
-									{/if}
-								</Button>
-							{/snippet}
-						</Tooltip>
+						<ArmIconButton
+							arm={unmarkArm}
+							key={a.uuid}
+							icon={X}
+							label="Remove story-complete flag"
+							disabled={busyUuid === a.uuid}
+							onconfirm={() => void unmark(a.uuid)}
+						/>
 					</div>
 				{/each}
 			</div>

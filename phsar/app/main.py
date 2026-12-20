@@ -232,9 +232,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        # Browsers hide Content-Disposition from cross-origin fetch() unless it's
-        # explicitly exposed — the frontend's downloadBlob parses it for the filename.
-        expose_headers=["Content-Disposition"],
+        # Browsers hide these from cross-origin fetch() unless they're exposed. The
+        # frontend's downloadBlob reads them, and says why.
+        expose_headers=["Content-Disposition", "Content-Encoding"],
     )
 
     @app.exception_handler(PhsarBaseError)

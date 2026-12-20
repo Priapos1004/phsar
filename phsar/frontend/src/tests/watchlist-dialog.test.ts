@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import WatchlistDialog from '#lib/components/WatchlistDialog.svelte';
 import { api } from '#lib/api.ts';
 import { tags } from '#lib/stores/tags.ts';
@@ -51,5 +51,35 @@ describe('WatchlistDialog — opening', () => {
 
 		await waitFor(() => expect(screen.getByRole('dialog')).not.toHaveClass('invisible'));
 		expect(screen.getByText('Add to watchlist')).toBeTruthy();
+	});
+});
+
+describe('WatchlistDialog — remove', () => {
+	beforeEach(() => {
+		vi.mocked(api.get).mockReset();
+		vi.mocked(api.del).mockReset();
+		tags.set([WATCHLIST_TAG]);
+	});
+
+	it('removes an entry only on a second click, once armed', async () => {
+		vi.mocked(api.get).mockResolvedValue({ entry: watchlistOut({ media_uuid: MEDIA, priority: 1 }) });
+		render(WatchlistDialog, { props: { open: true, mediaUuid: MEDIA } });
+		await waitFor(() => expect(screen.getByRole('button', { name: /remove/i })).toBeInTheDocument());
+
+		await fireEvent.click(screen.getByRole('button', { name: /remove/i }));
+		expect(api.del).not.toHaveBeenCalled();
+
+		await fireEvent.click(screen.getByRole('button', { name: /sure\?/i }));
+		expect(api.del).toHaveBeenCalledOnce();
+	});
+
+	it('removes nothing on a double-click', async () => {
+		vi.mocked(api.get).mockResolvedValue({ entry: watchlistOut({ media_uuid: MEDIA, priority: 1 }) });
+		render(WatchlistDialog, { props: { open: true, mediaUuid: MEDIA } });
+		await waitFor(() => expect(screen.getByRole('button', { name: /remove/i })).toBeInTheDocument());
+
+		await fireEvent.click(screen.getByRole('button', { name: /remove/i }), { detail: 1 });
+		await fireEvent.click(screen.getByRole('button', { name: /sure\?/i }), { detail: 2 });
+		expect(api.del).not.toHaveBeenCalled();
 	});
 });

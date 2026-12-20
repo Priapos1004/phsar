@@ -11,6 +11,7 @@
 	import { pushToast } from '#lib/stores/toast.ts';
 	import WatchlistTagSelect from '#lib/components/WatchlistTagSelect.svelte';
 	import PriorityPicker from '#lib/components/PriorityPicker.svelte';
+	import { Arm } from '#lib/utils/arm.svelte.ts';
 	import type { MediaWatchlistEntry, WatchlistOut } from '#lib/types/api.ts';
 
 	interface Props {
@@ -31,6 +32,7 @@
 	let loading = $state(false);
 	let saving = $state(false);
 	let removing = $state(false);
+	const removeArm = new Arm();
 	let error = $state('');
 
 	let defaultTagUuid = $derived($tags.find((t) => t.is_default)?.uuid);
@@ -48,6 +50,7 @@
 	// stored priority/note/tag and a fresh add shows the defaults.
 	$effect(() => {
 		if (open) loadEntry();
+		else removeArm.disarm();
 	});
 
 	async function loadEntry() {
@@ -150,9 +153,21 @@
 					{saving ? 'Saving…' : existing ? 'Update' : 'Add'}
 				</Button>
 				{#if existing}
-					<Button variant="destructive" onclick={handleRemove} disabled={saving || removing}>
+					<!-- min-w: frontend.md's width floor for an armed text button. -->
+					<Button
+						variant="destructive"
+						class="min-w-28"
+						onclick={(e) => removeArm.request('remove', () => void handleRemove(), e.detail)}
+						disabled={saving || removing}
+					>
 						<Trash class="size-4 mr-1.5" />
-						{removing ? 'Removing…' : 'Remove'}
+						{#if removing}
+							Removing…
+						{:else if removeArm.armed('remove')}
+							Sure?
+						{:else}
+							Remove
+						{/if}
 					</Button>
 				{/if}
 			</div>
