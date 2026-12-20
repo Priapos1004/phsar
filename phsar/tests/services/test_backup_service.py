@@ -12,10 +12,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import UploadFile
-from sqlalchemy import text
+from sqlalchemy import delete, text
 
 from app.core.db import async_session_maker
 from app.exceptions import DuplicateBackupError
+from app.models.genre import Genre, GenreType
 from app.models.job import Job, JobKind, JobStatus
 from app.schemas.backup_schema import (
     BackupIntegrity,
@@ -65,6 +66,26 @@ async def test_cron_backup_dedupes_silently(backup_dir):
 
     dumps = list(backup_dir.glob("phsar-*.dump"))
     assert len(dumps) == 1
+
+
+async def test_a_change_after_the_job_log_makes_a_new_dump(backup_dir):
+    """The hash's job-log skip ends at its block's `\\.`. The staging table's data
+    comes first in the dump, so a skip that ran on would leave nearly every table out
+    of the hash and every backup would dedupe. A row changed in a table dumped after
+    it still has to change the hash. Compared on the hash, not the filename: two
+    dumps in the same second share one."""
+    probe = "backup-hash-probe"
+    first = await backup_service.create_backup(source=BackupSource.cron)
+    async with async_session_maker() as s:
+        s.add(Genre(name=probe, genre_type=GenreType.Themes))
+        await s.commit()
+    try:
+        second = await backup_service.create_backup(source=BackupSource.cron)
+    finally:
+        async with async_session_maker() as s:
+            await s.execute(delete(Genre).where(Genre.name == probe))
+            await s.commit()
+    assert second.content_hash != first.content_hash
 
 
 async def test_dedupe_stamps_the_revision_onto_a_dump_that_lacks_one(backup_dir):

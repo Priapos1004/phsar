@@ -10,14 +10,17 @@ for the CRUD sub-router, `routers/admin_jobs.py` for the cron enqueue points.
 ## Creating a dump
 
 Writes go to a `.partial` file and are renamed atomically, with a sidecar
-`.meta.json` beside each dump and content-hash dedupe so an unchanged database
-doesn't accumulate identical archives. A backup job cancelled midway (the
+`.meta.json` beside each dump and content-hash dedupe so a database unchanged apart
+from its job log doesn't accumulate identical archives. A backup job cancelled midway (the
 worker's shutdown) kills the subprocess it is waiting on, and the `.partial` never
 outlives the call.
 
 Tables whose rows a restore can do without are dumped schema-only: the `--exclude-table-data`
 flags in `create_backup`, each commented with its reason. `jobs`' finished rows still come back,
-through a staging table the restore merges back.
+through a staging table the restore merges back. The content hash leaves that table's
+rows and the `jobs_id_seq` counter out, since every job changes them: a dump matched
+against an older one keeps the older job log, and restoring it loses the job rows
+written since.
 
 Backup creation does **not** enter maintenance mode — `pg_dump` runs on an MVCC
 snapshot, so concurrent user writes are safe. Restore does, and is deliberately
@@ -90,7 +93,7 @@ it would re-fire every restart and fill the archival pool during a crash loop.
 Can't tell, don't act.
 
 Convergence depends on the dedupe path stamping the revision onto a matched
-sidecar that lacks one. Byte-identical content means the revision applies verbatim,
+sidecar that lacks one. Matching content means the revision applies verbatim,
 and this is the only path that can stamp an existing dump; without it an install
 whose content already equals its last dump would dump, dedupe and discard the
 revision on every boot forever.

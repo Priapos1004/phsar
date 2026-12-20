@@ -246,7 +246,7 @@ async def _compute_content_hash(dump_path: Path) -> tuple[str, str | None]:
     the archive header embeds a creation timestamp, pg version strings, etc.
     We shell out to `pg_restore -f -` to stream the dump as plain SQL, strip
     the handful of lines that carry per-run values, and hash the remainder.
-    Two dumps of an identical DB produce the same hash.
+    Two dumps of a DB identical apart from the job log produce the same hash.
 
     The revision rides along here rather than in its own subprocess because this
     pass already streams every line of the archive, so it costs nothing — and
@@ -275,17 +275,33 @@ async def _compute_content_hash(dump_path: Path) -> tuple[str, str | None]:
         # after the header. A flag rather than a lookbehind because the stream is
         # consumed line-by-line and only once.
         expect_revision = False
-        # `alembic_version` sorts first among the public tables, so the block is ~10%
-        # into the stream and the remaining ~90% of lines need no prefix compare.
+        # The block comes early in the data, so its header compare stops once it has passed.
         # Keyed on "have we seen the block", NOT on `revision is None` — a value
         # rejected by _REVISION_PATTERN sets that back to None and would rescan.
         revision_seen = False
+        # The job log is bookkeeping, not content, so its rows and its id counter stay
+        # out of the hash: by the next dump the previous backup's own row has turned
+        # `succeeded`, and every job enqueued in between has moved the counter, so no
+        # two backups the worker runs would ever match. The cost: on a match the older
+        # dump stays Current with its older job log, so a restore of it, or a pre-restore
+        # rollback, loses the job rows since.
+        job_log_copy = f"COPY public.{_JOBS_DUMP_STAGING_TABLE} ".encode()
+        job_counter = b"SELECT pg_catalog.setval('public.jobs_id_seq', "
+        in_job_log = False
         assert proc.stdout is not None  # created with stdout=PIPE
         while chunk := await proc.stdout.read(1024 * 1024):
             buffer += chunk
             lines = buffer.split(b"\n")
             buffer = lines.pop()
             for line in lines:
+                if in_job_log:
+                    in_job_log = line != b"\\."
+                    continue
+                if line.startswith(job_log_copy):
+                    in_job_log = True
+                    continue
+                if line.startswith(job_counter):
+                    continue
                 if expect_revision:
                     expect_revision = False
                     candidate = line.decode(errors="replace").strip()
@@ -417,7 +433,7 @@ async def _finalize_partial_dump(
 
     duplicate = await _find_duplicate(content_hash)
     if duplicate is not None:
-        # Byte-identical content ⇒ the revision just parsed is this dump's too, so
+        # Matching content ⇒ the revision just parsed is this dump's too, so
         # stamp a sidecar that lacks one. The ONLY path that can stamp an existing
         # dump (`_rebuild_meta` is TOC-only), and what lets the self-heal converge
         # instead of re-dumping and discarding the revision every boot.
@@ -504,7 +520,11 @@ async def create_backup(
                     # jobs table is dropped + recreated empty at restore
                     # time, the merge below repopulates the audit rows,
                     # and the live in-flight rows (if any) disappear
-                    # alongside the rest of the rolled-back state.
+                    # alongside the rest of the rolled-back state. Its id
+                    # counter stays in, though the content hash skips it: a
+                    # restore runs its merge last, and until then the dumped
+                    # counter keeps a job enqueued meanwhile (a cron call
+                    # gets through maintenance) above the ids it inserts.
                     "--exclude-table-data=jobs",
                     # Derived per user and ~1 MB each: docs/features/recommender.md, "Serving".
                     "--exclude-table-data=recommendation_resume",
