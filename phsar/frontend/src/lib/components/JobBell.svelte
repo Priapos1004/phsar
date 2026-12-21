@@ -9,6 +9,7 @@
 	import CircleX from '@lucide/svelte/icons/circle-x';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+	import { Progress } from '#lib/components/ui/progress/index.ts';
 	import { api, ApiError } from '#lib/api.ts';
 	import {
 		bumpCatalogueChanged,
@@ -396,9 +397,7 @@
 					{job.stage}{pct !== null ? ` — ${job.items_done}/${job.items_total}` : ''}
 				</div>
 				{#if pct !== null}
-					<div class="mt-1 h-1 bg-muted rounded overflow-hidden">
-						<div class="h-full bg-primary transition-all" style="width: {pct}%"></div>
-					</div>
+					<Progress value={pct} class="mt-1" aria-label={description} />
 				{/if}
 			{:else if job.status === 'queued'}
 				<div class="text-xs text-muted-foreground">Waiting in queue…</div>
@@ -408,7 +407,7 @@
 				{@const summary = job.result_summary as BackupResultSummary | null}
 				{#if summary?.deduped_against}
 					<div class="text-xs text-muted-foreground">
-						Re-confirmed existing dump (no new data)
+						Matched an existing backup
 					</div>
 				{:else if typeof summary?.size_bytes === 'number'}
 					<div class="text-xs text-muted-foreground">

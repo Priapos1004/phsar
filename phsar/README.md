@@ -206,6 +206,7 @@ phsar/
 │   │   │   ├── components/
 │   │   │   │   ├── AnimeShare.svelte
 │   │   │   │   ├── ArmIconButton.svelte
+│   │   │   │   ├── ArmTextButton.svelte
 │   │   │   │   ├── AttributeBadges.svelte
 │   │   │   │   ├── AttributeDetailBars.svelte
 │   │   │   │   ├── AttributeGrid.svelte

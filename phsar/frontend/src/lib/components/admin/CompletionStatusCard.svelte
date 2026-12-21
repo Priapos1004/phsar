@@ -87,12 +87,16 @@
 	async function runSearch(q: string) {
 		searching = true;
 		error = '';
+		// Only an answer to what the field holds now lands: a slower one to an earlier
+		// query would otherwise replace it.
+		const current = () => q === query.trim();
 		try {
-			results = await fetchAnimeSearchResults({ query: q, search_type: 'title', view_type: 'anime' });
+			const found = await fetchAnimeSearchResults({ query: q, search_type: 'title', view_type: 'anime' });
+			if (current()) results = found;
 		} catch (err) {
-			error = err instanceof ApiError ? err.detail : 'Search failed';
+			if (current()) error = err instanceof ApiError ? err.detail : 'Search failed';
 		} finally {
-			searching = false;
+			if (current()) searching = false;
 		}
 	}
 

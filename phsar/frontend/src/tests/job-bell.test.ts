@@ -152,6 +152,10 @@ describe('JobBell', () => {
 		await vi.waitFor(() => {
 			expect(screen.getByText(/Saving — 3\/10/)).toBeInTheDocument();
 		});
+		// Named after its job, as the download bar is after its file.
+		const bar = screen.getByLabelText('Add: "naruto"');
+		expect(bar).toHaveAttribute('role', 'progressbar');
+		expect(bar).toHaveAttribute('aria-valuenow', '30');
 	});
 
 	it('shows the error message and a retry button on failed jobs', async () => {
@@ -439,7 +443,7 @@ describe('JobBell', () => {
 		await fireEvent.click(screen.getByLabelText('Background jobs'));
 		await vi.waitFor(() => {
 			expect(
-				screen.getByText('Re-confirmed existing dump (no new data)'),
+				screen.getByText('Matched an existing backup'),
 			).toBeInTheDocument();
 		});
 		// The size copy is suppressed when the run was a dedupe hit.

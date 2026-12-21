@@ -21,7 +21,7 @@ Notable design choices:
 - **Dedupe surfaces as success.** Manual `create_backup` normally raises
   `DuplicateBackupError` on content-hash match; the dispatcher converts
   that into a success outcome with `deduped_against` populated, so the
-  bell renders 'Re-confirmed existing dump' instead of a 409-style fail.
+  bell shows a match with an existing backup instead of a 409-style fail.
 """
 
 import logging

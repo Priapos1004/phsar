@@ -24,7 +24,7 @@
 	let armed = $derived(arm.armed(key));
 </script>
 
-<Tooltip text={armed ? ARMED_HINT : label}>
+<Tooltip text={armed ? ARMED_HINT : label} keepOpenOnClick>
 	{#snippet trigger(props)}
 		<Button
 			{...props}

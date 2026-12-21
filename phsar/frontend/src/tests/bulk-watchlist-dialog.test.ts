@@ -197,3 +197,23 @@ describe('BulkWatchlistDialog — update mode', () => {
 		expect(screen.getByText('Update watchlist entry')).toBeTruthy();
 	});
 });
+
+describe('BulkWatchlistDialog — remove', () => {
+	beforeEach(() => {
+		vi.mocked(api.get).mockReset();
+		tags.set([WATCHLIST_TAG]);
+	});
+
+	it('removes the entries only on a second click, once armed', async () => {
+		const onRemove = vi.fn().mockResolvedValue(undefined);
+		vi.mocked(api.get).mockResolvedValue(payload([entry(M1, 1, null), entry(M2, 1, null)]));
+		render(BulkWatchlistDialog, { props: { open: true, mediaUuids: [M1, M2], animeUuid: ANIME, onRemove } });
+		await waitFor(() => expect(screen.getByRole('button', { name: /^Remove 2/ })).toBeInTheDocument());
+
+		await fireEvent.click(screen.getByRole('button', { name: /^Remove 2/ }));
+		expect(onRemove).not.toHaveBeenCalled();
+
+		await fireEvent.click(screen.getByRole('button', { name: /sure\?/i }));
+		expect(onRemove).toHaveBeenCalledOnce();
+	});
+});

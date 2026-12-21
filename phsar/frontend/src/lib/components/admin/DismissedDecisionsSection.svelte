@@ -1,13 +1,12 @@
 <script lang="ts" generics="T extends { uuid: string; dismissed_at: string | null }">
 	import { api, ApiError } from '#lib/api.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import Tooltip from '#lib/components/Tooltip.svelte';
+	import ArmTextButton from '#lib/components/ArmTextButton.svelte';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import { bumpCurationRefresh, curationRefresh, onBump } from '#lib/stores/jobs.ts';
 	import { formatShortDateTime } from '#lib/utils/formatString.ts';
-	import { Arm, ARMED_HINT } from '#lib/utils/arm.svelte.ts';
+	import { Arm } from '#lib/utils/arm.svelte.ts';
 	import type { Snippet } from 'svelte';
 
 	interface Props {
@@ -67,11 +66,6 @@
 		}
 	}
 
-	function requestDelete(uuid: string, clicks: number) {
-		deleteError = '';
-		resurfaceArm.request(uuid, () => void handleDelete(uuid), clicks);
-	}
-
 	async function handleDelete(uuid: string) {
 		deletingUuid = uuid;
 		deleteError = '';
@@ -114,7 +108,6 @@
 			{/if}
 			<div class="space-y-2 mt-2">
 				{#each items as item (item.uuid)}
-					{@const armed = resurfaceArm.armed(item.uuid)}
 					<div class="rounded border bg-muted/20 px-3 py-2 flex items-start justify-between gap-3">
 						<div class="min-w-0 space-y-1">
 							{@render row(item)}
@@ -124,23 +117,18 @@
 								</p>
 							{/if}
 						</div>
-						<Tooltip text={armed ? ARMED_HINT : resurfaceHint}>
-							{#snippet trigger(props)}
-								<Button
-									{...props}
-									variant="ghost"
-									size="sm"
-									disabled={deletingUuid !== null}
-									class="shrink-0 min-w-[7.5rem] {armed
-										? 'text-destructive hover:text-destructive'
-										: ''}"
-									onclick={(e) => requestDelete(item.uuid, e.detail)}
-								>
-									<RotateCcw class="size-4 mr-1" />
-									{armed ? 'Sure?' : 'Resurface'}
-								</Button>
-							{/snippet}
-						</Tooltip>
+						<ArmTextButton
+							arm={resurfaceArm}
+							key={item.uuid}
+							icon={RotateCcw}
+							label="Resurface"
+							hint={resurfaceHint}
+							variant="ghost"
+							size="sm"
+							class="shrink-0"
+							disabled={deletingUuid !== null}
+							onconfirm={() => void handleDelete(item.uuid)}
+						/>
 					</div>
 				{/each}
 			</div>

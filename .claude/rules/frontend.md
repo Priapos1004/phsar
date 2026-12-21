@@ -18,6 +18,8 @@ paths: "phsar/frontend/**"
   read timeout, and `shareImage.ts` uses raw `fetch` (cover bytes from MAL's CDN, not
   this API). A query, a row's id above all, goes in the client's `params`, which
   encodes it, never in the path (backend.md's "A row's id goes in the query").
+- **The browser floor is `build.target` in `vite.config.ts`.** Call no API newer than it until
+  the floor is raised there, with its reason.
 - **A repeating request goes through `poll`** (`lib/utils/poll.svelte.ts`), its cadence
   from `POLL_MS`: a hand-rolled `setInterval` overlaps requests slower than its interval
   and keeps polling in a hidden tab. `SessionTimeoutBanner`'s clock is not a poll; its
@@ -128,6 +130,12 @@ that must reach a phone goes on text outside both, never on a control. A control
 one (a chip, a select) gets an `InfoTip` ⓘ beside its label, and a text label that opens a
 tooltip carries `cls.tooltipHint`, the dotted underline that tells a phone it can be tapped.
 
+**A click closes a trigger's tooltip, unless the click changes what the tip says and the page
+shows the change at once.** Then the control passes `keepOpenOnClick`, so a pointer still over
+it reads the new tip without leaving and coming back: an arm's armed hint, a toggle's next
+state. A toggle whose result loads (the search's sort direction) still closes: its
+new tip would show before the results it describes.
+
 **A children-mode tooltip inside a link opens and navigates both**, except a marker on a tile —
 the reason dot, the watchlist bookmark on a cover or card, the watchlist card's markers and
 readiness badge — which takes `insideLink`. Nothing else takes it: a control keeps its tap action.
@@ -236,15 +244,10 @@ Removing a user's own data (ratings, rewatches, watchlist entries or lists) take
 that names what goes: a dialog of its own, or an arm where the control already sits in a
 dialog that shows what it removes (as `WatchlistDialog`'s Remove does).
 
-An arm is `Arm` (`lib/utils/arm.svelte.ts`), drawn on an icon control by `ArmIconButton`; a
-pair's confirm takes `confirmClick` from the same module; and a type-to-confirm is
-`TypeToConfirmDialog`, with `password` outside admin. Never a new copy of any of them:
+An arm is `Arm` (`lib/utils/arm.svelte.ts`), drawn on an icon control by `ArmIconButton` and on
+a text button by `ArmTextButton`; a pair's confirm takes `confirmClick` from the same module;
+and a type-to-confirm is `TypeToConfirmDialog`, with `password` outside admin. Never a new copy of any of them:
 hand-written ones drift in their timing, their copy, and when Enter may confirm.
-
-**Arming a text button needs a width floor.** The icon-button case gets
-no-reflow for free — a fixed square swapping one glyph for another — but a
-confirm label is usually *shorter* than the idle one ("Sure?" vs "Resurface"),
-so a plain swap reflows the row. Give it a `min-w-*` sized to the wider label.
 
 **Gate the API at the same tier.** A confirmation the frontend could fill in on
 the user's behalf is not a control, and it reads to the next person as though one

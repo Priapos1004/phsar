@@ -34,9 +34,21 @@
 		 * rules/frontend.md, "Tooltips".
 		 */
 		insideLink?: boolean;
+		/** A click on the trigger leaves the tooltip open: rules/frontend.md, "Tooltips", says who takes it. */
+		keepOpenOnClick?: boolean;
 	}
 
-	let { text, content, side = 'top', class: className, contentClass, children, trigger, insideLink = false }: Props = $props();
+	let {
+		text,
+		content,
+		side = 'top',
+		class: className,
+		contentClass,
+		children,
+		trigger,
+		insideLink = false,
+		keepOpenOnClick = false,
+	}: Props = $props();
 
 	let open = $state(false);
 
@@ -74,7 +86,7 @@
 <TooltipPrimitive.Provider delayDuration={500}>
 <!-- disableCloseOnTriggerClick hands a children-mode trigger's taps to toggleOnTap alone:
      without it bits-ui closes on the same press that opens. -->
-<TooltipPrimitive.Root bind:open disableCloseOnTriggerClick={!trigger}>
+<TooltipPrimitive.Root bind:open disableCloseOnTriggerClick={!trigger || keepOpenOnClick}>
 	<TooltipPrimitive.Trigger>
 		{#snippet child({ props })}
 			{#if trigger}
@@ -91,9 +103,12 @@
 			{/if}
 		{/snippet}
 	</TooltipPrimitive.Trigger>
-	<!-- A bubble whose text wraps fits its widest line, rather than keeping the width it wrapped at. -->
-	<TooltipPrimitive.Content {side} class={contentClass}>
-		<div {@attach hugLines}>{#if content}{@render content()}{:else}{text}{/if}</div>
-	</TooltipPrimitive.Content>
+	<!-- A bubble whose text wraps fits its widest line, rather than keeping the width it wrapped at.
+	     None at all with nothing to say: a control's tip can be for one state only (an arm's). -->
+	{#if content || text}
+		<TooltipPrimitive.Content {side} class={contentClass}>
+			<div {@attach hugLines}>{#if content}{@render content()}{:else}{text}{/if}</div>
+		</TooltipPrimitive.Content>
+	{/if}
 </TooltipPrimitive.Root>
 </TooltipPrimitive.Provider>

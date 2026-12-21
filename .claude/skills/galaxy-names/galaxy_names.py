@@ -83,9 +83,9 @@ def write_digest(galaxy: dict, rebuild: dict, out: Path) -> None:
 def fetch(args: argparse.Namespace) -> None:
     client = login(args.api)
     galaxy = client.get("/browse/galaxy").raise_for_status().json()
-    latest = client.get("/admin/jobs", params={"kind": "galaxy_rebuild", "status": "succeeded", "limit": 1}).json()["items"]
+    latest = client.get("/admin/jobs", params={"kind": "galaxy_rebuild", "status": "succeeded", "limit": 1}).raise_for_status().json()["items"]
     # The list projects some summary keys away; the job itself carries the whole summary.
-    rebuild = client.get("/admin/jobs/detail", params={"job_uuid": latest[0]["uuid"]}).json() if latest else {}
+    rebuild = client.get("/admin/jobs/detail", params={"job_uuid": latest[0]["uuid"]}).raise_for_status().json() if latest else {}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "map.json").write_text(json.dumps(galaxy))
     write_digest(galaxy, rebuild, args.out)

@@ -153,9 +153,10 @@
                 params: { kind: 'backup', limit: '5' },
                 signal,
             });
-            // A new succeeded backup means a new dump. Watching that rather than the
-            // spinner stopping also catches a backup that started and ended between
-            // two idle checks, which is most nightly ones.
+            // A new succeeded backup wrote a dump or matched one, and either moves the
+            // Current badge. Watching that rather than the spinner stopping also catches
+            // a backup that started and ended between two idle checks, which is most
+            // nightly ones.
             const saved = resp.items.filter((j) => j.status === 'succeeded').map((j) => j.uuid).join();
             if (savedKey !== undefined && saved !== savedKey) void refresh();
             savedKey = saved;

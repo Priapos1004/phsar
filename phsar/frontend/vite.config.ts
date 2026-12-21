@@ -6,6 +6,10 @@ import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig(({ mode }) => ({
 	plugins: [sveltekit({ adapter: adapter(), preprocess: vitePreprocess() }), tailwindcss()],
+	// The browser floor (rules/frontend.md). The build lowers syntax to it but polyfills no API:
+	// `Map.groupBy` (Chrome 117) and `AbortSignal.any` (Safari 17.4) set it, and Tailwind 4's CSS
+	// needs Firefox 128. Below it sit 2017's iPhones and older devices.
+	build: { target: ['chrome117', 'edge117', 'firefox128', 'safari17.4', 'ios17.4'] },
 	test: {
 		include: ['src/**/*.test.ts'],
 		environment: 'jsdom',

@@ -200,7 +200,7 @@
 				{/each}
 			</Select.Content>
 		</Select.Root>
-		<Tooltip text={dir === 'desc' ? 'Highest first (click for lowest)' : 'Lowest first (click for highest)'}>
+		<Tooltip text={dir === 'desc' ? 'Highest first (click for lowest)' : 'Lowest first (click for highest)'} keepOpenOnClick>
 			{#snippet trigger(props)}
 				<button
 					{...props}

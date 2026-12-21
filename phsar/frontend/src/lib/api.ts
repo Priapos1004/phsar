@@ -96,11 +96,6 @@ export function parseContentDispositionFilename(header: string | null): string |
 interface RequestOptions {
 	/** Encoded into the query string: frontend.md's stack conventions say what goes here. */
 	params?: URLSearchParams | Record<string, string>;
-	/**
-	 * A timed request leaves an abort listener on this signal until it fires, so a signal lives
-	 * only as long as the requests it serves (`poll` makes one per run), never a component's
-	 * lifetime.
-	 */
 	signal?: AbortSignal;
 	/** See `READ_TIMEOUT_MS`. */
 	timeoutMs?: number;
@@ -130,23 +125,18 @@ let answers = 0;
 /**
  * The one place a request goes out, so the options apply the same way to every method. The
  * timeout's clock is a `setTimeout`, not `AbortSignal.timeout`: vitest's fake timers don't
- * reach the latter under jsdom, so no test could drive it. A caller's signal is forwarded
- * into the timeout's rather than merged with `AbortSignal.any`, which needs Safari 17.4;
- * merge them once the build target (Vite's default, unset in `vite.config.ts`) reaches it. It
- * also records whether the server answers, in `serverUnreachable`.
+ * reach the latter under jsdom, so no test could drive it. It also records whether the server
+ * answers, in `serverUnreachable`.
  */
 async function send(path: string, init: RequestInit, options?: RequestOptions): Promise<Response> {
 	let signal = options?.signal;
 	let timeout: DOMException | undefined;
 	let id: ReturnType<typeof setTimeout> | undefined;
 	if (options?.timeoutMs !== undefined) {
-		const caller = signal;
 		const limit = new AbortController();
-		if (caller?.aborted) limit.abort(caller.reason);
-		caller?.addEventListener('abort', () => limit.abort(caller.reason), { once: true });
 		timeout = new DOMException('The server took too long to answer.', 'TimeoutError');
 		id = setTimeout(() => limit.abort(timeout), options.timeoutMs);
-		signal = limit.signal;
+		signal = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
 	}
 	const answersAtStart = answers;
 	try {

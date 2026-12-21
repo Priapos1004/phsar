@@ -523,8 +523,8 @@ async def create_backup(
                     # alongside the rest of the rolled-back state. Its id
                     # counter stays in, though the content hash skips it: a
                     # restore runs its merge last, and until then the dumped
-                    # counter keeps a job enqueued meanwhile (a cron call
-                    # gets through maintenance) above the ids it inserts.
+                    # counter keeps a job enqueued meanwhile (a cron call the
+                    # maintenance gate allowlists) above the ids it inserts.
                     "--exclude-table-data=jobs",
                     # Derived per user and ~1 MB each: docs/features/recommender.md, "Serving".
                     "--exclude-table-data=recommendation_resume",
@@ -892,64 +892,65 @@ async def restore_backup(
         )
         raise
     finally:
-        # A pg_restore that failed, timed out or was cancelled may leave its
-        # server session running inside a statement that never reads from the
-        # killed client (an index build), holding every lock the restore took.
-        # Terminating it lets the rollback finish before the gate lifts.
-        if restore_error is not None:
-            await _terminate_other_sessions()
-
-        # Prime the pool BEFORE lifting the maintenance gate so user requests
-        # don't race the first post-restore connect (which would otherwise
-        # flap Coolify's liveness probe). Bounded with wait_for so a broken
-        # post-restore DB can't hang the finally block; if warm-up fails the
-        # gate lifts anyway and the next request will surface the real error.
         try:
-            async with engine.connect() as conn:
-                await asyncio.wait_for(conn.execute(text("SELECT 1")), timeout=5.0)
-        except Exception:
-            logger.warning("Post-restore engine warm-up failed", exc_info=True)
+            # A pg_restore that failed, timed out or was cancelled may leave its
+            # server session running inside a statement that never reads from the
+            # killed client (an index build), holding every lock the restore took.
+            # Terminating it lets the rollback finish before the gate lifts.
+            if restore_error is not None:
+                await _terminate_other_sessions()
 
-        # Merge the restored audit rows back into the live `jobs` table and
-        # append the restore Job row itself. `restore_error` is None on
-        # success → status=succeeded; non-None on pg_restore failure →
-        # status=failed with the original message preserved. Wrapped in
-        # try/except + wait_for so the audit step can't deadlock the
-        # maintenance gate — at worst the admin loses one operational log
-        # line. The wait_for bound protects against a broken post-restore DB
-        # where `async_session_maker()` hangs on connection acquisition.
-        try:
-            await asyncio.wait_for(
-                _merge_jobs_audit_and_record_restore(
-                    filename=filename,
-                    pre_snapshot_filename=pre_snapshot.filename,
-                    caller_username=caller_username,
-                    caller_user_id=caller_user_id,
-                    error=restore_error,
-                ),
-                timeout=30.0,
-            )
-        except Exception:
-            logger.exception("Post-restore jobs-audit merge / restore-row insert failed")
-
-        # Re-seed browse (docs/features/browse.md, Definitions are seeded) before the gate
-        # lifts, so no request sees the dump's set.
-        if restore_error is None:
+            # Prime the pool BEFORE lifting the maintenance gate so user requests
+            # don't race the first post-restore connect (which would otherwise
+            # flap Coolify's liveness probe). Bounded with wait_for so a broken
+            # post-restore DB can't hang the finally block; if warm-up fails the
+            # gate lifts anyway and the next request will surface the real error.
             try:
-                async with async_session_maker() as session:
-                    await asyncio.wait_for(seed_browse(session), timeout=30.0)
-                    await session.commit()
+                async with engine.connect() as conn:
+                    await asyncio.wait_for(conn.execute(text("SELECT 1")), timeout=5.0)
             except Exception:
-                logger.exception("Post-restore browse re-seed failed")
+                logger.warning("Post-restore engine warm-up failed", exc_info=True)
 
-        # set_maintenance writes a log line with stack-tag extraction; a
-        # logger handler failure here would otherwise leave the flag
-        # stuck across the rest of the request lifecycle. Catch + log so
-        # the finally block always completes.
-        try:
-            set_maintenance(False)
-        except Exception:
-            logger.exception("set_maintenance(False) failed in restore finally")
+            # Merge the restored audit rows back into the live `jobs` table and
+            # append the restore Job row itself. `restore_error` is None on
+            # success → status=succeeded; non-None on pg_restore failure →
+            # status=failed with the original message preserved. Wrapped in
+            # try/except + wait_for so the audit step can't deadlock the
+            # maintenance gate — at worst the admin loses one operational log
+            # line. The wait_for bound protects against a broken post-restore DB
+            # where `async_session_maker()` hangs on connection acquisition.
+            try:
+                await asyncio.wait_for(
+                    _merge_jobs_audit_and_record_restore(
+                        filename=filename,
+                        pre_snapshot_filename=pre_snapshot.filename,
+                        caller_username=caller_username,
+                        caller_user_id=caller_user_id,
+                        error=restore_error,
+                    ),
+                    timeout=30.0,
+                )
+            except Exception:
+                logger.exception("Post-restore jobs-audit merge / restore-row insert failed")
+
+            # Re-seed browse (docs/features/browse.md, Definitions are seeded) before the gate
+            # lifts, so no request sees the dump's set.
+            if restore_error is None:
+                try:
+                    async with async_session_maker() as session:
+                        await asyncio.wait_for(seed_browse(session), timeout=30.0)
+                        await session.commit()
+                except Exception:
+                    logger.exception("Post-restore browse re-seed failed")
+        finally:
+            # Lifted whatever the steps above raised, a second cancellation included:
+            # each catches its own errors, but one that escapes would otherwise leave
+            # every request 503'ing until a restart. A logger handler failing inside
+            # set_maintenance would do the same, so it is caught too.
+            try:
+                set_maintenance(False)
+            except Exception:
+                logger.exception("set_maintenance(False) failed in restore finally")
 
     # Outside the gate: a re-embed runs for minutes.
     task = asyncio.create_task(_sync_vectors_and_map())
@@ -1093,6 +1094,9 @@ async def _terminate_other_sessions() -> None:
             )
     except TimeoutError:
         logger.warning("Terminate-other-sessions psql exceeded %ss", timeout)
+        return
+    except Exception:
+        logger.warning("Terminate-other-sessions psql failed to run", exc_info=True)
         return
     if returncode != 0 and stderr:
         logger.warning(

@@ -777,7 +777,7 @@
 
 <!-- Its tip opens to the left: the buttons sit at the map's right edge. -->
 {#snippet mapButton(tip: string, label: string, onclick: () => void, disabled: boolean, Icon: LucideIcon, pressed?: boolean)}
-	<Tooltip text={tip} side="left">
+	<Tooltip text={tip} side="left" keepOpenOnClick={pressed !== undefined}>
 		{#snippet trigger(props)}
 			<button {...props} type="button" class="grid size-8 place-items-center rounded-lg border border-white/15 bg-[#070814]/70 text-white/85 hover:border-white/35 hover:text-white disabled:opacity-40" aria-label={label} aria-pressed={pressed} {onclick} {disabled}>
 				<Icon class="size-4" />

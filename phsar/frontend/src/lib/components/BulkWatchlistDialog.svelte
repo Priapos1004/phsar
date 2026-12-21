@@ -9,6 +9,7 @@
 	// the field stays unset and the user picks, rather than a silent winner.
 	import { untrack } from 'svelte';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import ArmTextButton from '#lib/components/ArmTextButton.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Label } from '#lib/components/ui/label/index.ts';
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
@@ -301,22 +302,16 @@
 					{/if}
 				</Button>
 				{#if onRemove && isUpdate}
-					<!-- min-w: frontend.md's width floor for an armed text button. -->
-					<Button
-						variant="destructive"
-						class="min-w-32"
-						onclick={(e) => removeArm.request('remove', () => void handleRemove(), e.detail)}
+					<ArmTextButton
+						arm={removeArm}
+						key="remove"
+						icon={Trash}
+						label={`Remove ${scopedEntries.length}`}
+						busyLabel="Removing…"
+						busy={removing}
 						disabled={saving || removing}
-					>
-						<Trash class="size-4 mr-1.5" />
-						{#if removing}
-							Removing…
-						{:else if removeArm.armed('remove')}
-							Sure?
-						{:else}
-							Remove {scopedEntries.length}
-						{/if}
-					</Button>
+						onconfirm={() => void handleRemove()}
+					/>
 				{/if}
 			</div>
 		</div>

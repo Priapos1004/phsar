@@ -18,7 +18,7 @@ from app.services import _pg_subprocess, backup_service
 
 class _FakeProcess:
     """Stand-in for asyncio.subprocess.Process. Supports the subset of methods
-    run_capture actually calls: communicate / kill / wait / returncode."""
+    run_capture actually calls: communicate / kill / returncode."""
 
     def __init__(self, returncode: int, stdout: bytes = b"", stderr: bytes = b"", hang: bool = False):
         self._returncode = returncode
@@ -33,16 +33,13 @@ class _FakeProcess:
 
     async def communicate(self) -> tuple[bytes, bytes]:
         if self._hang and not self.killed:
-            # Raise directly so the test exercises the kill/wait path without
+            # Raise directly so the test exercises the kill-and-drain path without
             # burning real wall-clock time on the caller's asyncio.timeout.
             raise TimeoutError()
         return self._stdout, self._stderr
 
     def kill(self) -> None:
         self.killed = True
-
-    async def wait(self) -> int:
-        return self._returncode
 
 
 class _BlockingProcess(_FakeProcess):
@@ -103,18 +100,32 @@ async def test_pg_restore_timeout_raises_descriptive_error(monkeypatch):
     assert "--single-transaction" in calls[0]
 
 
+async def _noop(*_args, **_kwargs):
+    return None
+
+
+def _stub_restore(monkeypatch, *, terminate, restore, record=_noop, seed=_noop) -> None:
+    """restore_backup with every DB-touching step stubbed out. A restore that
+    fails reads nothing of its pre-restore snapshot but the name."""
+    async def _create(**_kwargs):
+        return SimpleNamespace(filename="pre.dump")
+
+    monkeypatch.setattr(backup_service, "get_backup_path", lambda name: Path("/tmp") / name)
+    monkeypatch.setattr(backup_service, "create_backup", _create)
+    monkeypatch.setattr(backup_service, "engine", SimpleNamespace(dispose=_noop))
+    monkeypatch.setattr(backup_service, "_terminate_other_sessions", terminate)
+    monkeypatch.setattr(backup_service, "_run_pg_restore", restore)
+    monkeypatch.setattr(backup_service, "_merge_jobs_audit_and_record_restore", record)
+    monkeypatch.setattr(backup_service, "seed_browse", seed)
+
+
 async def test_restore_that_does_not_succeed_terminates_its_session(monkeypatch):
     """A cancelled restore (the request torn down at shutdown) kills pg_restore,
     but its server session can hold the restore's locks until terminated — so
     restore_backup's cleanup terminates sessions on every way a restore fails,
-    not only a timeout — and records it as failed, skipping the browse re-seed.
-    Runs restore_backup with every DB-touching step stubbed out."""
-    # A cancelled restore reads nothing of the snapshot but its name.
-    pre = SimpleNamespace(filename="pre.dump")
+    not only a timeout — and records it as failed, skipping the browse re-seed."""
     events: list[str] = []
-
-    async def _create(**_kwargs):
-        return pre
+    recorded: dict = {}
 
     async def _terminate():
         events.append("terminate")
@@ -123,30 +134,40 @@ async def test_restore_that_does_not_succeed_terminates_its_session(monkeypatch)
         events.append("restore")
         raise asyncio.CancelledError
 
-    async def _noop(*_args, **_kwargs):
-        return None
-
-    recorded: dict = {}
-
     async def _record(**kwargs):
         recorded.update(kwargs)
 
     async def _seed(_session):
         events.append("seed")
 
-    monkeypatch.setattr(backup_service, "get_backup_path", lambda name: Path("/tmp") / name)
-    monkeypatch.setattr(backup_service, "create_backup", _create)
-    monkeypatch.setattr(backup_service, "engine", SimpleNamespace(dispose=_noop))
-    monkeypatch.setattr(backup_service, "_terminate_other_sessions", _terminate)
-    monkeypatch.setattr(backup_service, "_run_pg_restore", _restore)
-    monkeypatch.setattr(backup_service, "_merge_jobs_audit_and_record_restore", _record)
-    monkeypatch.setattr(backup_service, "seed_browse", _seed)
+    _stub_restore(monkeypatch, terminate=_terminate, restore=_restore, record=_record, seed=_seed)
 
     with pytest.raises(asyncio.CancelledError):
         await backup_service.restore_backup("target.dump", "admin", "admin", 1)
 
     assert events == ["terminate", "terminate", "restore", "terminate"]
     assert recorded["error"] == "Restore cancelled"
+    assert not maintenance.is_maintenance_active()
+
+
+async def test_a_cleanup_step_that_escapes_still_lifts_the_gate(monkeypatch):
+    """A second cancellation, escaping a cleanup step, still lifts the gate."""
+    restore_failed = False
+
+    async def _terminate():
+        if restore_failed:
+            raise asyncio.CancelledError
+
+    async def _restore(*_args):
+        nonlocal restore_failed
+        restore_failed = True
+        raise RuntimeError("pg_restore failed")
+
+    _stub_restore(monkeypatch, terminate=_terminate, restore=_restore)
+
+    with pytest.raises(asyncio.CancelledError):
+        await backup_service.restore_backup("target.dump", "admin", "admin", 1)
+
     assert not maintenance.is_maintenance_active()
 
 
@@ -210,6 +231,19 @@ async def test_terminate_other_sessions_swallows_psql_failure(monkeypatch, caplo
         await backup_service._terminate_other_sessions()
 
     assert any("Terminate-other-sessions" in r.message for r in caplog.records)
+
+
+async def test_terminate_other_sessions_swallows_a_psql_that_cannot_start(monkeypatch, caplog):
+    """Fire-and-forget like a failing psql: raised, a spawn failure would stop
+    the restore before pg_restore, or skip the cleanup's later steps."""
+    async def _no_spawn(*_args, **_kwargs):
+        raise OSError("fork failed")
+    monkeypatch.setattr(_pg_subprocess, "_default_runner", _no_spawn)
+
+    with caplog.at_level("WARNING"):
+        await backup_service._terminate_other_sessions()
+
+    assert any("failed to run" in r.message for r in caplog.records)
 
 
 async def test_terminate_other_sessions_gives_up_on_a_stalled_psql(monkeypatch, caplog):

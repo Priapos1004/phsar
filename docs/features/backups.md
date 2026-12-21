@@ -141,12 +141,13 @@ creation-time `label` which becomes a filename suffix.
 
 The UI requires the admin's username as a confirmation string. A pre-restore
 snapshot is taken automatically, then `pg_restore --clean --if-exists --no-owner
---no-privileges --single-transaction` runs with maintenance active. It runs as one
-transaction, so a restore that fails, times out or is cancelled rolls back whole and
-leaves the live database as it was. A successful one re-syncs the browse definitions
-before it lifts ([browse](browse.md#definitions-are-seeded-layouts-are-code)),
-and once it has lifted re-checks the stored vectors and the galaxy map in the background,
-as boot does ([search](search.md#embeddings)).
+--no-privileges --single-transaction` runs with maintenance active, which lifts however
+the restore and its cleanup end. It runs as one transaction, so a restore that fails,
+times out or is cancelled rolls back whole and leaves the live database as it was. A
+successful one re-syncs the browse definitions before it lifts
+([browse](browse.md#definitions-are-seeded-layouts-are-code)), and once it has lifted
+re-checks the stored vectors and the galaxy map in the background, as boot does
+([search](search.md#embeddings)).
 
 On success the pre-restore's sidecar is stamped with `restored_to`, and the current
 row derives a "Previous state saved as …" link from it. The persisted `restored_to`

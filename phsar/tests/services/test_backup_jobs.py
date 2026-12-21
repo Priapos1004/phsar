@@ -143,7 +143,7 @@ async def test_backup_dispatcher_surfaces_dedupe_as_success(backup_dir, monkeypa
     """Two manual creates with no DB change between: synchronously the
     second would raise DuplicateBackupError (409). The dispatcher
     converts that into a success outcome with `deduped_against` so the
-    bell can render 'Re-confirmed existing dump' instead of a hard fail."""
+    bell can show it as a match instead of a hard fail."""
     _patch_progress(monkeypatch)
 
     async with async_session_maker() as session:
