@@ -18,13 +18,13 @@
 	import * as Sheet from '#lib/components/ui/sheet/index.ts';
 	import {
 		LIST_FILTERS,
-		MATCH_MODES,
 		RANGE_FILTERS,
 		RATED_STATES,
 		TOP_PRESETS,
+		UPCOMING_LABEL,
 		filterChips,
-		listMode,
 		normalizeFilters,
+		offeredMode,
 		omitKeys,
 		rangeParams,
 		type ListFilterKey,
@@ -113,17 +113,17 @@
 
 {#snippet listField(key: ListFilterKey, options: FilterOptions)}
 	{@const field = LIST_FILTERS[key]}
+	{@const offered = offeredMode(staged, key, viewType)}
 	{#if !field.mediaOnly || viewType === 'media'}
 		<div class="space-y-1.5">
 			<div class="flex h-6 items-center justify-between">
 				<span class={cls.fieldLabel}>{field.label}</span>
-				{#if field.mode}
-					{@const modeKey = field.mode}
+				{#if offered}
 					<SegmentedControl
-						ariaLabel="{field.label} match mode"
-						options={MATCH_MODES}
-						value={listMode(staged, key)}
-						onSelect={(v) => stage({ [modeKey]: v })}
+						ariaLabel="{field.label} {offered.mode.name}"
+						options={offered.mode.options}
+						value={offered.value}
+						onSelect={(v) => stage({ [offered.mode.key]: v })}
 					/>
 				{/if}
 			</div>
@@ -250,7 +250,7 @@
 							onCheckedChange={(v) => stage({ upcoming_main: v || undefined })}
 						/>
 						<Label for="upcoming-main" class="text-sm text-card-foreground cursor-pointer select-none">
-							Upcoming main story
+							{UPCOMING_LABEL}
 						</Label>
 					</div>
 				</section>

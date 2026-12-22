@@ -80,8 +80,8 @@
 			color: 'bg-sky-500',
 			tooltip: (m) =>
 				m === 'anime'
-					? 'Has a main media aired within the recent-main window — on the weekly refresh cadence.'
-					: 'A main media aired within the recent-main window — on the weekly refresh cadence.',
+					? 'Has a main media aired within the recent-main window, or a media still unaired past its premiere date — on the weekly refresh cadence.'
+					: 'A main media aired within the recent-main window, or one still unaired past its premiere date — on the weekly refresh cadence.',
 		},
 		{
 			key: 'long_cycle',
@@ -91,8 +91,8 @@
 			// isn't one to apply on a guessed premiere.
 			tooltip: (m) =>
 				m === 'anime'
-					? 'Stable + not airing + no recent main, and not archival (premiered within the last decade, or undated) — its media resurface only on the 90-day safety net.'
-					: 'Stable + not airing + not a recent main, and not archival (premiered within the last decade, or undated) — refreshed only on the 90-day safety net.',
+					? 'Stable + not airing + nothing on the weekly cycle, and not archival (premiered within the last decade, or undated) — its media resurface only on the 90-day safety net.'
+					: 'Stable + not airing + not on the weekly cycle, and not archival (premiered within the last decade, or undated) — refreshed only on the 90-day safety net.',
 		},
 		{
 			key: 'archival_cycle',

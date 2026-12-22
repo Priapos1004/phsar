@@ -75,7 +75,8 @@ export const badgeComplete = 'bg-emerald-100 text-emerald-800 border-emerald-200
 export const heroBadge = 'mt-1.5 px-2.5 py-1 rounded-md border';
 
 // Airing state, by the four-way cascade's tone (`airingStatusParts`), which the anime + media
-// heroes render and the share card rasterizes. `finished` carries `border-transparent` so every
+// heroes render and the share card rasterizes; `airing` also bands a tile's footer whose line is
+// about a season airing now (`PosterCard`). `finished` carries `border-transparent` so every
 // state keeps one box size beside the others' borders.
 // NOTE: these are exported into a PNG, so they must stay inside the rasterizer-safe subset —
 // solid tints only, no fractional-alpha `color-mix` (which can fail to reparse in the clone).

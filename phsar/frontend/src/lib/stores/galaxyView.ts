@@ -50,7 +50,11 @@ export function sanitizeFilters(raw: unknown): MediaSearchFilters {
 		const values = pickStrings(r[key]);
 		if (values.length) out[key] = values;
 		const mode = LIST_FILTERS[key].mode;
-		if (mode && r[mode] != null) out[mode] = pickKey(r[mode], MATCH_MODE_KEYS, 'any');
+		if (mode && r[mode.key] != null) {
+			const allowed = Object.fromEntries(mode.options.map((o) => [o.value, true]));
+			// Whitelisted against the mode's own options, so the value is one its param takes.
+			(out as Record<ModeKey, string>)[mode.key] = pickKey(r[mode.key], allowed, mode.fallback);
+		}
 	}
 	const ranges = [...(Object.keys(RANGE_FILTERS) as RangeKey[]).flatMap(rangeParams), 'your_score_min', 'your_score_max'] as const;
 	for (const param of ranges) {

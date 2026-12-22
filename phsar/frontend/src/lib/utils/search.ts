@@ -5,6 +5,7 @@ import {
 	formatDurationCompact,
 	formatNumber,
 	formatRelationType,
+	formatEndDate,
 	formatMonthDay,
 	formatPaddedAirDate,
 	formatScore,
@@ -15,8 +16,10 @@ import {
 export type ViewType = 'anime' | 'media';
 export type SearchType = 'title' | 'description' | 'rating_notes';
 export type MatchMode = 'any' | 'all';
-/** An Any/All toggle's options: the sheet's lists and genre groups. */
+/** An Any/All toggle's options: the sheet's Any/All lists and genre groups. */
 export const MATCH_MODES = [{ value: 'any' as const, label: 'Any' }, { value: 'all' as const, label: 'All' }];
+/** `AiringScope` in media_filter_schema.py. */
+export type AiringScope = 'all' | 'main';
 export type RatedState = 'none' | 'in_progress' | 'on_hold' | 'dropped' | 'main' | 'all' | 'completed';
 export type SortKey =
 	| 'relevance' | 'top_rated' | 'score' | 'popularity' | 'added' | 'release' | 'aired' | 'title' | 'random'
@@ -58,6 +61,7 @@ export interface MediaSearchFilters {
 	studio_name?: string[] | null;
 	original_source?: string[] | null;
 	studio_mode?: MatchMode;
+	airing_scope?: AiringScope;
 	genres?: GenreFilter | null;
 
 	// Range filters
@@ -87,6 +91,11 @@ export interface MediaSearchFilters {
 	sort?: SortKey | null;
 	sort_dir?: SortDir | null;
 }
+
+/** `upcoming_main` in the sheet and its chip. "Continuation", since it keeps anime that have
+ * aired, with a main-story entry announced: a show whose main story hasn't aired is Not yet
+ * aired instead. */
+export const UPCOMING_LABEL = 'Upcoming continuation';
 
 /** The top-N% steps the filter sheet offers. One line, because
  * `test_the_top_steps_are_the_search_sheets` reads it. */
@@ -135,12 +144,26 @@ const LIST_FILTER_KEYS = [
 	'media_type', 'relation_type', 'age_rating',
 ] as const;
 export type ListFilterKey = (typeof LIST_FILTER_KEYS)[number];
-export type ModeKey = 'studio_mode';
+export type ModeKey = 'studio_mode' | 'airing_scope';
+
+/** A toggle a list carries beside its name, over a param of its own. */
+export interface ListMode {
+	key: ModeKey;
+	/** What the toggle is, after the list's label, to a screen reader. */
+	name: string;
+	options: { value: string; label: string }[];
+	/** What the backend reads while the param is unset. */
+	fallback: string;
+	/** Read at the anime grain only, so the media view neither offers nor reads it. */
+	animeOnly?: boolean;
+	/** The list's values as its chip reads them under the mode's `value`. */
+	terms: (names: readonly string[], value: string) => Term[];
+}
 
 export interface ListFilter {
 	label: string;
-	/** A list with an any/all toggle names its mode param; every other list matches any of its values. */
-	mode?: ModeKey;
+	/** A list without one matches any of its values. */
+	mode?: ListMode;
 	mediaOnly?: boolean;
 	/** Every media carries one of its values. Unset, a list can be blank, which no option
 	 * offers, so every option chosen still drops the media with none: the safe side for a new list. */
@@ -150,11 +173,26 @@ export interface ListFilter {
 }
 
 /** Every list filter, once: the sheet and the chips both read it, so a list's name, its
- * match mode and how its values display can't differ between them. */
+ * mode and how its values display can't differ between them. */
 export const LIST_FILTERS: Record<ListFilterKey, ListFilter> = {
-	airing_status: { label: 'Airing status', alwaysSet: true },
+	airing_status: {
+		label: 'Airing status', alwaysSet: true,
+		mode: {
+			key: 'airing_scope', name: 'scope', options: [{ value: 'main', label: 'Main' }, { value: 'all', label: 'All' }],
+			fallback: 'all', animeOnly: true,
+			terms: (names, scope) => scope === 'main'
+				? [...nameTerms(names, 'any'), { text: ', ' }, { text: 'main story', whole: true }]
+				: nameTerms(names, 'any'),
+		},
+	},
 	anime_season: { label: 'Season' },
-	studio_name: { label: 'Studios', mode: 'studio_mode' },
+	studio_name: {
+		label: 'Studios',
+		mode: {
+			key: 'studio_mode', name: 'match mode', options: MATCH_MODES, fallback: 'any',
+			terms: (names, mode) => nameTerms(names, mode as MatchMode),
+		},
+	},
 	original_source: { label: 'Source' },
 	media_type: { label: 'Media type', alwaysSet: true },
 	relation_type: { label: 'Relation type', mediaOnly: true, alwaysSet: true, format: formatRelationType },
@@ -233,7 +271,7 @@ export const SORT_OPTIONS: SortOption[] = [
 		dir: { asc: 'Oldest first', desc: 'Newest first' },
 	},
 	{
-		value: 'aired', label: 'Latest aired', hint: 'Last finished, else airing or next season',
+		value: 'aired', label: 'Latest aired', hint: 'Last or coming finale, else airing or next season',
 		dir: { desc: 'Newest first', asc: 'Oldest first' },
 	},
 	{ value: 'title', label: 'Title A–Z', hint: 'In your name language', dir: { asc: 'A to Z', desc: 'Z to A' } },
@@ -291,9 +329,17 @@ export function pinnedSeason(params: MediaSearchFilters): string | null {
 }
 
 /** A poster tile's one line: what its list is ordered by, where the tile has no other
- * place for it. `sort` is the order the results are actually in (`effectiveSort`). */
+ * place for it. `sort` is the order the results are actually in (`effectiveSort`).
+ * `airing` marks a line about a season airing now. */
 export function sortLine(
-	sort: SortKey, row: AnimeSearchResult | MediaSearchResult, ratingStep: number,
+	sort: SortKey, row: AnimeSearchResult | MediaSearchResult, ratingStep: number, now: Date = new Date(),
+): { text: string; airing: boolean } | null {
+	const text = lineText(sort, row, ratingStep, now);
+	return text == null ? null : { text, airing: sort === 'aired' && !!row.airing_now };
+}
+
+function lineText(
+	sort: SortKey, row: AnimeSearchResult | MediaSearchResult, ratingStep: number, now: Date,
 ): string | null {
 	const [score, votes] = isAnimeResult(row) ? [row.avg_score, row.avg_scored_by] : [row.score, row.scored_by];
 	switch (sort) {
@@ -311,8 +357,8 @@ export function sortLine(
 		case 'release':
 			return row.sort_season ?? null;
 		case 'aired':
-			if (row.finished_on) return `Finished ${formatPaddedAirDate(row.finished_on)}`;
-			return row.airing_now ? 'Airing' : (row.sort_season ?? null);
+			if (row.airing_now) return row.finale_on ? `Finale ${formatEndDate(row.finale_on, now)}` : 'Airing';
+			return row.finale_on ? `Finished ${formatPaddedAirDate(row.finale_on, now)}` : (row.sort_season ?? null);
 		case 'your_rating':
 			return row.your_rating != null ? `You: ${formatScoreWithStep(row.your_rating, ratingStep)}` : null;
 		default:
@@ -357,11 +403,14 @@ export const RATED_STATES: Record<ViewType, { value: RatedState; label: string }
 	media: [{ value: 'none', label: 'Unrated' }, ...WATCH_STATUS_OPTIONS],
 };
 
-/** How a list matches: its any/all param, else any — the backend's default, and how
- * lists without a toggle match. */
-export function listMode(params: MediaSearchFilters, key: ListFilterKey): MatchMode {
-	const modeKey = LIST_FILTERS[key].mode;
-	return (modeKey && params[modeKey]) || 'any';
+/** The toggle a list offers in `view`, if any, with the value it reads: its param, else the
+ * backend's default. The sheet draws it and the chip words it, so the two can't disagree. */
+export function offeredMode(
+	params: MediaSearchFilters, key: ListFilterKey, view: ViewType,
+): { mode: ListMode; value: string } | null {
+	const mode = LIST_FILTERS[key].mode;
+	if (!mode || (mode.animeOnly && view === 'media')) return null;
+	return { mode, value: params[mode.key] ?? mode.fallback };
 }
 
 /** Names as a chip reads them, each `whole` with the "or" or "&" before it, so a line
@@ -374,10 +423,11 @@ const coversAll = (chosen: readonly string[] | null | undefined, all: readonly s
 
 /** A selection of everything filters nothing, so it goes out as no filter: every rated
  * state — which also keeps the anime grain's list under the token's list cap
- * (`MAX_ITEMS`) — or every option of a list every media has a value in. A list with an
- * any/all mode is never that, since a media carries several of its values or none, so a
- * mode never reaches this. A genre group with nothing picked goes, and nothing else of the
- * genres (why: `GenreFilterField`). */
+ * (`MAX_ITEMS`) — or every option of a list every media has a value in, airing status's main
+ * scope included, since every anime is anchored on a main-story media. A list matched any or
+ * all (`MATCH_MODES`) is never that, since a media carries several of its values or none. A
+ * genre group with nothing picked goes, and nothing else of the genres (why:
+ * `GenreFilterField`). */
 export function normalizeFilters(
 	params: MediaSearchFilters, view: ViewType, offered: Partial<Pick<FilterOptions, ListFilterKey>>,
 ): MediaSearchFilters {
@@ -603,7 +653,7 @@ export function filterChips(params: MediaSearchFilters, view: ViewType): FilterC
 	if (params.recommended != null) {
 		chips.push(chip('recommended', undefined, params.recommended ? 'Recommended' : 'Not recommended', ['recommended']));
 	}
-	if (params.upcoming_main) chips.push(chip('upcoming_main', undefined, 'Upcoming main story', ['upcoming_main']));
+	if (params.upcoming_main) chips.push(chip('upcoming_main', undefined, UPCOMING_LABEL, ['upcoming_main']));
 	if (params.top_percent != null) {
 		chips.push(chip('top_percent', undefined, `Top ${params.top_percent}%`, ['top_percent']));
 	}
@@ -617,9 +667,11 @@ export function filterChips(params: MediaSearchFilters, view: ViewType): FilterC
 	for (const key of LIST_FILTER_KEYS) {
 		const values = params[key];
 		if (!values?.length) continue;
-		const { label, mode: modeKey, format } = LIST_FILTERS[key];
+		const { label, mode, format } = LIST_FILTERS[key];
 		const shown = format ? values.map(format) : values;
-		chips.push(chip(key, `${label}:`, [nameTerms(shown, listMode(params, key))], modeKey ? [key, modeKey] : [key]));
+		const offered = offeredMode(params, key, view);
+		const terms = offered ? offered.mode.terms(shown, offered.value) : nameTerms(shown, 'any');
+		chips.push(chip(key, `${label}:`, [terms], mode ? [key, mode.key] : [key]));
 	}
 
 	for (const [key, range] of Object.entries(RANGE_FILTERS) as [RangeKey, RangeFilter][]) {
@@ -644,7 +696,8 @@ export function omitKeys(params: MediaSearchFilters, keys: (keyof MediaSearchFil
 // ---------------------------------------------------------------------------
 
 /** What survives a switch between the grains. `carry` means the same thing at both;
- * `drop` doesn't translate — relation type exists only per media, and the ranges other
+ * `drop` doesn't translate — relation type exists only per media, the airing scope only per
+ * anime (a media has one status), and the ranges other
  * than the 0–10 scores sit on scales that differ between one media and an aggregate;
  * `common` keeps the rated states both grains have. Every field is classified, so a new
  * one fails to compile until someone decides. */
@@ -652,7 +705,7 @@ const ACROSS_VIEWS = {
 	query: 'carry', search_type: 'carry', view_type: 'drop',
 	relation_type: 'drop', media_type: 'carry', age_rating: 'carry', airing_status: 'carry',
 	anime_season: 'carry', studio_name: 'carry', original_source: 'carry',
-	studio_mode: 'carry', genres: 'carry',
+	studio_mode: 'carry', airing_scope: 'drop', genres: 'carry',
 	score_min: 'carry', score_max: 'carry',
 	scored_by_min: 'drop', scored_by_max: 'drop', episodes_min: 'drop', episodes_max: 'drop',
 	duration_per_episode_min: 'drop', duration_per_episode_max: 'drop',

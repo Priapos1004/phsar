@@ -39,6 +39,9 @@
 		const tier = isAnimeResult(row) ? $ratingCoverage.get(row.uuid) : row.is_rated ? 'some' : undefined;
 		return tier ? COVERAGE_STYLE[tier] : null;
 	});
+	// A line about a season airing now bands the footer, so an airing tile stands out of a row,
+	// unless a metal tier tints it: a season already watched needs no airing flag.
+	let banded = $derived(!!line?.airing && !coverage?.foreground);
 	let imgFailed = $state(false);
 </script>
 
@@ -83,7 +86,7 @@
 		<!-- Only the metal tiers tint the footer: they carry a text colour for it, the
 		     theme-coloured base tier does not. -->
 		<div
-			class="p-2 flex flex-col gap-0.5 flex-grow"
+			class="p-2 flex flex-col gap-0.5 flex-grow {banded ? cls.airingBadge.airing : ''}"
 			style:background={coverage?.foreground ? coverage.band : undefined}
 		>
 			{#if coverage}
@@ -97,10 +100,14 @@
 				{title}
 			</h3>
 			{#if line}
-				<span class="mt-auto text-[11px] text-muted-foreground" style:color={coverage?.foreground}>
+				<!-- On the airing band the muted grey would override the band's text colour. -->
+				<span
+					class="mt-auto text-[11px] {banded ? '' : 'text-muted-foreground'}"
+					style:color={coverage?.foreground}
+				>
 					<!-- On a gold or obsidian band the star takes the band's text colour, as the
 					     number does: the theme colour beside dark-on-gold text clashes. -->
-					{#if sort === 'score'}<Star class="{cls.glassIcon} mr-[0.3em]" style={coverage?.foreground ? `color:${coverage.foreground}` : undefined} aria-hidden="true" />{/if}{line}
+					{#if sort === 'score'}<Star class="{cls.glassIcon} mr-[0.3em]" style={coverage?.foreground ? `color:${coverage.foreground}` : undefined} aria-hidden="true" />{/if}{line.text}
 				</span>
 			{/if}
 		</div>

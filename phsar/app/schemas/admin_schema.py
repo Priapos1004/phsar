@@ -277,7 +277,8 @@ class SweepTierBreakdown(BaseModel):
     cascade (an airing anime that is also stabilizing counts under
     `airing_now`, not `stabilizing`). Membership, not due-ness — counts
     reflect where each anime sits in the cycle and stay stable across
-    sweeps. `weekly_cycle` = has a recent main; `archival_cycle` =
+    sweeps. `weekly_cycle` = on the weekly cadence (`anime_dao._on_weekly_cycle`);
+    `archival_cycle` =
     premiered over SWEEP_ARCHIVAL_AGE_YEARS ago, on the 180-day net;
     `long_cycle` = the rest, on the 90-day net. Sum equals total anime
     count, so the card can render each bucket as a share of the catalog.

@@ -7,13 +7,15 @@ import { cleanup, render, screen } from '@testing-library/svelte';
 import PosterCard from '#lib/components/PosterCard.svelte';
 import { spoilerVisibility } from '#lib/stores/spoilerVisibility.ts';
 import { userSettings } from '#lib/stores/userSettings.ts';
+import * as cls from '#lib/styles/classes.ts';
 import type { AnimeSearchResult, MediaSearchResult, Recommendation } from '#lib/types/api.ts';
+import type { SortKey } from '#lib/utils/search.ts';
 
 const base = { uuid: 'm1', title: 'Sequel', name_eng: null, name_jap: null, cover_image: 'https://x.test/c.jpg' };
 const media = { ...base, score: 8, scored_by: 10, is_rated: false } as unknown as MediaSearchResult;
 const anime = { ...base, avg_score: 8, avg_scored_by: 10, media_types: [] } as unknown as AnimeSearchResult;
-const tile = (row: AnimeSearchResult | MediaSearchResult) =>
-	render(PosterCard, { props: { row, href: '/x', sort: null } });
+const tile = (row: AnimeSearchResult | MediaSearchResult, sort: SortKey | null = null) =>
+	render(PosterCard, { props: { row, href: '/x', sort } });
 
 beforeEach(() => {
 	userSettings.set({ theme: 'default', name_language: 'english', default_search_view: 'anime', rating_step: '0.5', spoiler_level: 'blur', recommend_hot: true });
@@ -52,5 +54,14 @@ describe('PosterCard', () => {
 	it('never guards an anime cover', () => {
 		tile(anime);
 		expect(screen.queryByText('Reveal')).not.toBeInTheDocument();
+	});
+
+	it('bands the footer of a tile whose latest-aired line is about a season airing now, and no other', () => {
+		const aired = (place: object) => tile({ ...anime, ...place } as AnimeSearchResult, 'aired');
+		aired({ airing_now: true });
+		expect(screen.getByText('Airing').parentElement).toHaveClass(cls.airingBadge.airing);
+		cleanup();
+		aired({ finale_on: '2019-03-28', airing_now: false });
+		expect(screen.getByText('Finished Mar 28, 2019').parentElement).not.toHaveClass(cls.airingBadge.airing);
 	});
 });

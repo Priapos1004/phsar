@@ -295,6 +295,55 @@ async def test_airing_status_not_yet_aired_excludes_all_fixtures(
 
 
 # ---------------------------------------------------------------------------
+# airing_scope — `main` runs the same ladder over the main story alone
+# ---------------------------------------------------------------------------
+
+_SCOPE_FIXTURE_QUERY = "FilterTestScope"
+_SIDE_AIRS = f"{_SCOPE_FIXTURE_QUERY} SideAirs Anime"
+_MAIN_AIRS = f"{_SCOPE_FIXTURE_QUERY} MainAirs Anime"
+_MAIN_UNAIRED = f"{_SCOPE_FIXTURE_QUERY} MainUnaired Anime"
+
+
+@pytest.fixture
+async def airing_scope_set(db_session):
+    """Anime whose main story's status and card status part ways, or don't:
+
+    - side_airs: main story finished, a side story airing (a finished season whose side
+      ONA still airs) → card Currently Airing, main story Finished.
+    - main_airs: main story airing, a side story finished → Currently Airing either way.
+    - main_unaired: main story announced, a side story finished → card Finished, main
+      story Not yet aired.
+    """
+    for mal_id, title, main, side in (
+        (85111, _SIDE_AIRS, "Finished Airing", "Currently Airing"),
+        (85112, _MAIN_AIRS, "Currently Airing", "Finished Airing"),
+        (85113, _MAIN_UNAIRED, "Not yet aired", "Finished Airing"),
+    ):
+        anime = await _make_anime(db_session, mal_id=mal_id, title=title)
+        await _add_media(db_session, anime, mal_id * 10, airing_status=main)
+        await _add_media(
+            db_session, anime, mal_id * 10 + 1, airing_status=side, relation_type=RelationType.SideStory,
+        )
+
+
+@pytest.mark.parametrize(("scope", "status", "expected"), [
+    ("all", "Finished Airing", {_MAIN_UNAIRED}),
+    ("main", "Finished Airing", {_SIDE_AIRS}),
+    ("all", "Currently Airing", {_SIDE_AIRS, _MAIN_AIRS}),
+    ("main", "Currently Airing", {_MAIN_AIRS}),
+    ("main", "Not yet aired", {_MAIN_UNAIRED}),
+])
+async def test_airing_scope_main_collapses_the_main_story_alone(
+    client, user_auth_headers, airing_scope_set, scope, status, expected,
+):
+    seen = await _result_fixture_titles(
+        client, user_auth_headers, fixture_titles={_SIDE_AIRS, _MAIN_AIRS, _MAIN_UNAIRED},
+        query=_SCOPE_FIXTURE_QUERY, airing_status=status, airing_scope=scope,
+    )
+    assert seen == expected
+
+
+# ---------------------------------------------------------------------------
 # Filters that already match the card (any-media WHERE semantics align).
 # Pin behavior so future drift is caught.
 # ---------------------------------------------------------------------------

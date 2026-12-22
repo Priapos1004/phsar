@@ -63,9 +63,11 @@ class SortValueFields(BaseModel):
     # A season or "TBA": where release places a row, or where latest aired places one that
     # neither finished nor airs.
     sort_season: str | None = None
-    # Under `aired`, what places the row: the day it finished, else its airing now. Placed by
-    # its finish, an anime that also airs says False.
-    finished_on: date | None = None
+    # Under `aired`, what places the row: the day the season it sits at ends or ended, and
+    # whether that season airs now (with no date, the row sits at today). A date alone can't
+    # tell a finale to come from a past one: a status MAL hasn't caught up on leaves a passed
+    # `aired_to` on an airing media.
+    finale_on: date | None = None
     airing_now: bool | None = None
     announced_at: datetime | None = None
     announced_type: MediaType | None = None
@@ -78,6 +80,13 @@ class MatchMode(str, Enum):
     """Whether a row needs one of the selected values or every one of them."""
     ANY = "any"
     ALL = "all"
+
+
+class AiringScope(str, Enum):
+    """Which media an anime's airing status collapses over: every one, as its card shows, or
+    the main story's alone — docs/features/search.md#anime-view-filters."""
+    ALL = "all"
+    MAIN = "main"
 
 
 class GenreGroup(BaseModel):
@@ -157,6 +166,7 @@ class MediaSearchFilters(BaseModel):
 
     top_percent: int | None = Field(default=None, ge=1, le=100)
     studio_mode: MatchMode = MatchMode.ANY
+    airing_scope: AiringScope = AiringScope.ALL
 
 
 class CatalogueSearchFilters(MediaSearchFilters):

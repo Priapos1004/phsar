@@ -9,6 +9,7 @@ describe('sanitizeFilters', () => {
 			studio_name: ['MAPPA'],
 			studio_mode: 'all',
 			airing_status: ['Finished Airing'],
+			airing_scope: 'main',
 			score_min: 7.5,
 			total_watch_time_max: 36000,
 			top_percent: 20,
@@ -31,6 +32,7 @@ describe('sanitizeFilters', () => {
 				sort: 'score',
 				studio_name: ['MAPPA', 3],
 				studio_mode: 'some',
+				airing_scope: 'side',
 				score_min: 'high',
 				top_percent: 0,
 				your_top_percent: 101,
@@ -46,6 +48,7 @@ describe('sanitizeFilters', () => {
 			...NO_FILTERS,
 			studio_name: ['MAPPA'],
 			studio_mode: 'any',
+			airing_scope: 'all',
 			rated: ['all'],
 			genres: {
 				mode: 'any',

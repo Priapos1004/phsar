@@ -16,7 +16,7 @@ VALID_FILTER_PAYLOAD = {
 
 # Optional, so a token minted without them verifies to their defaults.
 OPTIONAL_FILTERS = {
-    "top_percent": 20, "studio_mode": "all", "upcoming_main": True,
+    "top_percent": 20, "studio_mode": "all", "airing_scope": "main", "upcoming_main": True,
     "rated": ["in_progress", "main"], "watchlisted": False, "sort": "your_rating", "sort_dir": "asc",
 }
 
@@ -170,7 +170,7 @@ async def test_token_without_the_optional_filters_reads_their_defaults(client, u
     """An earlier link still opens, and searches as it did."""
     data = await _round_trip(client, user_auth_headers, VALID_FILTER_PAYLOAD)
     assert {key: data[key] for key in OPTIONAL_FILTERS} == {
-        "top_percent": None, "studio_mode": "any", "upcoming_main": False,
+        "top_percent": None, "studio_mode": "any", "airing_scope": "all", "upcoming_main": False,
         "rated": None, "watchlisted": None, "sort": None, "sort_dir": None,
     }
 

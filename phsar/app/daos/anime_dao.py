@@ -28,7 +28,12 @@ from app.daos.search_filters import (
     weighted_score_expr,
 )
 from app.models.anime import Anime
-from app.models.media import AIRING_STATUS_CURRENTLY_AIRING, Media, RelationType
+from app.models.media import (
+    AIRING_STATUS_CURRENTLY_AIRING,
+    AIRING_STATUS_NOT_YET_AIRED,
+    Media,
+    RelationType,
+)
 from app.models.media_freshness import MediaFreshness
 from app.models.media_genre import MediaGenre
 from app.models.media_studio import MediaStudio
@@ -54,17 +59,15 @@ SWEEP_RECENT_MAIN_YEARS = 3
 # ...and refreshes them on this cadence.
 SWEEP_WEEKLY_DAYS = 7
 
-# Long-tail border. Media not airing / stabilizing / recent-main are
+# Long-tail border. Media not airing / stabilizing / on the weekly cycle are
 # refreshed only on this safety net. Shared by the media-level selection atoms
 # AND the count-only anime atoms so there is exactly one source of truth.
 SWEEP_LONG_TAIL_DAYS = 90
 
 # Tier 5: media whose premiere is this far in the past have effectively frozen MAL
 # metadata, so they sit on a slower net than the 90-day long tail. The long cycle
-# is the TERMINAL bucket — every media drains into it once it stops airing and ages
-# past the recent-main window, and nothing ever leaves — so it is the only tier
-# whose nightly draw grows without bound as the catalog does. Halving the cadence
-# for the aged cohort is what keeps that draw flat.
+# is the TERMINAL bucket (docs/features/jobs.md#what-counts-as-due), so halving the
+# cadence for the aged cohort is what keeps its draw flat.
 #
 # Implemented as a per-row WINDOW on the single long-tail atom rather than as a
 # fifth OR-branch: a separate branch would need tier 4 narrowed by `not_(archival)`
@@ -89,7 +92,7 @@ class _SweepAtoms(NamedTuple):
     isn't an atom here.
     """
     airing_now: Any
-    recent_main: Any
+    weekly_cycle: Any
     archival: Any
 
 
@@ -99,7 +102,7 @@ class _MediaSweepAtoms(NamedTuple):
     `MediaFreshness` sidecar rather than a correlated EXISTS against an
     anime's children. This is the whole point of the media-level
     conversion: a still-airing umbrella's stable side-stories each evaluate
-    `airing_now=False`, `recent_main=False`, `still_stabilizing=False`
+    `airing_now=False`, `weekly_cycle=False`, `still_stabilizing=False`
     individually, so only the genuinely-due media surface — One Piece no
     longer drags its 68 finished members through a refresh every night.
 
@@ -109,21 +112,30 @@ class _MediaSweepAtoms(NamedTuple):
     """
     airing_now: Any
     still_stabilizing: Any
-    recent_main: Any
+    weekly_cycle: Any
     archival: Any
     due_weekly: Any
     due_long_tail: Any
 
 
-def _is_recent_main():
-    """"This media is a Main that aired within the recent-main window" — the tier-3
-    membership predicate. Shared verbatim by the media atoms and the anime roll-up
-    (`_anime_sweep_cte` wraps it in `bool_or`), because the two grains have to
-    agree on it by definition: an anime is in the weekly cycle exactly when one of
-    its media is."""
-    return and_(
-        Media.relation_type == RelationType.Main,
-        Media.aired_from >= func.now() - text(f"interval '{SWEEP_RECENT_MAIN_YEARS} years'"),
+def _on_weekly_cycle():
+    """The tier-3 membership predicate: a Main that aired within the recent-main window, or
+    a media still "Not yet aired" after its premiere date — a date that slipped or a release
+    MAL hasn't caught up on, which the weekly cycle shows within a week rather than the long
+    tail within months. It stays weekly until MAL moves its status, so a project shelved
+    past its date checks weekly for good; a year-only premiere pads to January 1st, so its
+    media checks weekly from then on.
+
+    Shared verbatim by the media atoms and the anime roll-up (`_anime_sweep_cte` wraps it in
+    `bool_or`), because the two grains have to agree on it by definition: an anime is in the
+    weekly cycle exactly when one of its media is."""
+    now = func.now()
+    return or_(
+        and_(
+            Media.relation_type == RelationType.Main,
+            Media.aired_from >= now - text(f"interval '{SWEEP_RECENT_MAIN_YEARS} years'"),
+        ),
+        and_(Media.airing_status == AIRING_STATUS_NOT_YET_AIRED, Media.aired_from <= now),
     )
 
 
@@ -140,7 +152,7 @@ def _media_sweep_atoms(mf_alias) -> _MediaSweepAtoms:
     return _MediaSweepAtoms(
         airing_now=Media.airing_status == AIRING_STATUS_CURRENTLY_AIRING,
         still_stabilizing=stable < SWEEP_STABILIZE_THRESHOLD,
-        recent_main=_is_recent_main(),
+        weekly_cycle=_on_weekly_cycle(),
         archival=archival,
         due_weekly=last_checked < week_ago,
         # ONE long-tail atom with a per-row window, rather than two mutually-
@@ -182,7 +194,7 @@ def _anime_sweep_cte():
             func.bool_or(
                 Media.airing_status == AIRING_STATUS_CURRENTLY_AIRING
             ).label("airing_now"),
-            func.bool_or(_is_recent_main()).label("recent_main"),
+            func.bool_or(_on_weekly_cycle()).label("weekly_cycle"),
             # MAX, not an EXISTS pair — see `_sweep_atoms`' archival note.
             func.max(Media.aired_from).label("newest_aired"),
             # The anime's least-settled member. While the anime is in the
@@ -201,7 +213,7 @@ def _sweep_atoms(cte) -> _SweepAtoms:
     `_tier_bucket` consumes."""
     archival_cutoff = func.now() - text(f"interval '{SWEEP_ARCHIVAL_AGE_YEARS} years'")
     # "The newest thing this franchise aired is older than the cutoff" — the ∀
-    # quantifier, where airing_now / recent_main are ∃. That's the same documented
+    # quantifier, where airing_now / weekly_cycle are ∃. That's the same documented
     # rule ("an anime inherits its most-urgent media's tier"), not a special case:
     # those two are the FAST end of the cascade so any qualifying member wins,
     # while archival is the SLOW end so every member must qualify. A future editor
@@ -211,7 +223,7 @@ def _sweep_atoms(cte) -> _SweepAtoms:
     # anime yields `NULL < cutoff` → not true → long_cycle.
     return _SweepAtoms(
         airing_now=cte.c.airing_now,
-        recent_main=cte.c.recent_main,
+        weekly_cycle=cte.c.weekly_cycle,
         archival=cte.c.newest_aired < archival_cutoff,
     )
 
@@ -294,7 +306,8 @@ class AnimeDAO(MalIdDAO[Anime]):
     async def select_due_media_for_sweep(
         self, db: AsyncSession, limit: int,
     ) -> list[Media]:
-        """Media due for the nightly update sweep, oldest-first (v0.14.8).
+        """Media due for the nightly update sweep, the airing tier first, then
+        oldest-first.
 
         Selection is media-grained: the LIMIT bounds the number of
         /anime/{id}/full calls (the true 1-req/s MAL cost unit), and a
@@ -303,8 +316,8 @@ class AnimeDAO(MalIdDAO[Anime]):
         direct predicate on the media row + its MediaFreshness sidecar:
           1. This media is "Currently Airing" — always due.
           2. stable_check_count < 3 — burn the initial stability sampling.
-          3. Last checked > SWEEP_WEEKLY_DAYS (7) ago AND this media is a recent main
-             (relation_type=main, aired_from within SWEEP_RECENT_MAIN_YEARS).
+          3. Last checked > SWEEP_WEEKLY_DAYS (7) ago AND this media is on the
+             weekly cycle (`_on_weekly_cycle`).
           4. Last checked longer ago than this media's own long-tail window —
              SWEEP_LONG_TAIL_DAYS (90), or SWEEP_ARCHIVAL_DAYS (180) once it
              premiered over SWEEP_ARCHIVAL_AGE_YEARS ago and its MAL metadata has
@@ -322,6 +335,10 @@ class AnimeDAO(MalIdDAO[Anime]):
         """
         mf = aliased(MediaFreshness)
         atoms = _media_sweep_atoms(mf)
+        # Gated on curation because nothing else can reach this tier: a media MAL already
+        # 404'd keeps its stored status, and with no staleness term the freshness stamp has
+        # nothing to move. Tier 1 only — the tiers below are what still pick the row up.
+        airing_tier = and_(atoms.airing_now, Media.mal_id.notin_(awaiting_review_mal_ids()))
 
         # Nested loads for the parent's full media set — everything the
         # refresh loop, the reclassifier, and the probe touch, so nothing
@@ -345,19 +362,17 @@ class AnimeDAO(MalIdDAO[Anime]):
             # 7-day staleness; `due_long_tail` is the safety net, whose window is
             # 90 or 180 days depending on the media's own premiere age (see the atom).
             .where(or_(
-                # Gated on curation because nothing else can reach this tier: a
-                # media MAL already 404'd keeps its stored status, and with no
-                # staleness term the freshness stamp has nothing to move. Tier 1
-                # only — the tiers below are what still pick the row up.
-                and_(atoms.airing_now, Media.mal_id.notin_(awaiting_review_mal_ids())),
+                airing_tier,
                 atoms.still_stabilizing,
-                and_(atoms.due_weekly, atoms.recent_main),
+                and_(atoms.due_weekly, atoms.weekly_cycle),
                 atoms.due_long_tail,
             ))
-            # `nullsfirst()` puts never-checked media at the front (a NULL
-            # last_checked_at is maximum staleness). created_at / id
-            # tiebreaks keep ordering deterministic, not accidental on PK.
+            # Why the airing tier leads: docs/features/jobs.md#what-counts-as-due.
+            # `nullsfirst()` puts never-checked media first within each group (a NULL
+            # last_checked_at is maximum staleness). created_at / id tiebreaks keep
+            # ordering deterministic, not accidental on PK.
             .order_by(
+                airing_tier.desc().nulls_last(),
                 mf.last_checked_at.asc().nullsfirst(),
                 Media.created_at.asc(),
                 Media.id.asc(),
@@ -389,7 +404,7 @@ class AnimeDAO(MalIdDAO[Anime]):
 
         `archival_cycle` must be an explicit branch BEFORE the `else_`, since
         `long_cycle` IS the else_ and an appended branch would never fire. It sits
-        after `recent_main` so a franchise with a recent main season still reads as
+        after `weekly_cycle` so a franchise with a recent main season still reads as
         weekly even when it also has decade-old members.
 
         The stabilizing tier is split into per-check sub-labels
@@ -414,7 +429,7 @@ class AnimeDAO(MalIdDAO[Anime]):
         return case(
             (atoms.airing_now, "airing_now"),
             *stabilizing_cases,
-            (atoms.recent_main, "weekly_cycle"),
+            (atoms.weekly_cycle, "weekly_cycle"),
             (atoms.archival, "archival_cycle"),
             else_="long_cycle",
         ).label("bucket")
@@ -453,8 +468,8 @@ class AnimeDAO(MalIdDAO[Anime]):
         Membership atoms are roll-ups of the anime's MEDIA tiers (see
         `_SweepAtoms`), so this stays consistent with
         `count_media_by_sweep_tier_priority` — an anime inherits its
-        most-urgent media's tier. `weekly_cycle` = has a recent main (no
-        airing/stabilizing media); `long_cycle` = the else. The stabilizing
+        most-urgent media's tier. `weekly_cycle` = has a media on the weekly
+        cycle (no airing/stabilizing media); `long_cycle` = the else. The stabilizing
         total is further broken down per check count (see `_tier_bucket`).
 
         OUTER join to the facts CTE, un-coalesced, so a media-less anime falls
@@ -482,8 +497,8 @@ class AnimeDAO(MalIdDAO[Anime]):
         atoms are excluded so a bucket doesn't empty itself when a sweep
         refreshes its members. `stabilizing` here is the media
         stable_check_count < SWEEP_STABILIZE_THRESHOLD bucket; `long_cycle`
-        is the else (stable + not airing + not a
-        recent main), refreshed only on the 90-day net. The stabilizing total
+        is the else (stable + not airing + not on the weekly cycle), refreshed
+        only on the 90-day net. The stabilizing total
         is further broken down per check count (see `_tier_bucket`).
         """
         mf = aliased(MediaFreshness)

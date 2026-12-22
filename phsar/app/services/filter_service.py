@@ -67,10 +67,10 @@ async def sort_values(
 
     def fields(id_: int) -> SortValueFields:
         at, kind = announced.get(id_, (None, None))
-        finished_on, airing_now, aired_season = aired.get(id_, (None, None, None))
+        finale_on, airing_now, aired_season = aired.get(id_, (None, None, None))
         return SortValueFields(
             score_top_percent=top.get(id_), sort_season=season.get(id_, aired_season),
-            finished_on=finished_on, airing_now=airing_now,
+            finale_on=finale_on, airing_now=airing_now,
             announced_at=at, announced_type=kind, your_rating=yours.get(id_),
             recommendation=reasons.get(id_),
         )

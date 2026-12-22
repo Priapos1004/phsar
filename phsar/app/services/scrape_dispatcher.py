@@ -333,9 +333,9 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
     due_media = await AnimeDAO().select_due_media_for_sweep(
         session, limit=settings.JOBS_SWEEP_MAX_PER_RUN,
     )
-    # Group due media under their parent anime, preserving the global
-    # oldest-first ordering for each anime's first appearance so commit +
-    # progress order stays stable. The identity map shares one Anime
+    # Group due media under their parent anime, preserving the selection's
+    # order (`select_due_media_for_sweep`) for each anime's first appearance so
+    # commit + progress order stays stable. The identity map shares one Anime
     # instance across its due-media rows, so `anime.media` is the full set.
     by_anime: dict[int, tuple[Anime, list[Media]]] = {}
     for media in due_media:
@@ -1075,14 +1075,12 @@ def _qualifies_for_relations_probe(anime: Anime, is_currently_airing: bool) -> b
     anyway; tier 2 (stable_check_count < SWEEP_STABILIZE_THRESHOLD) is the
     brand-new-anime cohort where there's no announcement to discover.
 
-    Under media-level selection (v0.14.8) an anime is "touched" whenever
-    any of its media is due, which for a recent-main franchise is weekly
-    — the same cadence its whole-anime selection used before. The added
+    Under media-level selection an anime is "touched" whenever any of its
+    media is due, which on the weekly cycle (`_on_weekly_cycle`) is weekly. The
     7-day AnimeFreshness floor keeps the probe (the expensive /relations
     BFS) at that cadence even when an anime's media happen to drain across
     consecutive nights: probe at most once per week per anime, retrying
-    failures (which leave last_checked_at stale). AnimeFreshness is now
-    purely the probe clock; MediaFreshness drives refresh."""
+    failures (which leave last_checked_at stale)."""
     if is_currently_airing:
         return False
     if not anime.freshness:

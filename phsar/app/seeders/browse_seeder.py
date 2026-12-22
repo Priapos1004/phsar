@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.daos.browse_dao import BrowseCarouselDAO
 from app.models.browse import BrowseCarousel, BrowseFilterSet, CarouselFilterSet
 from app.models.media import AIRING_STATUS_FINISHED_AIRING
-from app.schemas.media_filter_schema import ANIME_RATED_STATES, RatedState
+from app.schemas.media_filter_schema import ANIME_RATED_STATES, AiringScope, RatedState
 
 
 class CoreFilterSet(NamedTuple):
@@ -78,7 +78,8 @@ CAROUSELS = [
     ),
     _carousel(
         "fresh", "Fresh out of the oven",
-        {"airing_status": [AIRING_STATUS_FINISHED_AIRING], "sort": "aired"},
+        # Main scope: why in docs/features/search.md#anime-view-filters.
+        {"airing_status": [AIRING_STATUS_FINISHED_AIRING], "airing_scope": AiringScope.MAIN.value, "sort": "aired"},
         250, on=("top-75",),
     ),
     _carousel("just-announced", "Just announced", {"upcoming_main": True, "sort": "announced"}, 1000),

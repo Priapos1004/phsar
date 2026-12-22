@@ -83,7 +83,7 @@ describe('thumbValue', () => {
 describe('filterChips', () => {
 	it('is empty for a verified token whose fields are all unset', () => {
 		const verified = {
-			...BASE, genres: null, studio_mode: 'any', score_min: null,
+			...BASE, genres: null, studio_mode: 'any', airing_scope: 'all', score_min: null,
 			top_percent: null, upcoming_main: false, rated: null, watchlisted: null,
 		} as MediaSearchFilters;
 		expect(filterChips(verified, 'anime')).toEqual([]);
@@ -115,6 +115,17 @@ describe('filterChips', () => {
 			['Recommended', ['recommended']],
 		]);
 		expect(filterChips({ ...BASE, recommended: false }, 'media').map((c) => c.label)).toEqual(['Not recommended']);
+	});
+
+	it('names the main airing scope in the anime view alone, where it is read', () => {
+		const params = { ...BASE, airing_status: ['Finished Airing', 'Currently Airing'], airing_scope: 'main' as const };
+		expect(filterChips(params, 'anime').map((c) => [c.label, c.keys])).toEqual([
+			['Airing status: Finished Airing or Currently Airing, main story', ['airing_status', 'airing_scope']],
+		]);
+		expect(filterChips(params, 'media').map((c) => c.label)).toEqual(['Airing status: Finished Airing or Currently Airing']);
+		expect(filterChips({ ...params, airing_scope: 'all' }, 'anime').map((c) => c.label)).toEqual([
+			'Airing status: Finished Airing or Currently Airing',
+		]);
 	});
 
 	it('removing a chip clears exactly its keys', () => {
@@ -173,7 +184,7 @@ describe('carryAcrossView', () => {
 		query: 'frieren', search_type: 'description', view_type: 'anime',
 		relation_type: ['side_story'], media_type: ['TV'], age_rating: ['PG-13'], airing_status: ['Finished Airing'],
 		anime_season: ['Fall 2023'], studio_name: ['Madhouse'], original_source: ['Manga'],
-		studio_mode: 'all', genres: genres('any', group(['Fantasy'])),
+		studio_mode: 'all', airing_scope: 'main', genres: genres('any', group(['Fantasy'])),
 		score_min: 8, score_max: 10, scored_by_min: 1, scored_by_max: 2, episodes_min: 1, episodes_max: 2,
 		duration_per_episode_min: 1, duration_per_episode_max: 2, total_watch_time_min: 1, total_watch_time_max: 2,
 		top_percent: 10, upcoming_main: true, rated: ['in_progress', 'on_hold', 'dropped'], watchlisted: true,
@@ -401,30 +412,42 @@ describe('sortLine', () => {
 		['random', null],
 		['relevance', null],
 	] as const)('shows what %s orders by', (sort, line) => {
-		expect(sortLine(sort, anime, 0.5)).toBe(line);
+		expect(sortLine(sort, anime, 0.5)?.text ?? null).toBe(line);
 	});
 
+	// Today, for the latest-aired lines: a date this year drops its year, a passed one its padding.
+	const NOW = new Date(2026, 11, 22);
+
 	it.each([
-		['finished', { finished_on: '2019-03-28', airing_now: false }, 'Finished Mar 28, 2019'],
-		['finished on a 1st', { finished_on: '2019-03-01', airing_now: false }, 'Finished Mar 2019'],
-		['airing', { airing_now: true }, 'Airing'],
-		['announced', { airing_now: false }, 'Winter 2030'],
-		['without a place', { airing_now: false, sort_season: null }, null],
-	] as const)('under latest aired, shows a %s row as its line names it', (_, place, line) => {
-		expect(sortLine('aired', { ...anime, ...place } as AnimeSearchResult, 0.5)).toBe(line);
+		['finished', { finale_on: '2019-03-28', airing_now: false }, 'Finished Mar 28, 2019', false],
+		['finished on a 1st', { finale_on: '2019-03-01', airing_now: false }, 'Finished Mar 2019', false],
+		['finished this year', { finale_on: '2026-12-18', airing_now: false }, 'Finished Dec 18', false],
+		['coming finale', { finale_on: '2026-12-25', airing_now: true }, 'Finale Dec 25', true],
+		['finale passed while MAL still lists it airing', { finale_on: '2026-12-01', airing_now: true }, 'Finale Dec 2026', true],
+		['airing', { airing_now: true }, 'Airing', true],
+		['announced', { airing_now: false }, 'Winter 2030', false],
+	] as const)('under latest aired, shows a %s row as its line names it', (_, place, text, airing) => {
+		expect(sortLine('aired', { ...anime, ...place } as AnimeSearchResult, 0.5, NOW)).toEqual({ text, airing });
+	});
+
+	it('shows no latest-aired line for a row without a place', () => {
+		expect(sortLine('aired', { ...anime, airing_now: false, sort_season: null } as AnimeSearchResult, 0.5, NOW)).toBeNull();
 	});
 
 	// `sortLine` also holds `formatMonthDay`, which parses through `Date`: wrong on a calendar date.
-	it('never parses a finish date through Date', () => {
-		expectNoDateParsedFromString(() => sortLine('aired', { ...anime, finished_on: '2019-03-28' } as AnimeSearchResult, 0.5));
+	it('never parses a finale date through Date', () => {
+		for (const airing_now of [false, true]) {
+			expectNoDateParsedFromString(() =>
+				sortLine('aired', { ...anime, finale_on: '2019-03-28', airing_now } as AnimeSearchResult, 0.5, NOW));
+		}
 	});
 
 	it('reads the media grain its own score and votes', () => {
 		const row = { ...media } as Record<string, unknown>;
 		delete row.avg_score;
 		delete row.avg_scored_by;
-		expect(sortLine('score', row as unknown as MediaSearchResult, 0.5)).toBe('6.1');
-		expect(sortLine('popularity', row as unknown as MediaSearchResult, 0.5)).toBe('900 votes');
+		expect(sortLine('score', row as unknown as MediaSearchResult, 0.5)?.text).toBe('6.1');
+		expect(sortLine('popularity', row as unknown as MediaSearchResult, 0.5)?.text).toBe('900 votes');
 	});
 
 	it('shows nothing where the row has no value for the order', () => {

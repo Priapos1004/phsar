@@ -17,6 +17,7 @@ from app.schemas.media_filter_schema import (
     ASCENDING_SORTS,
     MEDIA_RATED_STATES,
     UNDIRECTED_SORTS,
+    AiringScope,
     CatalogueSearchFilters,
     GenreFilter,
     MatchMode,
@@ -71,9 +72,9 @@ async def get_sort(
         "rating of a media, or the mean over an anime's rated media; unrated last. `for_you` is your "
         "recommendations' order, a media at its anime's place and in watching order within it; "
         "unranked last. `release` is the "
-        "next announced season, else the latest aired; `aired` the day the main story last finished, "
-        "else today while it airs, else its closest announced season's first day, else TBA after "
-        "every date — a media at its own. `announced` is when the newest announced "
+        "next announced season, else the latest aired; `aired` the later of the day the main story last "
+        "finished and an airing main season's finale, else today while it airs, else its closest announced "
+        "season's first day, else TBA after every date — a media at its own. `announced` is when the newest announced "
         "main-story entry was added; nothing announced last.",
     ),
     current_user: Users = Depends(get_current_user),
@@ -128,6 +129,11 @@ def get_media_filters(
     studio_mode: MatchMode = Query(
         default=MatchMode.ANY, description="Whether a row needs one of the selected studios or every one.",
     ),
+    airing_scope: AiringScope = Query(
+        default=AiringScope.ALL,
+        description="Which media an anime's `airing_status` collapses over: all, as its card shows, or "
+        "the main story's alone. The media grain ignores it.",
+    ),
 ) -> MediaSearchFilters:
     return MediaSearchFilters(
         relation_type=relation_type,
@@ -150,6 +156,7 @@ def get_media_filters(
         top_percent=top_percent,
         genres=genres,
         studio_mode=studio_mode,
+        airing_scope=airing_scope,
     )
 
 

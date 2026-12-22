@@ -946,25 +946,42 @@ _AIRED_FIXTURE = {
         ("Zqa Late Finish", {
             **_season(SeasonType.Summer, 2026), **_ran(date(2026, 7, 2), date(2026, 12, 12)), "score": 6.0, "scored_by": 1000,
         }),
+        ("Zqa Late Finish Side", {**_season(SeasonType.Summer, 2026), **_SIDE, **_AIRING, **_ran(date(2026, 7, 5), date(2026, 12, 20))}),
     ],
     "Zqa Movie": [
         ("Zqa Movie", {**_season(SeasonType.Summer, 2024), **_ran(date(2024, 8, 30)), **_MOVIE, "episodes": 1}),
     ],
     "Zqa Late Announcement": [("Zqa Late Announcement", {**_season(SeasonType.Summer, 2026), **_UNAIRED})],
+    "Zqa Coming Finale": [
+        ("Zqa Coming Finale", {**_season(SeasonType.Fall, 2025), **_ran(date(2025, 10, 4), date(2025, 12, 20))}),
+        ("Zqa Coming Finale 2", {**_season(SeasonType.Fall, 2026), **_AIRING, **_ran(date(2026, 10, 3), date(2026, 12, 26))}),
+    ],
+    "Zqa Lagging": [
+        ("Zqa Lagging", {**_season(SeasonType.Spring, 2026), **_AIRING, **_ran(date(2026, 4, 3), date(2026, 6, 26))}),
+        ("Zqa Lagging Movie", {**_season(SeasonType.Summer, 2026), **_ran(date(2026, 8, 14)), **_MOVIE, "episodes": 1}),
+    ],
+    "Zqa Finale Today": [("Zqa Finale Today", {**_season(SeasonType.Fall, 2026), **_AIRING, **_ran(date(2026, 10, 4), _TODAY)})],
 }
 
-# Each anime's place, newest first, as (finished_on, airing_now, sort_season). Late Finish
-# leads Early Finish, which premiered later in the same season and scores higher. Announced Only sits
-# at its closest announcement, Airing Only at today rather than its sequel's season. Late
-# Announcement's season has passed, so its first day puts it under the airing one. Movie MAL
-# gave no end. Side Later sits at its main story, not its OVA, and Finished Airing and
-# Finished Announced at their finish, not today or their announcement.
+# Each anime's place, newest first, as (finale_on, airing_now, sort_season). Late Finish
+# leads Early Finish, which premiered later in the same season and scores higher, and its side
+# story's finale moves it nowhere. Announced Only sits at its closest announcement, Coming
+# Finale at its airing season's finale, ahead of today, and Airing Only at today rather than
+# its sequel's season — after Finale Today, which ends today and so leads that day's undated
+# airing rows, though it scores nothing. Late Announcement's season has passed, so its first day puts it under
+# the airing one. Lagging's status still says airing past its finale, so its later movie
+# places it. Movie MAL gave no end. Side Later sits at its main story, not its OVA, and
+# Finished Airing, whose airing season MAL gives no end, and Finished Announced at their
+# finish, not today or their announcement.
 _ANIME_AIRED = {
     "Zqa Undated Only": (None, False, "TBA"),
     "Zqa Announced Only": (None, False, "Winter 2027"),
+    "Zqa Coming Finale": ("2026-12-26", True, None),
+    "Zqa Finale Today": ("2026-12-13", True, None),
     "Zqa Airing Only": (None, True, None),
     "Zqa Late Finish": ("2026-12-12", False, None),
     "Zqa Early Finish": ("2026-09-20", False, None),
+    "Zqa Lagging": ("2026-08-14", False, None),
     "Zqa Late Announcement": (None, False, "Summer 2026"),
     "Zqa Movie": ("2024-08-30", False, None),
     "Zqa Finished Announced": ("2020-12-19", False, None),
@@ -975,10 +992,12 @@ _ANIME_AIRED = {
 _ANIME_AIRED_DESC = list(_ANIME_AIRED)
 
 # Each media at its own place, newest first: every announcement at its season's first day,
-# the airing media at today, the side story's OVA included.
+# an airing media at its finale, else today, the side stories included.
 _MEDIA_AIRED_DESC = [
     "Zqa Undated Only", "Zqa Finished Announced 2", "Zqa Airing Only 2", "Zqa Announced Only 2", "Zqa Announced Only",
-    "Zqa Airing Only", "Zqa Finished Airing 2", "Zqa Late Finish", "Zqa Early Finish", "Zqa Late Announcement",
+    "Zqa Coming Finale 2", "Zqa Late Finish Side", "Zqa Finale Today", "Zqa Airing Only", "Zqa Finished Airing 2",
+    "Zqa Late Finish",
+    "Zqa Early Finish", "Zqa Lagging Movie", "Zqa Late Announcement", "Zqa Lagging", "Zqa Coming Finale",
     "Zqa Side Later OVA", "Zqa Movie", "Zqa Finished Announced", "Zqa Side Later", "Zqa Finished Airing",
     "Zqa Nothing",
 ]
@@ -989,7 +1008,7 @@ _MEDIA_AIRED_DESC = [
     (ANIME_SEARCH_URL, {"sort_dir": "asc"}, [*reversed(_ANIME_AIRED_DESC[:-1]), _ANIME_AIRED_DESC[-1]]),
     (MEDIA_SEARCH_URL, {}, _MEDIA_AIRED_DESC),
 ], ids=["anime_desc", "anime_asc", "media"])
-async def test_aired_sort_is_the_day_the_main_story_last_finished(
+async def test_aired_sort_is_the_main_story_latest_finale(
     client, user_auth_headers, db_session, pinned_today, url, params, expected,
 ):
     """Newest first by default; ascending reverses every dated row, and the row without a
@@ -1010,14 +1029,15 @@ async def test_an_announcement_sits_at_its_season_first_day(db_session, key, fir
 
 
 async def test_aired_rows_carry_the_place_each_sits_at(client, user_auth_headers, db_session, pinned_today):
-    """The finish date where one decides the place, an anime finished and airing included,
-    else whether it airs, else its announcement's season."""
+    """The date where one decides the place, and whether its season airs, an anime finished
+    and airing included, else whether it airs, else its announcement's season. Against the
+    order the SQL key gives the same fixture above, so the two readings can't part."""
     await _make_franchises(db_session, _AIRED_FIXTURE, mal_id=87691, in_season=False)
     rows = await _fixture_rows(
         client, user_auth_headers, url=ANIME_SEARCH_URL, expect=set(_ANIME_AIRED), in_season=False,
         query="zqa", sort="aired",
     )
-    assert {row["title"]: (row["finished_on"], row["airing_now"], row["sort_season"]) for row in rows} == _ANIME_AIRED
+    assert {row["title"]: (row["finale_on"], row["airing_now"], row["sort_season"]) for row in rows} == _ANIME_AIRED
 
 
 CLIENT_SEARCH = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "utils" / "search.ts"
@@ -1105,7 +1125,7 @@ async def test_other_sorts_carry_no_sort_value(client, user_auth_headers, db_ses
     uuids = await _media_uuids(db_session, [_BALANCED])
     await rate_media(client, user_auth_headers, uuids[_BALANCED], _DONE, 8.0)
     rows = await _fixture_rows(client, user_auth_headers, url=url, expect=_SCORE_TITLES, **params)
-    fields = ("score_top_percent", "sort_season", "finished_on", "airing_now", "your_rating")
+    fields = ("score_top_percent", "sort_season", "finale_on", "airing_now", "your_rating")
     assert all(row[field] is None for row in rows for field in fields)
 
 

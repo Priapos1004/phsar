@@ -1366,6 +1366,47 @@ async def test_tier_undated_media_stays_on_ninety_day_net(db_session):
     assert undated.id in await _select_due_ids(db_session)
 
 
+@pytest.mark.asyncio
+async def test_an_unaired_media_past_its_premiere_checks_weekly(db_session):
+    """A side story MAL still lists as not yet aired after its premiere date — a slipped
+    date, or a release MAL hasn't caught up on — joins the weekly cycle instead of waiting
+    out the 90-day net. One premiering ahead stays off it."""
+    now = datetime.now(UTC)
+    passed = date.today() - timedelta(days=10)
+
+    async def unaired(mal_id: int, *, checked_days_ago: int, premiere: date):
+        return await _seed_anime(
+            db_session, mal_id=mal_id, stable_check_count=10, airing_status="Not yet aired",
+            last_checked_at=now - timedelta(days=checked_days_ago), aired_from=premiere,
+        )
+
+    due = await unaired(-7023, checked_days_ago=8, premiere=passed)
+    checked = await unaired(-7024, checked_days_ago=2, premiere=passed)
+    ahead = await unaired(-7025, checked_days_ago=8, premiere=date.today() + timedelta(days=10))
+    ids = await _select_due_ids(db_session)
+    assert due.id in ids
+    assert checked.id not in ids
+    assert ahead.id not in ids
+
+
+@pytest.mark.asyncio
+async def test_the_airing_tier_leads_the_due_list(db_session):
+    """The cap keeps the head of the due list, so a media's place in it decides whether
+    the cap reaches it. An airing media checked yesterday sits ahead of a long-tail one 100
+    days stale, which oldest-first alone would put first."""
+    now = datetime.now(UTC)
+    airing = await _seed_anime(
+        db_session, mal_id=-7030, stable_check_count=10, airing_status="Currently Airing",
+        last_checked_at=now - timedelta(days=1),
+    )
+    stale = await _seed_anime(
+        db_session, mal_id=-7031, stable_check_count=10, last_checked_at=now - timedelta(days=100),
+        aired_from=date.today() - timedelta(days=730),
+    )
+    due = [m.anime_id for m in await AnimeDAO().select_due_media_for_sweep(db_session, limit=1_000_000)]
+    assert due.index(airing.id) < due.index(stale.id)
+
+
 # Tier-count cards now return the 4 int totals + a nested `stabilizing_by_check`
 # breakdown, so the old `{k: after[k] - baseline[k] for k in after}` /
 # `sum(after.values())` shortcuts no longer work. These helpers isolate the
@@ -1553,9 +1594,9 @@ async def test_media_less_anime_falls_through_to_long_cycle(db_session):
 @pytest.mark.asyncio
 async def test_count_media_by_sweep_tier_priority_buckets_each_media_once(db_session):
     """Media-level membership cascade: airing_now > stabilizing (stable<3) >
-    weekly_cycle (recent main) > archival_cycle (premiered >10y ago) >
-    long_cycle. Sum equals total media count. Delta-based so pre-existing rows
-    don't skew bucket attribution."""
+    weekly_cycle (recent main, or unaired past its premiere) > archival_cycle
+    (premiered >10y ago) > long_cycle. Sum equals total media count. Delta-based
+    so pre-existing rows don't skew bucket attribution."""
     from app.models.media import RelationType
     now = datetime.now(UTC)
     today = date.today()
@@ -1573,6 +1614,10 @@ async def test_count_media_by_sweep_tier_priority_buckets_each_media_once(db_ses
         last_checked_at=now - timedelta(hours=1),
         relation_type=RelationType.Main, aired_from=today - timedelta(days=365),
     )
+    await _seed_anime(  # side story unaired past its premiere -> weekly_cycle
+        db_session, mal_id=-7206, stable_check_count=10, last_checked_at=now,
+        airing_status="Not yet aired", aired_from=today - timedelta(days=10),
+    )
     await _seed_anime(  # no recent main, stable, undated -> long_cycle
         db_session, mal_id=-7204, stable_check_count=10, last_checked_at=now,
     )
@@ -1587,7 +1632,7 @@ async def test_count_media_by_sweep_tier_priority_buckets_each_media_once(db_ses
     assert delta == {
         "airing_now": 1,
         "stabilizing": 1,
-        "weekly_cycle": 1,
+        "weekly_cycle": 2,
         "long_cycle": 1,
         "archival_cycle": 1,
     }

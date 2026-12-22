@@ -142,6 +142,12 @@ priority-collapsed value (Currently → Finished → Not yet aired). Otherwise a
 with one finished side story surfaces under "Finished" while its card reads
 "Currently Airing".
 
+**Main story or all.** `airing_scope` (default all) runs that collapse over the main
+story alone under main, so a side story still airing keeps no finished season out of
+"Finished Airing"; Fresh out of the oven asks this way. Not yet aired is the same set
+under either, since an unaired entry can't anchor a franchise
+([relations](relations.md)). The media grain has one status and ignores it.
+
 **Genres are groups.** `genres` holds groups joined by any (the default) or all. A
 group needs any or all of its included genres, and not any of its excluded ones — or,
 under `exclude_mode` all, not every one. Why one level of groups is enough, and why all
@@ -222,14 +228,17 @@ the reverse. A row with no season comes last either way. A media still "Not yet 
 after its season has passed sorts at that past season.
 
 **Latest aired says how fresh; release says what comes next.** Its key is one date. An
-anime sits at the day its main story last finished — an entry's `aired_to`, else its
-`aired_from`, the same day for a one-episode entry and the start of a series MAL gave no
-end — else at today while it airs, else at its closest announced season's first day
+anime sits at the later of the day its main story last finished — an entry's `aired_to`,
+else its `aired_from`, the same day for a one-episode entry and the start of a series MAL
+gave no end — and the `aired_to` of a main entry airing now, a finale still to come
+included; else at today while it airs, else at its closest announced season's first day
 (January, April, July or October 1st), else TBA, after every date. So announcements count
-only for an anime with nothing aired, one with a finished season and another airing sits at
-the finished one, and every airing anime ties at today, where the sort's tiebreak orders
-them. An announcement whose season has begun sits below the airing ones. A media sits at
-its own place by the same steps, side stories included. Release stays beside it: holding a
+only for an anime with nothing aired, a season airing without an end date leaves the anime
+at its last finished one, and a status MAL hasn't caught up on, with a passed `aired_to`,
+can't pull an anime below a later finish. A tie at a date goes to `sort_order`'s
+tiebreak. An announcement whose
+season has begun sits below the rows airing at today. A media sits at its own place by the same
+steps, side stories included. Release stays beside it: holding a
 continuation at its last finish, latest aired can't give
 [`upcoming_main`](#anime-view-filters) its soonest-first order. Latest aired descends by
 default.
@@ -247,8 +256,8 @@ newest added — the anime's own `created_at` — can't surface it.
 
 **A result carries what its sort orders by**, where no other field does: the "Top N%"
 badge under top rated (relevance without a query included), the season a row sits at
-under release, whichever of the day it finished, its airing now, or its announcement's
-season places it under latest aired, the announcement's date and media type under newest
+under release, `finale_on` and `airing_now` (else its announcement's season) under latest
+aired, the announcement's date and media type under newest
 announcement, the caller's rating under your rating.
 `filter_service.sort_values` reads it after the search, over the page of hits, from the
 definitions the ORDER BY uses, so the value shown is the one ordered by. Newest added

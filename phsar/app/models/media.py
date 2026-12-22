@@ -291,7 +291,7 @@ Index(
     Media.anime_id,
     postgresql_where=text("airing_status = 'Currently Airing'"),
 )
-# Composite for the recent-main tier: anime_id groups, relation_type selects
+# Composite for the weekly tier's recent-main arm: anime_id groups, relation_type selects
 # Main, aired_from is the range bound.
 #
 # Its first two columns also serve `watchlist_dao.franchise_signals`, which asks the

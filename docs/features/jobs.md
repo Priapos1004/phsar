@@ -109,7 +109,7 @@ test on the media row plus its freshness sidecar:
 |---|---|
 | airing now | `airing_status = 'Currently Airing'`, minus media awaiting a delete decision |
 | stabilizing | `stable_check_count < SWEEP_STABILIZE_THRESHOLD` (3) |
-| recent main | a main entry premiered within `SWEEP_RECENT_MAIN_YEARS` (3), weekly |
+| weekly | a main entry premiered within `SWEEP_RECENT_MAIN_YEARS` (3), or a media still unaired past its premiere date, weekly |
 | long tail | everything else, on a per-row window |
 
 The airing tier carries an exclusion the others do not need: it has no staleness term
@@ -127,9 +127,12 @@ separate fifth branch would need tier 4 narrowed by `not_(archival)` to avoid
 shadowing it, and that coupling is easy to forget. The single predicate also makes
 NULL correct for free — an undated media fails the `WHEN` and lands on 90 days.
 
-`LIMIT` bounds MAL calls, since media are the real 1 req/s cost unit. The long tail
-is the terminal bucket — everything drains into it and nothing leaves — so it is the
-only tier whose nightly cost grows without bound. `_media_per_night`
+`LIMIT` bounds MAL calls, since media are the real 1 req/s cost unit. The airing tier
+leads the ORDER BY, oldest-first after it: it alone exists for nightly freshness, and with
+no staleness term, oldest-first alone lets a backlog past the cap starve it. Stabilizing
+is always due too, but its sampling can wait, and leading with it would let an import's
+burst crowd the airing media. The long tail is the terminal bucket — everything drains
+into it, so its nightly cost grows with the catalog. `_media_per_night`
 (`admin_stats_service.py`) divides each media-grain membership count by these cadences
 for the Overview's nightly-load line, so a new tier needs a term there.
 
@@ -143,8 +146,8 @@ refreshed.
 past `SWEEP_STABILIZE_THRESHOLD`, last probe ≥ 7 days ago) and attaches whatever
 is discovered. The 7-day floor keeps probing roughly weekly even though
 media-level selection can re-touch an anime on consecutive nights. Only anime with a
-media due that night reach step 2, so the recent-main window also sets how soon a
-sequel to a settled franchise is found.
+media due that night reach step 2, so the weekly cycle also sets how soon a sequel to a
+settled franchise is found.
 
 Each anime commits twice, inside its own try/except: step 1 always commits (so a
 crash mid-sweep keeps the diff work, and one bad MAL response fails only that

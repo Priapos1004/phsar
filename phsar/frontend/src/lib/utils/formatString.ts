@@ -316,7 +316,7 @@ export function estimateFinale(m: FinaleMedia): { date: string } | { reason: str
 }
 
 /** A MAL end date: a passed one at no more precision than MAL may have padded it to. */
-function formatEndDate(ymd: string, now: Date): string {
+export function formatEndDate(ymd: string, now: Date): string {
 	return isPast(ymd, now) ? formatPaddedAirDate(ymd, now) : formatAirDate(ymd, now);
 }
 

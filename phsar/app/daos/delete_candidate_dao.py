@@ -46,7 +46,7 @@ def _mal_ids_with_status(statuses):
     version inside an `or_()` arm, where it would instead stay a SubPlan
     re-executed per row, against a predicate no index covers (both indexes here
     are partial on `status = 'pending'`). As a plain sublink Postgres hashes it
-    once per statement.
+    once for each place a statement uses it, rather than once per row.
 
     Keyed on the identity snapshot rather than `media_id`, which would miss both
     an applied row — the FK is nulled so the audit outlives the media — and a
