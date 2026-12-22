@@ -205,6 +205,8 @@ phsar/
 │   │   │   ├── utils.ts
 │   │   │   ├── components/
 │   │   │   │   ├── AnimeShare.svelte
+│   │   │   │   ├── ArmIconButton.svelte
+│   │   │   │   ├── ArmTextButton.svelte
 │   │   │   │   ├── AttributeBadges.svelte
 │   │   │   │   ├── AttributeDetailBars.svelte
 │   │   │   │   ├── AttributeGrid.svelte
@@ -237,6 +239,7 @@ phsar/
 │   │   │   │   ├── DiscoverTab.svelte
 │   │   │   │   ├── DiscoverWheel.svelte
 │   │   │   │   ├── DoubleRangeSlider.svelte
+│   │   │   │   ├── DownloadProgressBar.svelte
 │   │   │   │   ├── EChart.svelte
 │   │   │   │   ├── ExpressionText.svelte
 │   │   │   │   ├── FilterSheet.svelte
@@ -301,6 +304,7 @@ phsar/
 │   │   │   │   ├── SearchLinks.svelte
 │   │   │   │   ├── SkeletonMediaInfo.svelte
 │   │   │   │   ├── SortControl.svelte
+│   │   │   │   ├── SortOptions.svelte
 │   │   │   │   ├── SplitCandidatesCard.svelte
 │   │   │   │   ├── TabNav.svelte
 │   │   │   │   ├── TagBarLabel.svelte
@@ -315,7 +319,9 @@ phsar/
 │   │   │   │   ├── WatchlistBookmarkButton.svelte
 │   │   │   │   ├── WatchlistBookmarkIcon.svelte
 │   │   │   │   ├── WatchlistDialog.svelte
+│   │   │   │   ├── WatchlistMarker.svelte
 │   │   │   │   ├── WatchlistTagSelect.svelte
+│   │   │   │   ├── WatchlistTooltipBody.svelte
 │   │   │   │   ├── watchlist/       # /watchlist page (list + tag management)
 │   │   │   │   │   ├── TagColorPicker.svelte
 │   │   │   │   │   ├── WatchlistCard.svelte
@@ -337,6 +343,7 @@ phsar/
 │   │   │   │       ├── input-group/
 │   │   │   │       ├── label/
 │   │   │   │       ├── popover/
+│   │   │   │       ├── progress/
 │   │   │   │       ├── select/
 │   │   │   │       ├── separator/
 │   │   │   │       ├── sheet/
@@ -351,6 +358,8 @@ phsar/
 │   │   │   │   ├── bell-session.ts
 │   │   │   │   ├── browseRefinements.ts
 │   │   │   │   ├── browseRows.ts
+│   │   │   │   ├── connection.ts
+│   │   │   │   ├── downloads.ts
 │   │   │   │   ├── filterOptions.ts
 │   │   │   │   ├── galaxyView.ts
 │   │   │   │   ├── genres.ts
@@ -371,6 +380,7 @@ phsar/
 │   │   │   ├── types/
 │   │   │   │   └── api.ts
 │   │   │   └── utils/
+│   │   │       ├── arm.svelte.ts
 │   │   │       ├── chartColors.ts
 │   │   │       ├── backupStatus.ts
 │   │   │       ├── chartTheme.ts
@@ -378,6 +388,7 @@ phsar/
 │   │   │       ├── color.ts
 │   │   │       ├── discoverMoods.ts
 │   │   │       ├── download.ts
+│   │   │       ├── downloadProgress.svelte.ts
 │   │   │       ├── filterLifecycle.ts
 │   │   │       ├── formatString.ts
 │   │   │       ├── galaxy.ts
@@ -389,6 +400,7 @@ phsar/
 │   │   │       ├── mediaChangeSort.ts
 │   │   │       ├── moodReveal.ts
 │   │   │       ├── navigation.ts
+│   │   │       ├── poll.svelte.ts
 │   │   │       ├── ratingAttributes.ts
 │   │   │       ├── ratingCoverage.ts
 │   │   │       ├── ratingLimits.ts
@@ -415,8 +427,7 @@ phsar/
 │   │   │   ├── admin/
 │   │   │   │   ├── +page.svelte
 │   │   │   │   └── jobs/
-│   │   │   │       └── [uuid]/
-│   │   │   │           └── +page.svelte
+│   │   │   │       └── +page.svelte
 │   │   │   ├── anime/
 │   │   │   │   └── +page.svelte
 │   │   │   ├── browse/
@@ -451,14 +462,20 @@ phsar/
 │   │       ├── SpoilerGuardTest.svelte
 │   │       ├── TooltipLinkTest.svelte
 │   │       ├── fixtures/
+│   │       │   ├── dates.ts
+│   │       │   ├── job.ts
 │   │       │   ├── jwt.ts
+│   │       │   ├── promise.ts
 │   │       │   ├── readiness-cases.json
 │   │       │   ├── response.ts
+│   │       │   ├── visibility.ts
 │   │       │   ├── watchlistItem.ts
 │   │       │   └── watchlistOut.ts
 │   │       ├── admin-jobs-filter.test.ts
 │   │       ├── admin-jobs-poll.test.ts
 │   │       ├── api-download.test.ts
+│   │       ├── api.test.ts
+│   │       ├── arm.svelte.test.ts
 │   │       ├── attribute-aggregate.test.ts
 │   │       ├── attribute-detail-bars.test.ts
 │   │       ├── attribute-select.test.ts
@@ -476,6 +493,7 @@ phsar/
 │   │       ├── dev-dependencies.test.ts
 │   │       ├── discover-moods.test.ts
 │   │       ├── dismissed-decisions-section.test.ts
+│   │       ├── download-progress.test.ts
 │   │       ├── env.test.ts
 │   │       ├── filter-lifecycle.test.ts
 │   │       ├── format-string.test.ts
@@ -499,6 +517,7 @@ phsar/
 │   │       ├── navbar.test.ts
 │   │       ├── navigation.test.ts
 │   │       ├── persisted-filter.test.ts
+│   │       ├── poll.svelte.test.ts
 │   │       ├── poster-card.test.ts
 │   │       ├── rating-attributes.test.ts
 │   │       ├── rating-coverage-store.test.ts
@@ -510,8 +529,10 @@ phsar/
 │   │       ├── recommendation.test.ts
 │   │       ├── recommendation-dot.test.ts
 │   │       ├── recommender-audit.test.ts
+│   │       ├── registration-tokens-card.test.ts
 │   │       ├── resume-session.test.ts
 │   │       ├── return-to.test.ts
+│   │       ├── route-paths.test.ts
 │   │       ├── scroll-focus.test.ts
 │   │       ├── search-links.test.ts
 │   │       ├── search-input.test.ts
@@ -611,6 +632,7 @@ phsar/
     │   ├── test_rating_scores.py
     │   ├── test_ratings.py
     │   ├── test_recommender_settings.py
+    │   ├── test_route_paths.py
     │   ├── test_save.py
     │   ├── test_search_anime.py
     │   ├── test_search_anime_filters.py
@@ -619,6 +641,7 @@ phsar/
     │   ├── test_search_media.py
     │   ├── test_search_ranking.py
     │   ├── test_seeder.py
+    │   ├── test_server_errors.py
     │   ├── test_user_flows_endpoints.py
     │   ├── test_user_settings.py
     │   └── test_watchlist.py

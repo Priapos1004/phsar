@@ -8,7 +8,8 @@ Happy-path and dedupe tests call the dispatcher directly with a FakeJob
 because they only assert on the returned summary. The failure-mode tests
 run through the full JobWorker loop so we also pin the worker's
 classify_error → error_category contract — that's the surface the bell
-actually reads.
+actually reads. The dedupe test whose subject is the job rows themselves
+runs through the worker too.
 
 Subprocess failures use the same _pg_subprocess._default_runner seam that
 test_backup_subprocess_failures.py uses, so no real Postgres install is
@@ -142,7 +143,7 @@ async def test_backup_dispatcher_surfaces_dedupe_as_success(backup_dir, monkeypa
     """Two manual creates with no DB change between: synchronously the
     second would raise DuplicateBackupError (409). The dispatcher
     converts that into a success outcome with `deduped_against` so the
-    bell can render 'Re-confirmed existing dump' instead of a hard fail."""
+    bell can show it as a match instead of a hard fail."""
     _patch_progress(monkeypatch)
 
     async with async_session_maker() as session:
@@ -342,6 +343,35 @@ async def test_worker_does_not_bracket_maintenance_for_backup(
     assert captured_active == [False]
     refreshed = await _get_job(job_id)
     assert refreshed.status is JobStatus.succeeded
+
+
+@pytest.mark.asyncio
+async def test_worker_dedupes_a_backup_run_after_another(
+    backup_dir, tracked_jobs, monkeypatch,
+):
+    """Two backups through the worker, the second enqueued only once the first
+    has run, as two clicks in a row are. By then the first's own row is a
+    `succeeded` row in the job log the second dumps, and the second's insert has
+    moved the jobs id counter. The hash leaves both out, so the second matches."""
+    _patch_progress(monkeypatch)
+
+    worker = JobWorker()
+    worker.register_dispatcher(JobKind.backup, backup_dispatcher.backup_dispatcher)
+
+    first_id = await _enqueue_backup_job({"source": "manual"})
+    tracked_jobs.append(first_id)
+    assert await worker.dispatch_one() is True
+
+    second_id = await _enqueue_backup_job({"source": "manual"})
+    tracked_jobs.append(second_id)
+    assert await worker.dispatch_one() is True
+
+    first = await _get_job(first_id)
+    second = await _get_job(second_id)
+    assert first.status is JobStatus.succeeded
+    assert second.status is JobStatus.succeeded
+    assert second.result_summary["deduped_against"] == first.result_summary["filename"]
+    assert len(list(backup_dir.glob("phsar-*.dump"))) == 1
 
 
 # ---------------------------------------------------------------------------

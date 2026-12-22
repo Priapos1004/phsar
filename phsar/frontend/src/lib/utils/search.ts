@@ -6,6 +6,7 @@ import {
 	formatNumber,
 	formatRelationType,
 	formatMonthDay,
+	formatPaddedAirDate,
 	formatScore,
 	formatScoreWithStep,
 	watchStatusLabel,
@@ -187,6 +188,10 @@ export async function fetchMatchingAnimeUuids(filters: MediaSearchFilters): Prom
 	return api.get<string[]>('/search/anime/uuids', { params: buildSearchParams(filters) });
 }
 
+export async function fetchAnimeRanks(params: MediaSearchFilters): Promise<Record<string, number>> {
+	return api.get<Record<string, number>>('/search/anime/ranks', { params: buildSearchParams(params) });
+}
+
 // ---------------------------------------------------------------------------
 // Sort
 // ---------------------------------------------------------------------------
@@ -304,8 +309,10 @@ export function sortLine(
 		case 'announced':
 			return row.announced_at ? `Announced ${formatMonthDay(row.announced_at)}` : null;
 		case 'release':
-		case 'aired':
 			return row.sort_season ?? null;
+		case 'aired':
+			if (row.finished_on) return `Finished ${formatPaddedAirDate(row.finished_on)}`;
+			return row.airing_now ? 'Airing' : (row.sort_season ?? null);
 		case 'your_rating':
 			return row.your_rating != null ? `You: ${formatScoreWithStep(row.your_rating, ratingStep)}` : null;
 		default:

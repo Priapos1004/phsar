@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 import DismissedDecisionsSection from '#lib/components/admin/DismissedDecisionsSection.svelte';
 import { api } from '#lib/api.ts';
+import { ARM_TIMEOUT_MS } from '#lib/utils/arm.svelte.ts';
 import { createRawSnippet } from 'svelte';
 
 vi.mock('#lib/api.ts', () => ({
@@ -87,6 +88,15 @@ describe('DismissedDecisionsSection — resurface', () => {
 		expect(api.post).not.toHaveBeenCalled();
 	});
 
+	it('resurfaces nothing on a double-click', async () => {
+		renderSection();
+		await expand();
+
+		await fireEvent.click(screen.getByRole('button', { name: /resurface/i }), { detail: 1 });
+		await fireEvent.click(screen.getByRole('button', { name: /sure\?/i }), { detail: 2 });
+		expect(api.post).not.toHaveBeenCalled();
+	});
+
 	it('resurfaces on the second click, with no confirmation body', async () => {
 		renderSection();
 		await expand();
@@ -95,7 +105,9 @@ describe('DismissedDecisionsSection — resurface', () => {
 		await fireEvent.click(screen.getByRole('button', { name: /sure\?/i }));
 
 		await waitFor(() =>
-			expect(api.post).toHaveBeenCalledWith('/admin/delete-candidates/dddddddd-dddd-dddd-dddd-dddddddddddd/delete', {}),
+			expect(api.post).toHaveBeenCalledWith('/admin/delete-candidates/delete', {}, {
+				params: { uuid: 'dddddddd-dddd-dddd-dddd-dddddddddddd' },
+			}),
 		);
 		expect(api.post).toHaveBeenCalledTimes(1);
 	});
@@ -109,7 +121,7 @@ describe('DismissedDecisionsSection — resurface', () => {
 		await fireEvent.click(screen.getByRole('button', { name: /resurface/i }));
 		expect(screen.getByRole('button', { name: /sure\?/i })).toBeInTheDocument();
 
-		await vi.advanceTimersByTimeAsync(3500);
+		await vi.advanceTimersByTimeAsync(ARM_TIMEOUT_MS);
 
 		expect(screen.getByRole('button', { name: /resurface/i })).toBeInTheDocument();
 		expect(api.post).not.toHaveBeenCalled();

@@ -104,7 +104,7 @@
 			type="text"
 			bind:value={inputValue}
 			placeholder={selectedItems.length === 0 && !inputValue ? placeholder : ''}
-			class="bg-transparent text-sm text-card-foreground placeholder:text-muted-foreground focus:outline-none"
+			class="bg-transparent text-base text-card-foreground placeholder:text-muted-foreground focus:outline-none md:text-sm"
 			class:w-0={!isFocused && !inputValue && selectedItems.length > 0}
 			class:min-w-[100px]={isFocused || inputValue !== '' || selectedItems.length === 0}
 			onfocus={() => (isFocused = true)}

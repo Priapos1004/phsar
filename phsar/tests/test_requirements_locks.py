@@ -7,8 +7,11 @@ import pytest
 
 from app.services.galaxy_service import _PICKLED
 
+pytestmark = pytest.mark.nodb
+
 ROOT = Path(__file__).resolve().parents[1]
 _PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)", re.MULTILINE)
+_STEMS = sorted(p.stem for p in ROOT.glob("requirements*.in"))
 
 
 def _name(name: str) -> str:
@@ -36,7 +39,7 @@ def _asked_for(lock: str, stem: str) -> set[str]:
     return asked
 
 
-@pytest.mark.parametrize("stem", sorted(p.stem for p in ROOT.glob("requirements*.in")))
+@pytest.mark.parametrize("stem", _STEMS)
 def test_every_pin_matches_its_lock(stem):
     """Everything installs from the locks, so a pin edited, added or removed without the
     recompile its header asks for would change nothing that runs, and review would see a
@@ -50,6 +53,15 @@ def test_every_pin_matches_its_lock(stem):
     drift = {name: versions for name, versions in wanted.items() if locked.get(name) != versions}
     assert not drift, f"{stem}.txt disagrees with {stem}.in, so recompile it: {drift}"
     assert _asked_for(lock, stem) == set(wanted), f"{stem}.txt was compiled from another {stem}.in"
+
+
+@pytest.mark.parametrize("stem", _STEMS)
+def test_every_lock_holds_back_versions_under_a_week_old(stem):
+    """The hold lives only on each lock's compile command, in its header (uv.toml says why), so a
+    recompile that dropped it would pass everything else and resolve unheld from then on."""
+    lock = (ROOT / f"{stem}.txt").read_text()
+    command = next(line for line in lock.splitlines() if "uv pip compile" in line)
+    assert "--exclude-newer P7D" in command, f"{stem}.txt was compiled without the hold: {command}"
 
 
 def test_every_library_a_galaxy_fit_pickles_is_pinned():

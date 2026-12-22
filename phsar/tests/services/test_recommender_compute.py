@@ -27,6 +27,8 @@ from app.services.filter_service import chronological_media_key
 from app.services.rating_service import _rated_state
 from app.services.recommender_service import not_ranked
 
+pytestmark = pytest.mark.nodb
+
 T0 = datetime(2026, 10, 1, tzinfo=UTC).timestamp()
 DAY = rc.DAY
 NO_RATINGS = (np.zeros(0, dtype=np.int64), np.zeros(0, dtype="U9"))

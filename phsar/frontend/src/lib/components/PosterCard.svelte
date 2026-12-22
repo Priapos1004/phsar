@@ -5,12 +5,11 @@
 	// `MediaInfo`'s: behind the spoiler guard, and rated or not.
 	import RecommendationDot from '#lib/components/RecommendationDot.svelte';
 	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
-	import WatchlistBookmarkIcon from '#lib/components/WatchlistBookmarkIcon.svelte';
+	import WatchlistMarker from '#lib/components/WatchlistMarker.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { ratingCoverage } from '#lib/stores/ratingCoverage.ts';
 	import { visibleMediaSet } from '#lib/stores/spoilerVisibility.ts';
 	import { userSettings } from '#lib/stores/userSettings.ts';
-	import { watchlistAnimeColors, watchlistTags } from '#lib/stores/watchlist.ts';
 	import * as cls from '#lib/styles/classes.ts';
 	import Star from '@lucide/svelte/icons/star';
 	import type { AnimeSearchResult, MediaSearchResult } from '#lib/types/api.ts';
@@ -36,11 +35,6 @@
 	let badge = $derived(isAnimeResult(row) ? unusualAnnouncedType(row) : null);
 
 	let title = $derived(resolveTitle(row.title, row.name_eng, row.name_jap, nameLanguage));
-	let bookmarkColors = $derived.by(() => {
-		if (isAnimeResult(row)) return $watchlistAnimeColors.get(row.uuid) ?? [];
-		const tag = $watchlistTags.get(row.uuid);
-		return tag ? [tag.tag_color] : [];
-	});
 	let coverage = $derived.by(() => {
 		const tier = isAnimeResult(row) ? $ratingCoverage.get(row.uuid) : row.is_rated ? 'some' : undefined;
 		return tier ? COVERAGE_STYLE[tier] : null;
@@ -83,11 +77,7 @@
 				class="absolute top-1.5 left-1.5 block {cls.hitArea}"
 				dotClass="size-3.5 ring-2 ring-white/60 shadow"
 			/>
-			{#if bookmarkColors.length > 0}
-				<div class={cls.coverBookmark}>
-					<WatchlistBookmarkIcon colors={bookmarkColors} iconClass="size-3.5 block" />
-				</div>
-			{/if}
+			<WatchlistMarker grain={isAnimeResult(row) ? 'anime' : 'media'} uuid={row.uuid} />
 		</div>
 
 		<!-- Only the metal tiers tint the footer: they carry a text colour for it, the

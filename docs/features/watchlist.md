@@ -54,7 +54,7 @@ rating note "my take on the latest".
 ### The update form reads the target, never derives it
 
 `BulkWatchlistDialog` shows the note it is about to edit, so it needs the target. It
-reads it from `GET /watchlist/anime/{uuid}?media_uuids=…` — the anime's entries plus
+reads it from `GET /watchlist/anime?anime_uuid=…&media_uuids=…` — the anime's entries plus
 `note_target_media_uuid`. Two rules hold that together, and each one broken is the same
 failure: the box shows one entry's note and the save writes it over another's, one note
 in, one out, nothing logged.
@@ -82,7 +82,8 @@ shape on purpose.
   Its `added_at` is the entry's latest `added` in the
   [recommender's log](recommender.md#the-watchlists-history), not the row's `created_at`,
   which a remove and re-add resets, so churn the log merged away keeps the first listing. The
-  export's `watchlist_added_at` reads the same.
+  rest of the app reads an entry's date through the same `added_at()` in `watchlist_dao.py`, so
+  the page, the export and a bookmark's tooltip never disagree.
 - **Readiness inputs travel with the entries**: [readiness.md](readiness.md).
 
 ## Coupling to other subsystems

@@ -9,16 +9,19 @@ from sqlalchemy.orm import aliased, selectinload
 from app.daos.base_dao import recency_order
 from app.daos.base_mal_id_dao import MalIdDAO
 from app.daos.delete_candidate_dao import awaiting_review_mal_ids
-from app.daos.rating_dao import note_passes, rating_of, your_rating_key
-from app.daos.recommendation_dao import for_you_key, recommendation_of
+from app.daos.rating_dao import note_passes
+from app.daos.recommendation_dao import personal_sort
 from app.daos.search_filters import (
     apply_anime_having_filters,
     apply_anime_pre_filters,
     description_passes,
     fetch_search_results,
+    ranked_by,
+    sort_key,
     sort_order,
     title_match_passes,
     title_match_score,
+    top_percent_of,
     top_percents,
     weighted_mean_score_expr,
     weighted_mean_votes_expr,
@@ -29,10 +32,9 @@ from app.models.media import AIRING_STATUS_CURRENTLY_AIRING, Media, RelationType
 from app.models.media_freshness import MediaFreshness
 from app.models.media_genre import MediaGenre
 from app.models.media_studio import MediaStudio
-from app.models.ratings import Ratings
-from app.models.recommendation import Recommendation
 from app.models.user_settings import NameLanguage
 from app.schemas.media_filter_schema import (
+    ASCENDING_SORTS,
     CatalogueSearchFilters,
     SearchType,
     SortDir,
@@ -534,14 +536,7 @@ class AnimeDAO(MalIdDAO[Anime]):
         avg_score, avg_scored_by = agg_columns["avg_score"], agg_columns["avg_scored_by"]
         stmt = _filtered_anime(select(Anime.id), filters, include_ids, exclude_ids, agg_columns)
         notes = bool(query) and search_type == SearchType.RATING_NOTES
-        if sort == SortKey.YOUR_RATING or notes:
-            stmt = stmt.outerjoin(Ratings, rating_of(user_id))
-        if sort == SortKey.FOR_YOU:
-            stmt = stmt.outerjoin(Recommendation, recommendation_of(user_id, Anime.id))
-        personal, tiebreak = (
-            (your_rating_key(per_anime=True), ()) if sort == SortKey.YOUR_RATING
-            else for_you_key(per_anime=True) if sort == SortKey.FOR_YOU else (None, ())
-        )
+        stmt, personal, tiebreak = personal_sort(stmt, sort, user_id, per_anime=True, ratings=notes)
         stmt = stmt.limit(limit)
 
         if query and search_type == SearchType.TITLE:
@@ -594,3 +589,24 @@ class AnimeDAO(MalIdDAO[Anime]):
         """Every anime the filters keep, in no order: the search's own filter phase."""
         stmt = _filtered_anime(select(Anime.uuid), filters, include_ids, exclude_ids, _anime_aggregate_columns())
         return list((await db.execute(stmt)).scalars())
+
+    async def anime_ranks(
+        self,
+        db: AsyncSession,
+        filters: CatalogueSearchFilters,
+        *,
+        include_ids: set[int] | None,
+        exclude_ids: set[int],
+        sort: SortKey,
+        user_id: int,
+    ) -> dict[UUID, int]:
+        """Each anime the filters keep that `sort` has a value for, with its "Top N%" by it in
+        the sort's own direction (`top_percent_of`): the ones it has none for are left out
+        rather than ranked last, so they rank nothing."""
+        sort = ranked_by(sort, "")
+        stmt = _filtered_anime(select(Anime.uuid), filters, include_ids, exclude_ids, _anime_aggregate_columns())
+        stmt, personal, _ = personal_sort(stmt, sort, user_id, per_anime=True)
+        # The name language orders by title alone, which ranks nothing a caller would show.
+        key = sort_key(sort, NameLanguage.romaji, having=True, personal=personal)
+        top = top_percent_of(key, ascending=sort in ASCENDING_SORTS)
+        return dict((await db.execute(stmt.add_columns(top).having(key.is_not(None)))).tuples().all())

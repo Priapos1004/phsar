@@ -10,11 +10,10 @@
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import * as cls from '#lib/styles/classes.ts';
 	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
-	import WatchlistBookmarkIcon from '#lib/components/WatchlistBookmarkIcon.svelte';
+	import WatchlistMarker from '#lib/components/WatchlistMarker.svelte';
 	import { visibleMediaSet } from '#lib/stores/spoilerVisibility.ts';
-	import { watchlistTags, watchlistAnimeColors } from '#lib/stores/watchlist.ts';
 	import { ratingCoverage } from '#lib/stores/ratingCoverage.ts';
-	import { COVERAGE_STYLE } from '#lib/utils/ratingCoverage.ts';
+	import { COVERAGE_STYLE, coverageRing } from '#lib/utils/ratingCoverage.ts';
 	import type { RelationTypeSummary, MediaTypeSummary } from '#lib/types/api.ts';
 
 	interface Props {
@@ -34,6 +33,7 @@
 		relation_types?: RelationTypeSummary[] | null;
 		watchtime?: string | null;
 		imageUrl?: string | null;
+		/** In the anime view, the anime's uuid. */
 		media_uuid: string;
 		/** Media-only: the caller has rated this entry (`MediaSearchResult.is_rated`).
 		 *  The anime grain reads its tier from the coverage store instead — only the
@@ -93,14 +93,6 @@
 	let showStatus = $derived(airing_status === 'Not yet aired' || airing_status === 'Currently Airing' || has_upcoming);
 	// Spoiler: anime cards are always visible; media cards check the frontier store
 	let isCoverVisible = $derived(info_type === 'anime' || $visibleMediaSet.has(media_uuid));
-	// Watchlist indicator colors: a media card maps to its single tag; an anime card
-	// aggregates its watchlisted media's distinct tag colors (solid, or a gradient when
-	// it spans tags). Empty → no bookmark.
-	let watchlistColors = $derived(
-		info_type === 'media'
-			? ($watchlistTags.get(media_uuid) ? [$watchlistTags.get(media_uuid)!.tag_color] : [])
-			: ($watchlistAnimeColors.get(media_uuid) ?? [])
-	);
 	// Rated-coverage marking. An anime card shows how much of the anime is rated (the
 	// store is keyed by anime uuid, which is what `media_uuid` holds in that view);
 	// a media card is binary, so it only ever reaches the base tier.
@@ -108,12 +100,7 @@
 		const tier = info_type === 'anime' ? $ratingCoverage.get(media_uuid) : is_rated ? 'some' : undefined;
 		return tier ? COVERAGE_STYLE[tier] : null;
 	});
-	let coverageRing = $derived(
-		coverage
-			? `box-shadow:0 0 0 2px ${coverage.edge}` +
-				(coverage.hairline ? `, 0 0 0 3.5px ${coverage.hairline}` : '')
-			: undefined
-	);
+	let ringStyle = $derived(coverage ? `box-shadow:${coverageRing(coverage)}` : undefined);
 </script>
 
 {#snippet completeBadge(placement: string)}
@@ -148,20 +135,10 @@
 	<!-- An inline box-shadow, which beats Card.Root's own `ring-1` utility
 	     (Tailwind implements a ring as a box-shadow too) — deliberately, since
 	     that ring is static and nothing animates it. -->
-	<Card.Root class="relative h-full bg-card/80 backdrop-blur" style={coverageRing}>
+	<Card.Root class="relative h-full bg-card/80 backdrop-blur" style={ringStyle}>
 		{#if coverage}
-			<!--
-				The band that carries the tier, inside the crisp ring: two mask layers,
-				one fading in from the left and right edges and one from top and bottom.
-				`mask-composite` defaults to `add`, so their union hugs all four edges and
-				falls off toward the middle of the card, strongest in the corners.
-
-				Held opaque for the outer slice rather than fading both ways — a band
-				soft on both sides reads as a glow rather than as an edge.
-
-				Named rather than aria-hidden: the band is the only thing carrying the
-				coverage state on a search card.
-			-->
+			<!-- Named rather than aria-hidden: the band is the only thing carrying the
+			     coverage state on a search card. -->
 			<div
 				class="coverage-band"
 				style:background={coverage.band}
@@ -216,9 +193,7 @@
 							{/if}
 						</div>
 					</div>
-					{#if watchlistColors.length}
-						<WatchlistBookmarkIcon colors={watchlistColors} iconClass="w-5 h-5" />
-					{/if}
+					<WatchlistMarker grain={info_type} uuid={media_uuid} class="relative" iconClass="w-5 h-5" />
 				</div>
 
 				{#if media_type || relation_type || media_types?.length || relation_types?.length || genres?.length}
@@ -283,21 +258,3 @@
 		</Card.Content>
 	</Card.Root>
 </a>
-
-<style>
-	.coverage-band {
-		position: absolute;
-		inset: 0;
-		pointer-events: none;
-		border-radius: inherit;
-		--band-w: 11px;
-		--band-solid: calc(var(--band-w) * 0.3);
-		/* Named once: the falloff shape is one edit, not four in lockstep. */
-		--band-stops: #000 0, #000 var(--band-solid), transparent var(--band-w),
-			transparent calc(100% - var(--band-w)), #000 calc(100% - var(--band-solid)), #000 100%;
-		--band-mask: linear-gradient(to right, var(--band-stops)),
-			linear-gradient(to bottom, var(--band-stops));
-		-webkit-mask-image: var(--band-mask);
-		mask-image: var(--band-mask);
-	}
-</style>

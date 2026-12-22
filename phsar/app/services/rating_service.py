@@ -16,6 +16,7 @@ from app.models.ratings import Ratings, WatchStatus
 from app.schemas.media_filter_schema import RatedState
 from app.schemas.rating_schema import (
     AnimeRatingCoverage,
+    MediaRating,
     RatingAttributes,
     RatingBulkCreate,
     RatingCreate,
@@ -149,11 +150,13 @@ async def upsert_rating(db: AsyncSession, user_id: int, media_uuid: UUID, data: 
     return (await _ratings_to_out(db, user_id, [rating]))[0]
 
 
-async def get_rating_for_media(db: AsyncSession, user_id: int, media_uuid: UUID) -> RatingOut:
+async def get_rating_for_media(db: AsyncSession, user_id: int, media_uuid: UUID) -> MediaRating:
     rating = await rating_dao.get_by_media_uuid_and_user(db, media_uuid, user_id)
-    if not rating:
-        raise RatingNotFoundError(str(media_uuid))
-    return (await _ratings_to_out(db, user_id, [rating]))[0]
+    if rating is None:
+        # A miss is either unrated (null) or an unknown media, which still 404s.
+        await media_service.resolve_media_uuids(db, [media_uuid])
+        return MediaRating(rating=None)
+    return MediaRating(rating=(await _ratings_to_out(db, user_id, [rating]))[0])
 
 
 async def get_user_ratings(

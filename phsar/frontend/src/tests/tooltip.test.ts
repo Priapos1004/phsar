@@ -29,6 +29,16 @@ describe('Tooltip, children mode', () => {
 		await vi.waitFor(() => expect(isOpen()).toBe(false));
 	});
 
+	it('draws no bubble with nothing to say, so a tip can be for one state only', async () => {
+		render(Tooltip, { children: label });
+
+		await tap('touch');
+		await vi.waitFor(() => expect(trigger().getAttribute('data-state')).not.toBe('closed'));
+		// Open, so an empty frame would be in the document by now.
+		await new Promise((r) => setTimeout(r, 50));
+		expect(document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
+	});
+
 	it('stays open when the lifted finger leaves the trigger', async () => {
 		render(Tooltip, { text: 'The definition', children: label });
 
@@ -78,5 +88,29 @@ describe('Tooltip, inside a link', () => {
 
 		expect(await tap('touch', screen.getByRole('button', { name: 'Act' }))).toBe(true);
 		expect(onact).toHaveBeenCalledOnce();
+	});
+});
+
+describe('Tooltip, trigger mode', () => {
+	const act = () => screen.getByRole('button', { name: 'Act' });
+	const actionOpen = () => screen.queryAllByText('The action').length > 0;
+
+	it('a click closes it, so the tip never hides what the click did', async () => {
+		render(TooltipLinkTest);
+		await fireEvent.focus(act());
+		await vi.waitFor(() => expect(actionOpen()).toBe(true));
+
+		await tap('mouse', act());
+		await vi.waitFor(() => expect(actionOpen()).toBe(false));
+	});
+
+	it('with keepOpenOnClick, it stays open over the click', async () => {
+		render(TooltipLinkTest, { keepOpenOnClick: true });
+		await fireEvent.focus(act());
+		await vi.waitFor(() => expect(actionOpen()).toBe(true));
+
+		await tap('mouse', act());
+		await new Promise((r) => setTimeout(r, 50));
+		expect(actionOpen()).toBe(true);
 	});
 });

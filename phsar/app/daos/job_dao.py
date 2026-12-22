@@ -74,8 +74,7 @@ class JobDAO(BaseDAO[Job]):
     ) -> Job | None:
         """Same as get_by_uuid but eager-loads requested_by + parent so
         the admin detail builder can read both without a lazy-raise
-        fault. Worth its own method because the bell's /jobs/{uuid} path
-        deliberately stays lighter.
+        fault.
 
         `populate_existing` because this is the endpoint that must return
         the summary WHOLE: if `list_admin_paginated` has already run in

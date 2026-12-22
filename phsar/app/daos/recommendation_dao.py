@@ -22,6 +22,7 @@ from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.daos.base_dao import BaseDAO
+from app.daos.rating_dao import rating_of, your_rating_key
 from app.daos.search_filters import (
     MAIN_STORY,
     SEASON_KEY,
@@ -58,6 +59,7 @@ from app.models.users import Users
 from app.models.watch_event import WatchEvent
 from app.models.watchlist import Watchlist
 from app.models.watchlist_event import WatchlistEvent
+from app.schemas.media_filter_schema import SortKey
 from app.services.recommender_compute import FAMILY, Line, MediaRow, StarRow, Tile
 
 # A recommender genre set is the anime's genres and themes, the tags the app lists together.
@@ -113,6 +115,23 @@ def for_you_key(*, per_anime: bool) -> tuple:
         return func.min(Recommendation.rank), ()
     ranked = Recommendation.rank.is_not(None)
     return Recommendation.rank, (case((ranked, SEASON_KEY)).asc().nulls_last(), case((ranked, Media.mal_id)).asc())
+
+
+def personal_sort(
+    stmt, sort: SortKey, user_id: int, *, per_anime: bool, ratings: bool = False,
+) -> tuple[Any, Any, tuple]:
+    """`stmt` joined onto the caller's own rows a personal sort orders by — and onto their
+    ratings whenever `ratings` asks, as a notes search does — with the sort's key and the ties
+    it breaks first (`sort_order`'s `personal` and `tiebreak`), per anime or per media; every
+    other sort has no key."""
+    if sort == SortKey.YOUR_RATING or ratings:
+        stmt = stmt.outerjoin(Ratings, rating_of(user_id))
+    if sort == SortKey.YOUR_RATING:
+        return stmt, your_rating_key(per_anime=per_anime), ()
+    if sort == SortKey.FOR_YOU:
+        anime_id = Anime.id if per_anime else Media.anime_id
+        return stmt.outerjoin(Recommendation, recommendation_of(user_id, anime_id)), *for_you_key(per_anime=per_anime)
+    return stmt, None, ()
 
 
 # `inputs`' columns the catalogue moves, the anime-id sums with a merge or a split: `recommender_service._key`.

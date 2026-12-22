@@ -13,6 +13,8 @@ import pytest
 from app.services import progress_reporter as pr_module
 from app.services.progress_reporter import ProgressReporter
 
+pytestmark = pytest.mark.nodb
+
 
 @pytest.fixture(autouse=True)
 def _patch_persistence(monkeypatch):

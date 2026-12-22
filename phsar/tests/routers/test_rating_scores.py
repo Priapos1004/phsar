@@ -49,12 +49,12 @@ async def test_rating_scores_returns_compact_items(client, user_auth_headers, ra
     media_a = rated_media_two_anime["media_a"]
     media_b = rated_media_two_anime["media_b"]
     await client.put(
-        f"/ratings/media/{media_a.uuid}",
+        f"/ratings/media?media_uuid={media_a.uuid}",
         json={"rating": 8.0, "watch_status": "completed", "pace": "normal"},
         headers=user_auth_headers,
     )
     await client.put(
-        f"/ratings/media/{media_b.uuid}",
+        f"/ratings/media?media_uuid={media_b.uuid}",
         json={"rating": 6.0, "watch_status": "completed"},
         headers=user_auth_headers,
     )

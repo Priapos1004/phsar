@@ -117,20 +117,13 @@ vi.mock('#lib/stores/auth.ts', async () => {
 	return { token: writable<string | null>(null) };
 });
 
-vi.mock('#lib/api.ts', () => {
-	class ApiError extends Error {
-		status: number;
-		detail: string;
-		constructor(status: number, detail: string) {
-			super(detail);
-			this.status = status;
-			this.detail = detail;
-		}
-	}
-	return { api: { post: apiPost }, ApiError };
-});
+vi.mock('#lib/api.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/api.ts')>()),
+	api: { post: apiPost },
+}));
 
 import SessionTimeoutBanner from '#lib/components/SessionTimeoutBanner.svelte';
+import { READ_TIMEOUT_MS } from '#lib/api.ts';
 
 const START = 1_700_000_000_000;
 // Full token lifetime — matches the backend ACCESS_TOKEN_EXPIRE_MINUTES=10.
@@ -192,7 +185,9 @@ describe('SessionTimeoutBanner', () => {
 		flushSync();
 
 		expect(apiPost).toHaveBeenCalledTimes(1);
-		expect(apiPost).toHaveBeenCalledWith('/auth/refresh');
+		expect(apiPost).toHaveBeenCalledWith('/auth/refresh', undefined, {
+			timeoutMs: READ_TIMEOUT_MS,
+		});
 		expect(onExpire).not.toHaveBeenCalled();
 		expect(screen.queryByText(/signed out in/i)).not.toBeInTheDocument();
 	});
@@ -244,5 +239,21 @@ describe('SessionTimeoutBanner', () => {
 		// Settle the in-flight refresh so nothing dangles past the test.
 		settle({ access_token: tokenRemaining(LIFETIME_MS) });
 		await vi.advanceTimersByTimeAsync(0);
+	});
+
+	it('retries a refresh that timed out on the next tick, rather than signing out', async () => {
+		const onExpire = vi.fn();
+		await setToken(tokenRemaining(LIFETIME_MS));
+		apiPost.mockImplementation(async () => ({ access_token: tokenRemaining(LIFETIME_MS) }));
+		apiPost.mockRejectedValueOnce(new DOMException('', 'TimeoutError'));
+		render(SessionTimeoutBanner, { props: { onExpire } });
+
+		await vi.advanceTimersByTimeAsync(TO_WARN_MS);
+		window.dispatchEvent(new Event('mousedown'));
+		await vi.advanceTimersByTimeAsync(2_500);
+		flushSync();
+
+		expect(apiPost).toHaveBeenCalledTimes(2);
+		expect(onExpire).not.toHaveBeenCalled();
 	});
 });

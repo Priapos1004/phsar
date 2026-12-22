@@ -66,17 +66,42 @@ Read-only: report findings, never edit — the caller applies them.
 - **Missing Domain Logic**: Business rules implemented in wrong layer or missing
 - **Regulatory Compliance**: Missing checks for legal/regulatory requirements
 
+## Check what the change claims
+
+Comments, docstrings, docs, test names and the change description each claim what
+the code does. Check every claim the change adds against the code: where they
+disagree, one of them is wrong, and that is a finding. Say which. A comment beside
+new code says what its author intended; never pass code as sound because its comment
+says it is. A claim in `compound-docs/` is a dated record: check only what it says
+about the code as it stands.
+
+## Check that each new test guards what it names
+
+If the change adds or alters a test, read `.claude/rules/tests.md`: it sets the bar a
+test has to meet and records how tests here pass for the wrong reason. You can't run
+the sabotage it asks for, so reason it through: for each such test, name the smallest
+break of the behaviour it names and work out whether the test would then fail. If it
+would still pass, that is a finding.
+
+## Library and framework behaviour
+
+A finding that rests on how a library or framework behaves cites where you read
+that behaviour: its installed source, its docs, or a test in this repo that
+exercises it. Code elsewhere in the repo that already runs the same pattern is
+evidence against the finding. Without a source, mark the finding **unverified**
+and rate it no higher than 75, whatever the bands below say.
+
 ## Confidence Scoring
 
-Rate each finding 0-100:
+Rate each finding 0-100. Its band sets its severity:
 
-- **0-25**: Nitpick or preference, functionality works
-- **26-50**: Minor issue, edge case with low probability
-- **51-75**: Clear functional gap, should be addressed
-- **76-90**: Significant correctness or completeness issue
-- **91-100**: Critical bug or missing core functionality
-
-**Only report issues with confidence >= 70**
+- **91-100**, CRITICAL: Critical bug or missing core functionality
+- **76-90**, HIGH: wrong behaviour a user meets in normal use (including something
+  that worked before the change and doesn't after it), lost or corrupted data, or a
+  state that doesn't recover on its own
+- **51-75**, MEDIUM: Clear functional gap, should be addressed
+- **30-50**, LOW: Minor issue, edge case with low probability
+- **0-29**: Nitpick or preference, functionality works
 
 ## Output Format
 
@@ -90,9 +115,9 @@ For each finding:
 - **Problem**: What functional requirement is violated or missing
 - **Expected Behavior**: What should happen
 - **Current Behavior**: What actually happens
-- **Fix**: Specific code changes needed
+- **Fix**: Specific code changes needed, checked against the code they change
 ```
 
-Group by severity: CRITICAL (91-100), HIGH (76-90), MEDIUM (70-75).
+Group by severity, highest first. Give each finding below 30 one line under **Below 30**.
 
 If code is functionally sound, confirm what requirements are met and what was verified.

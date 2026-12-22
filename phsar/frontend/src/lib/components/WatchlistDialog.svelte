@@ -1,5 +1,6 @@
 <script lang="ts">
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import ArmTextButton from '#lib/components/ArmTextButton.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Label } from '#lib/components/ui/label/index.ts';
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
@@ -11,7 +12,8 @@
 	import { pushToast } from '#lib/stores/toast.ts';
 	import WatchlistTagSelect from '#lib/components/WatchlistTagSelect.svelte';
 	import PriorityPicker from '#lib/components/PriorityPicker.svelte';
-	import type { WatchlistOut } from '#lib/types/api.ts';
+	import { Arm } from '#lib/utils/arm.svelte.ts';
+	import type { MediaWatchlistEntry, WatchlistOut } from '#lib/types/api.ts';
 
 	interface Props {
 		open: boolean;
@@ -31,6 +33,7 @@
 	let loading = $state(false);
 	let saving = $state(false);
 	let removing = $state(false);
+	const removeArm = new Arm();
 	let error = $state('');
 
 	let defaultTagUuid = $derived($tags.find((t) => t.is_default)?.uuid);
@@ -48,26 +51,22 @@
 	// stored priority/note/tag and a fresh add shows the defaults.
 	$effect(() => {
 		if (open) loadEntry();
+		else removeArm.disarm();
 	});
 
 	async function loadEntry() {
 		loading = true;
 		error = '';
 		try {
-			const entry = await api.get<WatchlistOut>(`/watchlist/media/${mediaUuid}`);
+			const { entry } = await api.get<MediaWatchlistEntry>('/watchlist/media', {
+				params: { media_uuid: mediaUuid },
+			});
 			existing = entry;
-			priority = entry.priority;
-			note = entry.note ?? '';
-			tagUuid = entry.tag.uuid;
+			priority = entry?.priority ?? 3;
+			note = entry?.note ?? '';
+			tagUuid = entry?.tag.uuid ?? defaultTagUuid;
 		} catch (err) {
-			if (err instanceof ApiError && err.status === 404) {
-				existing = null;
-				priority = 3;
-				note = '';
-				tagUuid = defaultTagUuid;
-			} else {
-				error = err instanceof ApiError ? err.detail : 'Failed to load watchlist entry';
-			}
+			error = err instanceof ApiError ? err.detail : 'Failed to load watchlist entry';
 		} finally {
 			loading = false;
 		}
@@ -81,11 +80,11 @@
 		saving = true;
 		error = '';
 		try {
-			await api.put<WatchlistOut>(`/watchlist/media/${mediaUuid}`, {
-				tag_uuid: tagUuid,
-				priority,
-				note: note.trim() || null,
-			});
+			await api.put<WatchlistOut>(
+				'/watchlist/media',
+				{ tag_uuid: tagUuid, priority, note: note.trim() || null },
+				{ params: { media_uuid: mediaUuid } },
+			);
 			await refreshWatchlist();
 			pushToast(existing ? 'Watchlist updated' : 'Added to watchlist', 'success');
 			onChanged?.();
@@ -101,7 +100,7 @@
 		removing = true;
 		error = '';
 		try {
-			await api.del(`/watchlist/media/${mediaUuid}`);
+			await api.del('/watchlist/media', { params: { media_uuid: mediaUuid } });
 			await refreshWatchlist();
 			pushToast('Removed from watchlist', 'success');
 			onChanged?.();
@@ -155,10 +154,16 @@
 					{saving ? 'Saving…' : existing ? 'Update' : 'Add'}
 				</Button>
 				{#if existing}
-					<Button variant="destructive" onclick={handleRemove} disabled={saving || removing}>
-						<Trash class="size-4 mr-1.5" />
-						{removing ? 'Removing…' : 'Remove'}
-					</Button>
+					<ArmTextButton
+						arm={removeArm}
+						key="remove"
+						icon={Trash}
+						label="Remove"
+						busyLabel="Removing…"
+						busy={removing}
+						disabled={saving || removing}
+						onconfirm={() => void handleRemove()}
+					/>
 				{/if}
 			</div>
 		</div>

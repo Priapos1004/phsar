@@ -28,6 +28,7 @@
 
 	let active = $derived(activeTab(page.url, TABS, DEFAULT_TAB));
 	let jobsVisible = $derived(active === 'jobs');
+	let backupsVisible = $derived(active === 'backups');
 
 	onMount(() => {
 		if (getUserRole() !== 'admin') goto('/');
@@ -51,7 +52,7 @@
 		 A one-off fetch is what that trade buys; a *repeating* one is not covered
 		 by it, because a hidden tab polling forever costs the whole session rather
 		 than one paint. So anything on a timer takes `visible` and stops when it
-		 isn't the active tab — AdminJobsLogTab is the one that does today. -->
+		 isn't the active tab. -->
 	<div class:hidden={active !== 'overview'}>
 		<AdminOverviewTab />
 	</div>
@@ -73,7 +74,7 @@
 	<div class:hidden={active !== 'completion'}>
 		<CompletionStatusCard />
 	</div>
-	<div class:hidden={active !== 'backups'}>
-		<BackupsCard />
+	<div class:hidden={!backupsVisible}>
+		<BackupsCard visible={backupsVisible} />
 	</div>
 </div>

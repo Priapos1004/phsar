@@ -34,7 +34,7 @@ function entry(media_uuid: string, priority: number, note: string | null): Watch
 	return watchlistOut({ media_uuid, priority, note, anime_uuid: ANIME });
 }
 
-/** The GET /watchlist/anime/{uuid} payload: rows plus the server-named note target. */
+/** The GET /watchlist/anime payload: rows plus the server-named note target. */
 function payload(
 	entries: WatchlistOut[],
 	noteTarget: string = entries[0]?.media_uuid ?? M1
@@ -195,5 +195,25 @@ describe('BulkWatchlistDialog — update mode', () => {
 		land(payload([entry(M1, 1, null)]));
 		await waitFor(() => expect(screen.getByRole('dialog')).not.toHaveClass('invisible'));
 		expect(screen.getByText('Update watchlist entry')).toBeTruthy();
+	});
+});
+
+describe('BulkWatchlistDialog — remove', () => {
+	beforeEach(() => {
+		vi.mocked(api.get).mockReset();
+		tags.set([WATCHLIST_TAG]);
+	});
+
+	it('removes the entries only on a second click, once armed', async () => {
+		const onRemove = vi.fn().mockResolvedValue(undefined);
+		vi.mocked(api.get).mockResolvedValue(payload([entry(M1, 1, null), entry(M2, 1, null)]));
+		render(BulkWatchlistDialog, { props: { open: true, mediaUuids: [M1, M2], animeUuid: ANIME, onRemove } });
+		await waitFor(() => expect(screen.getByRole('button', { name: /^Remove 2/ })).toBeInTheDocument());
+
+		await fireEvent.click(screen.getByRole('button', { name: /^Remove 2/ }));
+		expect(onRemove).not.toHaveBeenCalled();
+
+		await fireEvent.click(screen.getByRole('button', { name: /sure\?/i }));
+		expect(onRemove).toHaveBeenCalledOnce();
 	});
 });

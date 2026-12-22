@@ -20,7 +20,6 @@ from app.core.config import settings
 from app.core.job_versions import JOB_KIND_VERSIONS
 from app.daos.job_dao import JobDAO
 from app.models.job import JobKind, JobStatus
-from app.models.users import RoleType
 
 dao = JobDAO()
 
@@ -309,50 +308,3 @@ async def test_list_my_jobs_returns_only_my_jobs(client, user_auth_headers):
     jobs = resp.json()
     assert len(jobs) == 2
     assert {j["payload"]["query"] for j in jobs} == {a, b}
-
-
-async def test_get_job_owner_can_read(client, user_auth_headers):
-    create_resp = await client.post(
-        "/jobs/scrape",
-        json={"query": _q()},
-        headers=user_auth_headers,
-    )
-    uuid_ = create_resp.json()["uuid"]
-
-    resp = await client.get(f"/jobs/{uuid_}", headers=user_auth_headers)
-    assert resp.status_code == 200
-    assert resp.json()["uuid"] == uuid_
-
-
-async def test_get_job_other_user_blocked(client, user_auth_headers, make_auth_user):
-    """A different normal user cannot read someone else's job."""
-    create_resp = await client.post(
-        "/jobs/scrape",
-        json={"query": _q()},
-        headers=user_auth_headers,
-    )
-    uuid_ = create_resp.json()["uuid"]
-
-    other_headers = await make_auth_user("otheruser", "otherpass", RoleType.User)
-    resp = await client.get(f"/jobs/{uuid_}", headers=other_headers)
-    assert resp.status_code == 403
-
-
-async def test_get_job_admin_can_read_any(client, user_auth_headers, admin_auth_headers):
-    create_resp = await client.post(
-        "/jobs/scrape",
-        json={"query": _q()},
-        headers=user_auth_headers,
-    )
-    uuid_ = create_resp.json()["uuid"]
-
-    resp = await client.get(f"/jobs/{uuid_}", headers=admin_auth_headers)
-    assert resp.status_code == 200
-
-
-async def test_get_job_unknown_uuid_404(client, user_auth_headers):
-    resp = await client.get(
-        "/jobs/00000000-0000-0000-0000-000000000000",
-        headers=user_auth_headers,
-    )
-    assert resp.status_code == 404

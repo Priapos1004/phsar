@@ -23,7 +23,7 @@
 	const withFocus = (base: string) => hrefWithFocus(base, focus);
 
 	let target = $derived.by(() => {
-		if (fromParam === 'job' && jobUuid) return { href: `/admin/jobs/${jobUuid}`, label: 'Back to job' };
+		if (fromParam === 'job' && jobUuid) return { href: `/admin/jobs?uuid=${jobUuid}`, label: 'Back to job' };
 		if (fromParam === 'completion') return { href: '/admin?tab=completion', label: 'Back to completion' };
 		if (fromParam === 'curation') return { href: '/admin?tab=curation', label: 'Back to curation' };
 		if (fromParam === 'ratings') return { href: withFocus('/ratings'), label: 'Back to ratings' };

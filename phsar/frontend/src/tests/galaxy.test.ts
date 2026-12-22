@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
 	COVER_ASPECT,
 	COVER_SPAN,
+	MIN_SPAN,
+	clampZoom,
 	coverCrop,
 	coverSize,
 	dailyPicks,
@@ -13,10 +15,12 @@ import {
 	spreadLabels,
 	nebulaPixels,
 	packCovers,
+	personal,
 	sectorHues,
 	shownGroup,
 	soleRegions,
-	type MapWindow
+	type MapWindow,
+	type Windows
 } from '#lib/utils/galaxy.ts';
 import type { GalaxySector, GalaxyStar } from '#lib/types/api.ts';
 
@@ -177,6 +181,43 @@ describe('evenWindows', () => {
 			[10, 40],
 			[50, 80]
 		]);
+	});
+});
+
+describe('clampZoom', () => {
+	const zoom = (x: number, y: number, span: number): Windows => [
+		[x, x + span],
+		[y, y + span]
+	];
+
+	it('holds the view still on a zoom-in at the deepest zoom', () => {
+		const last = zoom(40, 30, MIN_SPAN);
+		expect(clampZoom(last, zoom(41, 31, MIN_SPAN * 0.8))).toEqual(last);
+	});
+
+	it('stops a zoom that crosses the deepest zoom there, around the same point', () => {
+		// From 10 to 2 around the point 42, off both windows' centres, so a clamp around
+		// either centre fails: at MIN_SPAN the point still sits a fifth of the way in.
+		const last = zoom(40, 40, 10);
+		const held = clampZoom(last, zoom(41.6, 41.6, 2))!;
+		for (const [lo, hi] of held) {
+			expect(lo).toBeCloseTo(41.5);
+			expect(hi).toBeCloseTo(44);
+		}
+		// What it returns is the limit itself, or the handler would hold it again, forever.
+		expect(clampZoom(last, held)).toBeNull();
+		expect(clampZoom(last, zoom(41.6, 41.6, MIN_SPAN - 1e-12))).toBeNull();
+	});
+
+	it('leaves a zoom that stays above the deepest zoom to ECharts', () => {
+		expect(clampZoom(zoom(40, 40, 10), zoom(42, 42, 6))).toBeNull();
+	});
+});
+
+describe('personal', () => {
+	it("takes the rankings by the viewer's own data and My progress, nothing else", () => {
+		expect((['mine', 'your_rating', 'for_you'] as const).map(personal)).toEqual([true, true, true]);
+		expect((['sector', 'top_rated', 'popularity', 'added', 'aired'] as const).map(personal)).toEqual([false, false, false, false, false]);
 	});
 });
 

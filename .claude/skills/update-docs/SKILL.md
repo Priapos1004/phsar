@@ -11,13 +11,13 @@ Review what changed in the current work session and update all affected document
 
 ### 1. `CLAUDE.md` (root)
 **Purpose:** Claude Code project instructions — architecture, commands, patterns, config, key conventions.
-**When to update:** Structural/architectural changes (new layers, new routers, new services, changed dependency flow, new config keys, new commands, changed patterns).
+**When to update:** Structural/architectural changes (new layers, new routers, new services, changed dependency flow, new commands, changed patterns).
 **Be careful:**
 - This is the primary onboarding doc for Claude Code — keep it accurate and concise.
 - Don't bloat sections with implementation details; describe patterns, not individual functions.
 - Update the "Architecture" subsections when new directories/layers are added.
 - Update "Commands" when new scripts, CLI commands, or workflows are introduced.
-- Update "Configuration" when new env vars are added.
+- Update "Configuration" when a required env var is added; every other setting is documented in its settings file (4b) alone.
 
 ### 1b. `docs/features/*.md` — how each subsystem works TODAY
 **Purpose:** One doc per subsystem, spanning the modules it touches. The index table in root `CLAUDE.md` is the list — read it rather than assuming which subsystems have one.
@@ -50,15 +50,20 @@ Review what changed in the current work session and update all affected document
 - Don't duplicate content from `phsar/README.md`; this file points there for app-specific setup.
 
 ### 4. `phsar/README.md`
-**Purpose:** Webapp-specific README — folder structure tree, env vars, alembic, running the app.
-**When to update:** Files/directories added or removed, env var changes, new setup steps.
+**Purpose:** Webapp-specific README — folder structure tree, env setup, alembic, running the app.
+**When to update:** Files/directories added or removed, new setup steps.
 **Be careful:**
 - **The folder structure tree must reflect the working state of the repo** — include files that exist when actively developing (`.env`, `claude related files`, `alembic/versions/*.py`, as a collapsed entry, etc.), not just what git tracks. This shows users what the repo looks like when everything is set up correctly.
 - **Always re-list the directory before assuming nothing changed.** Run `tree -L 4 -I 'node_modules|__pycache__|.svelte-kit|venv|.git|build|.pytest_cache|backups|st-cache'` (or `find phsar -type f -not -path '*/\.*' -not -path '*/node_modules/*' -not -path '*/__pycache__/*' -not -path '*/.svelte-kit/*' | sort` if `tree` isn't installed) and diff the output against the tree in `phsar/README.md`. New `.svelte`, `.ts`, `.py` files, or new directories under `lib/components/`, `lib/utils/`, `routes/`, `app/services/`, `app/daos/`, `app/models/`, `app/routers/`, `app/seeders/` are the usual additions. **Never assume "no folder structure changes" without re-listing.**
 - To regenerate the tree: inspect the actual directory structure, then manually compose the tree maintaining the existing style (collapse `ui/` subdirectories, collapse `alembic/versions/`, show key config files).
 - **The database diagram is generated, never composed** — `/ship-block`'s lint step rewrites it.
-- Update env var documentation when new vars are added to `config.py`.
 - Keep the alembic instructions current with any migration workflow changes.
+
+### 4b. `phsar/.env.example`, `phsar/frontend/src/env.ts` — the settings files
+**Purpose:** The single list of settings, backend and frontend: what each does and why it defaults to that value.
+**When to update:** A setting is added, removed or renamed, or its default changes.
+**Be careful:**
+- Where an entry stops and its feature doc starts: [docs.md](../../rules/docs.md), "Where a fact belongs".
 
 ### 5. `phsar/frontend/USER_FLOWS.md`
 **Purpose:** User-facing behavior specification — serves as test spec for frontend behavior.

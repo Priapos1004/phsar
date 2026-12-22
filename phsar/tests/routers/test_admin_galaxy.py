@@ -1,4 +1,4 @@
-"""POST /admin/galaxy/rebuild and PATCH /admin/galaxy/groups/{uuid} — the admin's
+"""POST /admin/galaxy/rebuild and PATCH /admin/galaxy/groups — the admin's
 handles on the map: refit it now, and give a sector or region a hand name."""
 
 from uuid import uuid4
@@ -43,7 +43,7 @@ async def test_rebuild_wants_the_admin_username_typed(client, db_session, admin_
 
 async def test_only_an_admin_rebuilds_or_renames(client, user_auth_headers, sector):
     assert (await client.post(REBUILD, headers=user_auth_headers)).status_code == 403
-    resp = await client.patch(f"/admin/galaxy/groups/{sector.uuid}", json={"name": "Mine"}, headers=user_auth_headers)
+    resp = await client.patch(f"/admin/galaxy/groups?group_uuid={sector.uuid}", json={"name": "Mine"}, headers=user_auth_headers)
     assert resp.status_code == 403
 
 
@@ -53,7 +53,7 @@ async def test_only_an_admin_rebuilds_or_renames(client, user_auth_headers, sect
     (None, None),
 ])
 async def test_rename_sets_or_clears_the_hand_name(client, db_session, admin_auth_headers, sector, sent, stored):
-    resp = await client.patch(f"/admin/galaxy/groups/{sector.uuid}", json={"name": sent}, headers=admin_auth_headers)
+    resp = await client.patch(f"/admin/galaxy/groups?group_uuid={sector.uuid}", json={"name": sent}, headers=admin_auth_headers)
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"uuid": str(sector.uuid), "name": stored, "auto_name": "Isekai · Light Novel"}
     await db_session.refresh(sector)
@@ -61,7 +61,7 @@ async def test_rename_sets_or_clears_the_hand_name(client, db_session, admin_aut
 
 
 async def test_rename_rejects_an_unknown_group_and_an_overlong_name(client, admin_auth_headers, sector):
-    resp = await client.patch(f"/admin/galaxy/groups/{uuid4()}", json={"name": "X"}, headers=admin_auth_headers)
+    resp = await client.patch(f"/admin/galaxy/groups?group_uuid={uuid4()}", json={"name": "X"}, headers=admin_auth_headers)
     assert resp.status_code == 404
-    resp = await client.patch(f"/admin/galaxy/groups/{sector.uuid}", json={"name": "x" * 61}, headers=admin_auth_headers)
+    resp = await client.patch(f"/admin/galaxy/groups?group_uuid={sector.uuid}", json={"name": "x" * 61}, headers=admin_auth_headers)
     assert resp.status_code == 422

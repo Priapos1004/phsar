@@ -32,7 +32,7 @@ async def rebuild_galaxy(
     )
 
 
-@router.patch("/groups/{group_uuid}", response_model=galaxy_schema.GalaxyGroupOut)
+@router.patch("/groups", response_model=galaxy_schema.GalaxyGroupOut)
 async def rename_galaxy_group(
     group_uuid: UUID,
     data: galaxy_schema.GalaxyGroupRename,

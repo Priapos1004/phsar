@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 import CompletionStatusCard from '#lib/components/admin/CompletionStatusCard.svelte';
 import { api } from '#lib/api.ts';
 import { fetchAnimeSearchResults } from '#lib/utils/search.ts';
-import type { FinishedAnimeItem } from '#lib/types/api.ts';
+import type { AnimeSearchResult, FinishedAnimeItem } from '#lib/types/api.ts';
 
 vi.mock('#lib/api.ts', () => ({
 	api: { get: vi.fn(), post: vi.fn(), del: vi.fn() },
@@ -57,7 +57,38 @@ describe('CompletionStatusCard', () => {
 		expect(api.del).not.toHaveBeenCalled();
 
 		// The armed button now asks for confirmation; the second click removes.
-		await fireEvent.click(screen.getByLabelText('Confirm removal of story-complete flag'));
-		expect(api.del).toHaveBeenCalledWith(`/admin/finished-anime/${ANIME_UUID}`);
+		await fireEvent.click(screen.getByLabelText('Confirm: Remove story-complete flag'));
+		expect(api.del).toHaveBeenCalledWith('/admin/finished-anime', {
+			params: { anime_uuid: ANIME_UUID },
+		});
+	});
+
+	it("keeps the latest query's results when an earlier query answers last", async () => {
+		const hit = (uuid: string, title: string) =>
+			({ uuid, title, name_eng: null, name_jap: null, cover_image: null }) as unknown as AnimeSearchResult;
+		let answerFirst!: (rows: AnimeSearchResult[]) => void;
+		vi.mocked(fetchAnimeSearchResults)
+			.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+			.mockResolvedValueOnce([hit('b', 'Naruto Shippuden')]);
+		vi.useFakeTimers();
+		try {
+			render(CompletionStatusCard);
+			const field = screen.getByPlaceholderText('Search anime…');
+
+			// Each input waits out the search's debounce.
+			await fireEvent.input(field, { target: { value: 'nar' } });
+			await vi.advanceTimersByTimeAsync(300);
+			await fireEvent.input(field, { target: { value: 'naruto' } });
+			await vi.advanceTimersByTimeAsync(300);
+			expect(fetchAnimeSearchResults).toHaveBeenCalledTimes(2);
+			expect(screen.getByText('Naruto Shippuden')).toBeInTheDocument();
+
+			answerFirst([hit('a', 'Nara Story')]);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(screen.queryByText('Nara Story')).not.toBeInTheDocument();
+			expect(screen.getByText('Naruto Shippuden')).toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

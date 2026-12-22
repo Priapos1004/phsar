@@ -55,6 +55,12 @@ class WatchlistOut(BaseModel):
     modified_at: datetime
 
 
+class MediaWatchlistEntry(BaseModel):
+    """`GET /watchlist/media`: the caller's entry for one media, null when not
+    watchlisted."""
+    entry: WatchlistOut | None
+
+
 class WatchlistAnimeEntries(BaseModel):
     """An anime's entries plus the media a bulk note over the requested selection would
     land on (`filter_service.select_note_target_index`)."""
@@ -131,6 +137,7 @@ class WatchlistMediaTag(BaseModel):
     tag_name: str
     tag_color: str
     priority: int
+    added_at: datetime  # `watchlist_dao.added_at`
 
 
 class WatchlistMediaTags(BaseModel):

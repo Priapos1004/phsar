@@ -1,9 +1,7 @@
 <script lang="ts">
     /**
-     * Shared yellow info/warning banner — used by the global maintenance
-     * countdown and inline notices on /login. Stays a contained
-     * rounded-card so a full-width edge-to-edge bar (which reads as
-     * alarming) is no longer the default look.
+     * Shared yellow info/warning banner. A contained rounded card, because a
+     * full-width edge-to-edge bar reads as alarming.
      *
      * The surface is solid on purpose. This sits on the dark body gradient, so a
      * translucent or blurred fill (`bg-yellow-50/80`, `backdrop-blur`) lets the

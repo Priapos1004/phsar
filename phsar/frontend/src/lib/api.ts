@@ -1,6 +1,7 @@
 import { PUBLIC_API_BASE_URL as API_URL } from '$app/env/public';
 import { get } from 'svelte/store';
 import { token } from '#lib/stores/auth.ts';
+import { serverUnreachable } from '#lib/stores/connection.ts';
 import { bumpMaintenanceRefresh } from '#lib/stores/maintenance.ts';
 import { triggerBlobDownload } from '#lib/utils/download.ts';
 import { isAuthPage } from '#lib/utils/returnTo.ts';
@@ -92,75 +93,150 @@ export function parseContentDispositionFilename(header: string | null): string |
 	return plain?.[1].trim();
 }
 
-async function jsonRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
-	const res = await fetch(`${API_URL}${path}`, {
-		method,
-		headers: {
-			'Content-Type': 'application/json',
-			...getAuthHeaders(),
-		},
-		body: body ? JSON.stringify(body) : undefined,
-	});
-	return handleResponse<T>(res);
+interface RequestOptions {
+	/** Encoded into the query string: frontend.md's stack conventions say what goes here. */
+	params?: URLSearchParams | Record<string, string>;
+	signal?: AbortSignal;
+	/** See `READ_TIMEOUT_MS`. */
+	timeoutMs?: number;
+}
+
+function apiUrl(path: string, options?: RequestOptions): string {
+	const query = new URLSearchParams(options?.params).toString();
+	return query ? `${API_URL}${path}?${query}` : `${API_URL}${path}`;
+}
+
+/**
+ * How long a read waits for the server to start answering before it gives up, so a request
+ * that never answers can't stall a page or a poll for good. The backend doesn't stop a
+ * request's work when the client gives up on it, so a write that timed out may still have
+ * gone through, and reporting it as failed could be wrong; another method that is safe to
+ * give up on can opt in through `timeoutMs`. A download takes none either: its file may be
+ * built whole before the first byte, as the user export's is, with the user watching. It
+ * bounds the wait for the headers only, so a large body on a slow connection still arrives
+ * in full.
+ */
+export const READ_TIMEOUT_MS = 30_000;
+
+// Counted so a read left on a dead connection, failing after the server answered another
+// request, doesn't set the store again.
+let answers = 0;
+
+/**
+ * The one place a request goes out, so the options apply the same way to every method. The
+ * timeout's clock is a `setTimeout`, not `AbortSignal.timeout`: vitest's fake timers don't
+ * reach the latter under jsdom, so no test could drive it. It also records whether the server
+ * answers, in `serverUnreachable`.
+ */
+async function send(path: string, init: RequestInit, options?: RequestOptions): Promise<Response> {
+	let signal = options?.signal;
+	let timeout: DOMException | undefined;
+	let id: ReturnType<typeof setTimeout> | undefined;
+	if (options?.timeoutMs !== undefined) {
+		const limit = new AbortController();
+		timeout = new DOMException('The server took too long to answer.', 'TimeoutError');
+		id = setTimeout(() => limit.abort(timeout), options.timeoutMs);
+		signal = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
+	}
+	const answersAtStart = answers;
+	try {
+		const res = await fetch(apiUrl(path, options), { ...init, signal });
+		answers++;
+		serverUnreachable.set(false);
+		return res;
+	} catch (err) {
+		// Who stopped it is read off the signal, which keeps its first abort's reason, never off the
+		// error: a caller may abort with any reason, a poll's run limit with a TimeoutError of its own.
+		const unanswered = !signal?.aborted || signal.reason === timeout;
+		if (unanswered && answers === answersAtStart) serverUnreachable.set(true);
+		throw err;
+	} finally {
+		clearTimeout(id);
+	}
+}
+
+/** A read with the default timeout, for a caller that must skip `handleResponse`. */
+export function timedFetch(path: string, options?: Pick<RequestOptions, 'signal'>): Promise<Response> {
+	return send(path, {}, { ...options, timeoutMs: READ_TIMEOUT_MS });
+}
+
+async function jsonRequest<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+	const headers = { 'Content-Type': 'application/json', ...getAuthHeaders() };
+	return handleResponse<T>(await send(path, { method, headers, body: body ? JSON.stringify(body) : undefined }, options));
 }
 
 export const api = {
-	async get<T = unknown>(path: string, options?: { params?: URLSearchParams }): Promise<T> {
-		const url = options?.params ? `${API_URL}${path}?${options.params}` : `${API_URL}${path}`;
-		const res = await fetch(url, {
-			headers: getAuthHeaders(),
-		});
-		return handleResponse<T>(res);
+	async get<T = unknown>(path: string, options?: RequestOptions): Promise<T> {
+		const timeoutMs = options?.timeoutMs ?? READ_TIMEOUT_MS;
+		return handleResponse<T>(await send(path, { headers: getAuthHeaders() }, { ...options, timeoutMs }));
 	},
 
-	async post<T = unknown>(path: string, body?: unknown): Promise<T> {
-		return jsonRequest<T>('POST', path, body);
+	async post<T = unknown>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+		return jsonRequest<T>('POST', path, body, options);
 	},
 
-	async postForm<T = unknown>(path: string, body: URLSearchParams): Promise<T> {
-		const res = await fetch(`${API_URL}${path}`, {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/x-www-form-urlencoded',
-				...getAuthHeaders(),
-			},
-			body,
-		});
-		return handleResponse<T>(res);
+	async postForm<T = unknown>(path: string, body: URLSearchParams, options?: RequestOptions): Promise<T> {
+		const headers = { 'Content-Type': 'application/x-www-form-urlencoded', ...getAuthHeaders() };
+		return handleResponse<T>(await send(path, { method: 'POST', headers, body }, options));
 	},
 
-	async put<T = unknown>(path: string, body?: unknown): Promise<T> {
-		return jsonRequest<T>('PUT', path, body);
+	async put<T = unknown>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+		return jsonRequest<T>('PUT', path, body, options);
 	},
 
-	async patch<T = unknown>(path: string, body?: unknown): Promise<T> {
-		return jsonRequest<T>('PATCH', path, body);
+	async patch<T = unknown>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+		return jsonRequest<T>('PATCH', path, body, options);
 	},
 
-	async del<T = void>(path: string, body?: unknown): Promise<T> {
-		return jsonRequest<T>('DELETE', path, body);
+	/** A DELETE rarely carries a body, so it rides in the options rather than holding a position. */
+	async del<T = void>(path: string, options?: RequestOptions & { body?: unknown }): Promise<T> {
+		return jsonRequest<T>('DELETE', path, options?.body, options);
 	},
 
-	async downloadBlob(path: string, filename?: string): Promise<void> {
-		const res = await fetch(`${API_URL}${path}`, { headers: getAuthHeaders() });
+	/**
+	 * No filename argument: an endpoint downloaded through this sends Content-Disposition, which
+	 * main.py exposes to CORS. `onProgress` hears once when the headers are in and again after
+	 * each chunk. Its total is `Content-Length`, or null when that is missing or the body is
+	 * compressed: a compressed body's `Content-Length` is the compressed size while the stream
+	 * yields the decoded bytes, and main.py exposes Content-Encoding so this can tell.
+	 *
+	 * The whole file is held as a Blob until it is saved, so the largest it can take is whatever
+	 * the browser will hold for one tab. The way past that is a native download through a
+	 * short-lived signed URL.
+	 */
+	async downloadBlob(
+		path: string,
+		options?: RequestOptions & { onProgress?: (received: number, total: number | null) => void },
+	): Promise<void> {
+		const res = await send(path, { headers: getAuthHeaders() }, options);
 		if (!res.ok) {
 			await handleResponse(res);
 			return;
 		}
-		const blob = await res.blob();
-		triggerBlobDownload(
-			blob,
-			filename ?? parseContentDispositionFilename(res.headers.get('Content-Disposition')),
+		const encoding = res.headers.get('Content-Encoding');
+		const length = Number(res.headers.get('Content-Length'));
+		const total = (!encoding || encoding === 'identity') && length > 0 ? length : null;
+		let received = 0;
+		options?.onProgress?.(received, total);
+		// Counted on the way through, and the browser builds the Blob, so the file isn't held twice.
+		const counted = res.body?.pipeThrough(
+			new TransformStream<Uint8Array, Uint8Array>({
+				transform(chunk, controller) {
+					received += chunk.byteLength;
+					options?.onProgress?.(received, total);
+					controller.enqueue(chunk);
+				},
+			}),
 		);
+		const type = res.headers.get('Content-Type') ?? '';
+		const blob = await new Response(counted, { headers: { 'Content-Type': type } }).blob();
+		// A cancel after the last chunk errors nothing, as the body has ended.
+		options?.signal?.throwIfAborted();
+		triggerBlobDownload(blob, parseContentDispositionFilename(res.headers.get('Content-Disposition')));
 	},
 
-	async postMultipart<T = unknown>(path: string, formData: FormData): Promise<T> {
-		const res = await fetch(`${API_URL}${path}`, {
-			method: 'POST',
-			headers: getAuthHeaders(),
-			body: formData,
-		});
-		return handleResponse<T>(res);
+	async postMultipart<T = unknown>(path: string, formData: FormData, options?: RequestOptions): Promise<T> {
+		return handleResponse<T>(await send(path, { method: 'POST', headers: getAuthHeaders(), body: formData }, options));
 	},
 };
 

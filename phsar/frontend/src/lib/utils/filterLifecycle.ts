@@ -22,7 +22,7 @@ import { clearGalaxyView } from '#lib/stores/galaxyView.ts';
  *
  * SvelteKit's `snapshot` export is the other candidate and doesn't fit: it is
  * per route component and keyed to a history entry, so it can't express the
- * admin filter that has to span `/admin` ↔ `/admin/jobs/[uuid]` (two route
+ * admin filter that has to span `/admin` ↔ `/admin/jobs` (two route
  * components, two independent snapshots, no sharing), and its storage keys are
  * SvelteKit-owned, leaving no hook for the per-user wipe on logout.
  */

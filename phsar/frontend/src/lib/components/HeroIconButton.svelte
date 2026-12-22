@@ -8,6 +8,8 @@
 
 	interface Props {
 		tooltip: string;
+		/** Markup in place of `tooltip`, for a tooltip that needs it (the bookmark's lists). */
+		tooltipContent?: Snippet;
 		ariaLabel: string;
 		onclick: () => void;
 		/** Visible-but-inert: the affordance shows, clicking does nothing, and its tooltip still
@@ -16,10 +18,10 @@
 		icon: Snippet;
 	}
 
-	let { tooltip, ariaLabel, onclick, disabled = false, icon }: Props = $props();
+	let { tooltip, tooltipContent, ariaLabel, onclick, disabled = false, icon }: Props = $props();
 </script>
 
-<Tooltip text={tooltip} class="shrink-0">
+<Tooltip text={tooltip} content={tooltipContent} class="shrink-0">
 	{#snippet trigger(props)}
 		<button
 			{...props}

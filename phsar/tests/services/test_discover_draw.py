@@ -2,7 +2,11 @@
 
 from uuid import uuid4
 
+import pytest
+
 from app.services.browse_service import _REST, MOODS, _cycle, mood_for
+
+pytestmark = pytest.mark.nodb
 
 N = len(MOODS)
 SEEDS = [uuid4() for _ in range(60)]

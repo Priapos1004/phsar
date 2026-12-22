@@ -14,6 +14,8 @@
     import ScrollRow from '#lib/components/ScrollRow.svelte';
     import InfoTip from '#lib/components/InfoTip.svelte';
     import RecommendationSettings from '#lib/components/RecommendationSettings.svelte';
+    import DownloadProgressBar from '#lib/components/DownloadProgressBar.svelte';
+    import { exportDownload as download } from '#lib/stores/downloads.ts';
     import TabNav, { activeTab } from '#lib/components/TabNav.svelte';
     import { dropPersonalRows } from '#lib/stores/browseRows.ts';
     import { pushToast } from '#lib/stores/toast.ts';
@@ -65,14 +67,8 @@
         }
     }
 
-    async function downloadExport(format: 'json' | 'csv') {
-        try {
-            await api.downloadBlob(`/users/export?format=${format}`);
-        } catch (err) {
-            if (err instanceof ApiError) error = err.detail;
-            else error = 'Export failed. Please check your connection.';
-        }
-    }
+    const exportAs = (format: 'json' | 'csv') =>
+        download.start(`${format.toUpperCase()} export`, '/users/export', { format });
 
     let role = $derived(getUserRole());
     let isRestricted = $derived(role === 'restricted_user');
@@ -267,17 +263,18 @@
                         : 'Download your ratings and watchlist'}
                 </p>
             </Card.Header>
-            <Card.Content>
+            <Card.Content class="space-y-4">
                 <div class="flex gap-3">
-                    <Button variant="secondary" disabled={isRestricted} onclick={() => downloadExport('json')}>
+                    <Button variant="secondary" disabled={isRestricted || download.active} onclick={() => exportAs('json')}>
                         <Download class="w-4 h-4 mr-2" />
                         JSON
                     </Button>
-                    <Button variant="secondary" disabled={isRestricted} onclick={() => downloadExport('csv')}>
+                    <Button variant="secondary" disabled={isRestricted || download.active} onclick={() => exportAs('csv')}>
                         <Download class="w-4 h-4 mr-2" />
                         CSV
                     </Button>
                 </div>
+                <DownloadProgressBar {download} waitingText="Preparing your export…" />
             </Card.Content>
         </Card.Root>
 

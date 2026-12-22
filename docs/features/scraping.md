@@ -31,9 +31,8 @@ single-media rows with empty sidecars — which then surface as spurious
 
 ## Rate limiting and retries
 
-A class-level lock spaces request *starts* at `MAL_MIN_REQUEST_INTERVAL_S`
-(default 1.0s). MAL's limit on the official API is undocumented; ~1 req/s is safe
-for continuous flows, and tighter intervals (0.35s, 0.5s) draw 429s.
+A class-level lock spaces request *starts* at `MAL_MIN_REQUEST_INTERVAL_S`; the reason
+for its default is in [`.env.example`](../../phsar/.env.example).
 
 Retries are Tenacity `wait_exponential(multiplier=2, min=1, max=30)`, gated by
 `_is_transient_mal_error` so only 5xx, 429, timeouts and network errors retry —

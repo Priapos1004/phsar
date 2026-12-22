@@ -1,5 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
-import { formatNumber, formatDuration, formatDurationCompact, formatDecimalDigits, clampAndSnapScore, roundScore, formatScore, formatScoreWithStep, escapeHtml, formatAirDate, formatAiringStatus, airingStatusParts, resolveTitle } from '#lib/utils/formatString.ts';
+import { describe, it, expect } from 'vitest';
+import { formatNumber, formatDuration, formatDurationCompact, formatDecimalDigits, clampAndSnapScore, roundScore, formatScore, formatScoreWithStep, escapeHtml, formatAirDate, formatPaddedAirDate, formatAiringStatus, airingStatusParts, resolveTitle } from '#lib/utils/formatString.ts';
+import { expectNoDateParsedFromString } from './fixtures/dates.ts';
 
 describe('formatNumber', () => {
 	it('formats integers with commas', () => {
@@ -220,29 +221,33 @@ describe('escapeHtml', () => {
 	});
 });
 
-describe('formatAirDate', () => {
-	// Asserting the rendered value under a faked TZ would NOT catch a regression to
-	// string-parsing (see rules/frontend.md for the hazard): Node reads
-	// TZ once at startup, and CI runs UTC where both implementations agree. So the
-	// assertion is on the path — no Date is built by PARSING a string. Building one
-	// from numeric parts is fine, and is what the implementation does.
-	it('never parses a string through Date, so no viewer timezone can shift it', () => {
-		const RealDate = globalThis.Date;
-		const constructed: unknown[][] = [];
-		vi.stubGlobal(
-			'Date',
-			class extends RealDate {
-				constructor(...args: unknown[]) {
-					constructed.push(args);
-					// @ts-expect-error — forwarding a variadic Date construction
-					super(...args);
-				}
-			},
-		);
-		expect(formatAirDate('2026-09-21', new RealDate('2026-06-01T00:00:00Z'))).toBe('Sep 21');
-		vi.unstubAllGlobals();
+describe('formatPaddedAirDate', () => {
+	const now = new Date('2026-06-01T00:00:00Z');
 
-		expect(constructed.filter((args) => typeof args[0] === 'string')).toEqual([]);
+	it.each([
+		['2026-09-21', 'Sep 21'],
+		['2019-06-29', 'Jun 29, 2019'],
+		['2019-03-01', 'Mar 2019'],
+		['2026-03-01', 'Mar 2026'],
+		['2011-01-01', 'Jan 2011'],
+		['2011-13-01', '2011-13-01'],
+	])('shows %s at no more precision than MAL may have: %s', (ymd, shown) => {
+		expect(formatPaddedAirDate(ymd, now)).toBe(shown);
+	});
+
+	it('never parses a string through Date on a 1st either', () => {
+		expectNoDateParsedFromString(() => formatPaddedAirDate('2019-03-01', now));
+	});
+});
+
+describe('formatAirDate', () => {
+	it('never parses a string through Date, so no viewer timezone can shift it', () => {
+		const now = new Date('2026-06-01T00:00:00Z');
+		expectNoDateParsedFromString(() => expect(formatAirDate('2026-09-21', now)).toBe('Sep 21'));
+	});
+
+	it('keeps the day of a 1st: an airing end date may still move', () => {
+		expect(formatAirDate('2027-01-01', new Date('2026-06-01T00:00:00Z'))).toBe('Jan 1, 2027');
 	});
 
 	it('drops the year when it is the current one, keeps it otherwise', () => {

@@ -38,7 +38,7 @@ from app.schemas.backup_schema import (
 )
 from app.seeders.browse_seeder import seed_browse
 from app.seeders.embedding_backfiller import sync_vectors_and_map
-from app.services._pg_subprocess import run_capture
+from app.services._pg_subprocess import kill_and_reap, run_capture
 from app.services.job_worker import job_worker
 
 logger = logging.getLogger(__name__)
@@ -246,7 +246,7 @@ async def _compute_content_hash(dump_path: Path) -> tuple[str, str | None]:
     the archive header embeds a creation timestamp, pg version strings, etc.
     We shell out to `pg_restore -f -` to stream the dump as plain SQL, strip
     the handful of lines that carry per-run values, and hash the remainder.
-    Two dumps of an identical DB produce the same hash.
+    Two dumps of a DB identical apart from the job log produce the same hash.
 
     The revision rides along here rather than in its own subprocess because this
     pass already streams every line of the archive, so it costs nothing — and
@@ -275,17 +275,33 @@ async def _compute_content_hash(dump_path: Path) -> tuple[str, str | None]:
         # after the header. A flag rather than a lookbehind because the stream is
         # consumed line-by-line and only once.
         expect_revision = False
-        # `alembic_version` sorts first among the public tables, so the block is ~10%
-        # into the stream and the remaining ~90% of lines need no prefix compare.
+        # The block comes early in the data, so its header compare stops once it has passed.
         # Keyed on "have we seen the block", NOT on `revision is None` — a value
         # rejected by _REVISION_PATTERN sets that back to None and would rescan.
         revision_seen = False
+        # The job log is bookkeeping, not content, so its rows and its id counter stay
+        # out of the hash: by the next dump the previous backup's own row has turned
+        # `succeeded`, and every job enqueued in between has moved the counter, so no
+        # two backups the worker runs would ever match. The cost: on a match the older
+        # dump stays Current with its older job log, so a restore of it, or a pre-restore
+        # rollback, loses the job rows since.
+        job_log_copy = f"COPY public.{_JOBS_DUMP_STAGING_TABLE} ".encode()
+        job_counter = b"SELECT pg_catalog.setval('public.jobs_id_seq', "
+        in_job_log = False
         assert proc.stdout is not None  # created with stdout=PIPE
         while chunk := await proc.stdout.read(1024 * 1024):
             buffer += chunk
             lines = buffer.split(b"\n")
             buffer = lines.pop()
             for line in lines:
+                if in_job_log:
+                    in_job_log = line != b"\\."
+                    continue
+                if line.startswith(job_log_copy):
+                    in_job_log = True
+                    continue
+                if line.startswith(job_counter):
+                    continue
                 if expect_revision:
                     expect_revision = False
                     candidate = line.decode(errors="replace").strip()
@@ -304,17 +320,18 @@ async def _compute_content_hash(dump_path: Path) -> tuple[str, str | None]:
         # Drain stdout + stderr concurrently: pg_restore can emit enough
         # warnings to fill the ~64 KB pipe buffer, at which point it would
         # block on stderr while we're still reading stdout → deadlock.
-        (digest, revision), stderr_bytes = await asyncio.wait_for(
-            asyncio.gather(_hash_stdout(), proc.stderr.read()),
-            timeout=timeout,
-        )
-    except TimeoutError:
-        proc.kill()
-        await proc.wait()
-        raise BackupIntegrityError(
-            dump_path.name,
-            f"pg_restore -f - exceeded the {timeout // 60}-minute timeout",
-        ) from None
+        async with asyncio.timeout(timeout):
+            (digest, revision), stderr_bytes = await asyncio.gather(
+                _hash_stdout(), proc.stderr.read(),
+            )
+    except BaseException as exc:
+        await kill_and_reap(proc)
+        if isinstance(exc, TimeoutError):
+            raise BackupIntegrityError(
+                dump_path.name,
+                f"pg_restore -f - exceeded the {timeout // 60}-minute timeout",
+            ) from None
+        raise
     await proc.wait()
     if proc.returncode != 0:
         raise BackupIntegrityError(
@@ -410,17 +427,13 @@ async def _finalize_partial_dump(
     sidecar. Returns `(metadata, was_duplicate)` — callers decide whether a
     dedupe hit is an error (manual creates + uploads raise) or a silent
     return (cron + pre-restore), AND whether to move the Current pointer
-    (live-capturing creates do, uploads don't)."""
-    try:
-        content_hash, alembic_revision = await _compute_content_hash(partial_path)
-    except BackupIntegrityError:
-        partial_path.unlink(missing_ok=True)
-        raise
+    (live-capturing creates do, uploads don't). The caller removes
+    `partial_path` however this ends; a unique dump has been renamed away."""
+    content_hash, alembic_revision = await _compute_content_hash(partial_path)
 
     duplicate = await _find_duplicate(content_hash)
     if duplicate is not None:
-        partial_path.unlink(missing_ok=True)
-        # Byte-identical content ⇒ the revision just parsed is this dump's too, so
+        # Matching content ⇒ the revision just parsed is this dump's too, so
         # stamp a sidecar that lacks one. The ONLY path that can stamp an existing
         # dump (`_rebuild_meta` is TOC-only), and what lets the self-heal converge
         # instead of re-dumping and discarding the revision every boot.
@@ -507,7 +520,11 @@ async def create_backup(
                     # jobs table is dropped + recreated empty at restore
                     # time, the merge below repopulates the audit rows,
                     # and the live in-flight rows (if any) disappear
-                    # alongside the rest of the rolled-back state.
+                    # alongside the rest of the rolled-back state. Its id
+                    # counter stays in, though the content hash skips it: a
+                    # restore runs its merge last, and until then the dumped
+                    # counter keeps a job enqueued meanwhile (a cron call the
+                    # maintenance gate allowlists) above the ids it inserts.
                     "--exclude-table-data=jobs",
                     # Derived per user and ~1 MB each: docs/features/recommender.md, "Serving".
                     "--exclude-table-data=recommendation_resume",
@@ -515,15 +532,14 @@ async def create_backup(
                 ],
                 env=_pg_env(),
             )
+            if returncode != 0:
+                raise BackupIntegrityError(filename, stderr.decode(errors="replace").strip()[:500])
+            metadata, was_duplicate = await _finalize_partial_dump(
+                partial_path, final_path, source,
+            )
         finally:
-            await _drop_jobs_staging()
-        if returncode != 0:
             partial_path.unlink(missing_ok=True)
-            raise BackupIntegrityError(filename, stderr.decode(errors="replace").strip()[:500])
-
-        metadata, was_duplicate = await _finalize_partial_dump(
-            partial_path, final_path, source,
-        )
+            await _drop_jobs_staging()
         # pg_dump just captured live state, so the resulting `metadata.filename`
         # IS the dump that matches live — whether it's a new unique dump or a
         # dedupe hit pointing at an existing one. Move Current to it.
@@ -838,92 +854,103 @@ async def restore_backup(
         await asyncio.sleep(0.1)
         await _terminate_other_sessions()
 
+        await _run_pg_restore(target_path, filename)
+        _mark_current_db_restored(filename)
+        # Link the pre-restore snapshot to the dump it preceded so the UI
+        # can show "state before the current restore" and retention can
+        # pin the snapshot tied to the now-current state.
+        #
+        # Dedup edge case: create_backup(pre_restore) dedupes silently, so
+        # when the live DB already matched an existing dump (often a
+        # manual/cron one) `pre_snapshot.filename` is THAT dump, and we
+        # stamp restored_to onto its sidecar. That's intentional and
+        # correct — the matched dump genuinely is the pre-restore state and
+        # is already retained — but two consequences follow: (1) a
+        # manual/cron sidecar can carry restored_to (only previous_state
+        # derivation reads it; harmless), and (2) it's pinned by its own
+        # archival rules, NOT the pre-restore pool's restored_to pin, so if
+        # it ages out of the archival window the "Previous state" link
+        # dangles. Acceptable; see services/CLAUDE.md.
         try:
-            await _run_pg_restore(target_path, filename)
-            _mark_current_db_restored(filename)
-            # Link the pre-restore snapshot to the dump it preceded so the UI
-            # can show "state before the current restore" and retention can
-            # pin the snapshot tied to the now-current state.
-            #
-            # Dedup edge case: create_backup(pre_restore) dedupes silently, so
-            # when the live DB already matched an existing dump (often a
-            # manual/cron one) `pre_snapshot.filename` is THAT dump, and we
-            # stamp restored_to onto its sidecar. That's intentional and
-            # correct — the matched dump genuinely is the pre-restore state and
-            # is already retained — but two consequences follow: (1) a
-            # manual/cron sidecar can carry restored_to (only previous_state
-            # derivation reads it; harmless), and (2) it's pinned by its own
-            # archival rules, NOT the pre-restore pool's restored_to pin, so if
-            # it ages out of the archival window the "Previous state" link
-            # dangles. Acceptable; see services/CLAUDE.md.
-            try:
-                # Reassign so the returned metadata reflects the post-restore
-                # pointer (is_current re-stamped) and the restored_to link,
-                # instead of the stale snapshot captured at pre-restore create.
-                pre_snapshot = await _set_meta_field(
-                    pre_snapshot.filename, restored_to=filename
-                )
-            except Exception:
-                logger.warning(
-                    "Failed to stamp restored_to on pre-restore snapshot %s",
-                    pre_snapshot.filename, exc_info=True,
-                )
-        except Exception as exc:
-            # Captured for the audit row in `finally`; re-raised so HTTP still 5xx's.
-            restore_error = str(exc)
-            raise
-    finally:
-        # Prime the pool BEFORE lifting the maintenance gate so user requests
-        # don't race the first post-restore connect (which would otherwise
-        # flap Coolify's liveness probe). Bounded with wait_for so a broken
-        # post-restore DB can't hang the finally block; if warm-up fails the
-        # gate lifts anyway and the next request will surface the real error.
-        try:
-            async with engine.connect() as conn:
-                await asyncio.wait_for(conn.execute(text("SELECT 1")), timeout=5.0)
-        except Exception:
-            logger.warning("Post-restore engine warm-up failed", exc_info=True)
-
-        # Merge the restored audit rows back into the live `jobs` table and
-        # append the restore Job row itself. `restore_error` is None on
-        # success → status=succeeded; non-None on pg_restore failure →
-        # status=failed with the original message preserved. Wrapped in
-        # try/except + wait_for so the audit step can't deadlock the
-        # maintenance gate — at worst the admin loses one operational log
-        # line. The wait_for bound protects against a half-restored DB
-        # where `async_session_maker()` hangs on connection acquisition.
-        try:
-            await asyncio.wait_for(
-                _merge_jobs_audit_and_record_restore(
-                    filename=filename,
-                    pre_snapshot_filename=pre_snapshot.filename,
-                    caller_username=caller_username,
-                    caller_user_id=caller_user_id,
-                    error=restore_error,
-                ),
-                timeout=30.0,
+            # Reassign so the returned metadata reflects the post-restore
+            # pointer (is_current re-stamped) and the restored_to link,
+            # instead of the stale snapshot captured at pre-restore create.
+            pre_snapshot = await _set_meta_field(
+                pre_snapshot.filename, restored_to=filename
             )
         except Exception:
-            logger.exception("Post-restore jobs-audit merge / restore-row insert failed")
-
-        # Re-seed browse (docs/features/browse.md, Definitions are seeded) before the gate
-        # lifts, so no request sees the dump's set.
-        if restore_error is None:
-            try:
-                async with async_session_maker() as session:
-                    await asyncio.wait_for(seed_browse(session), timeout=30.0)
-                    await session.commit()
-            except Exception:
-                logger.exception("Post-restore browse re-seed failed")
-
-        # set_maintenance writes a log line with stack-tag extraction; a
-        # logger handler failure here would otherwise leave the flag
-        # stuck across the rest of the request lifecycle. Catch + log so
-        # the finally block always completes.
+            logger.warning(
+                "Failed to stamp restored_to on pre-restore snapshot %s",
+                pre_snapshot.filename, exc_info=True,
+            )
+    except BaseException as exc:
+        # Captured for the audit row in `finally`; re-raised so HTTP still 5xx's.
+        # BaseException so a cancelled restore records a failure too, not a
+        # success; a cancellation carries no message of its own.
+        restore_error = (
+            "Restore cancelled" if isinstance(exc, asyncio.CancelledError) else str(exc)
+        )
+        raise
+    finally:
         try:
-            set_maintenance(False)
-        except Exception:
-            logger.exception("set_maintenance(False) failed in restore finally")
+            # A pg_restore that failed, timed out or was cancelled may leave its
+            # server session running inside a statement that never reads from the
+            # killed client (an index build), holding every lock the restore took.
+            # Terminating it lets the rollback finish before the gate lifts.
+            if restore_error is not None:
+                await _terminate_other_sessions()
+
+            # Prime the pool BEFORE lifting the maintenance gate so user requests
+            # don't race the first post-restore connect (which would otherwise
+            # flap Coolify's liveness probe). Bounded with wait_for so a broken
+            # post-restore DB can't hang the finally block; if warm-up fails the
+            # gate lifts anyway and the next request will surface the real error.
+            try:
+                async with engine.connect() as conn:
+                    await asyncio.wait_for(conn.execute(text("SELECT 1")), timeout=5.0)
+            except Exception:
+                logger.warning("Post-restore engine warm-up failed", exc_info=True)
+
+            # Merge the restored audit rows back into the live `jobs` table and
+            # append the restore Job row itself. `restore_error` is None on
+            # success → status=succeeded; non-None on pg_restore failure →
+            # status=failed with the original message preserved. Wrapped in
+            # try/except + wait_for so the audit step can't deadlock the
+            # maintenance gate — at worst the admin loses one operational log
+            # line. The wait_for bound protects against a broken post-restore DB
+            # where `async_session_maker()` hangs on connection acquisition.
+            try:
+                await asyncio.wait_for(
+                    _merge_jobs_audit_and_record_restore(
+                        filename=filename,
+                        pre_snapshot_filename=pre_snapshot.filename,
+                        caller_username=caller_username,
+                        caller_user_id=caller_user_id,
+                        error=restore_error,
+                    ),
+                    timeout=30.0,
+                )
+            except Exception:
+                logger.exception("Post-restore jobs-audit merge / restore-row insert failed")
+
+            # Re-seed browse (docs/features/browse.md, Definitions are seeded) before the gate
+            # lifts, so no request sees the dump's set.
+            if restore_error is None:
+                try:
+                    async with async_session_maker() as session:
+                        await asyncio.wait_for(seed_browse(session), timeout=30.0)
+                        await session.commit()
+                except Exception:
+                    logger.exception("Post-restore browse re-seed failed")
+        finally:
+            # Lifted whatever the steps above raised, a second cancellation included:
+            # each catches its own errors, but one that escapes would otherwise leave
+            # every request 503'ing until a restart. A logger handler failing inside
+            # set_maintenance would do the same, so it is caught too.
+            try:
+                set_maintenance(False)
+            except Exception:
+                logger.exception("set_maintenance(False) failed in restore finally")
 
     # Outside the gate: a re-embed runs for minutes.
     task = asyncio.create_task(_sync_vectors_and_map())
@@ -941,8 +968,9 @@ async def _merge_jobs_audit_and_record_restore(
     error: str | None,
 ) -> None:
     """Merge the staged audit rows into the live `jobs` table (only on a
-    successful pg_restore — a failed restore may have half-dropped the
-    schema), then append a single Job row recording this restore itself.
+    successful pg_restore — a failed one rolled back, so the live `jobs` rows
+    are intact and the dump's staging table never arrived), then append a
+    single Job row recording this restore itself.
 
     `caller_username` is denormed into the payload so deleting the admin
     user later doesn't erase the audit string. `error` carries the
@@ -975,7 +1003,7 @@ async def _merge_jobs_audit_and_record_restore(
                 ))
 
         now = datetime.now(UTC)
-        status = JobStatus.failed if error else JobStatus.succeeded
+        status = JobStatus.failed if error is not None else JobStatus.succeeded
         restore_job = make_job(
             JobKind.restore,
             status=status,
@@ -1000,39 +1028,44 @@ async def _merge_jobs_audit_and_record_restore(
 async def _run_pg_restore(target_path: Path, filename: str) -> None:
     """Spawn pg_restore against the live DB, streaming into --clean --if-exists
     (drops + recreates every object). Caller owns the maintenance flag and
-    pool-disposal lifecycle."""
+    pool-disposal lifecycle.
+
+    `--single-transaction` is what makes a restore all or nothing
+    (docs/features/backups.md, "Restore"): the drops are transactional DDL, and
+    it stops at the first error, where pg_restore would otherwise carry on into
+    a mixed state.
+    """
     timeout = settings.BACKUP_RESTORE_TIMEOUT_SECONDS
     try:
-        returncode, _, stderr = await run_capture(
-            [
-                "pg_restore",
-                *_pg_connection_args(),
-                "--clean",
-                "--if-exists",
-                "--no-owner",
-                "--no-privileges",
-                str(target_path),
-            ],
-            env=_pg_env(),
-            timeout=timeout,
-        )
+        async with asyncio.timeout(timeout):
+            returncode, _, stderr = await run_capture(
+                [
+                    "pg_restore",
+                    *_pg_connection_args(),
+                    "--clean",
+                    "--if-exists",
+                    "--no-owner",
+                    "--no-privileges",
+                    "--single-transaction",
+                    str(target_path),
+                ],
+                env=_pg_env(),
+            )
     except TimeoutError:
-        # Timeout mid-restore leaves the DB half-dropped. We don't auto-roll
-        # back to the pre-snapshot because that restore could also time out
-        # and compound the mess; instead, surface a clear error so the admin
-        # knows to re-upload the pre-snapshot manually and bump
-        # BACKUP_RESTORE_TIMEOUT_SECONDS.
         raise BackupRestoreError(
             filename,
-            f"pg_restore exceeded the {timeout // 60}-minute timeout. "
-            "The database is likely in a partially-restored state — re-run "
-            "the restore against the pre-restore snapshot (see backups list) "
-            "and raise BACKUP_RESTORE_TIMEOUT_SECONDS if the dump is larger "
-            "than previously seen.",
+            f"pg_restore exceeded the {timeout // 60}-minute timeout and was "
+            "stopped, so it rolled back and the database is unchanged. Raise "
+            "BACKUP_RESTORE_TIMEOUT_SECONDS if the dump is larger than "
+            "previously seen.",
         ) from None
 
     if returncode != 0:
-        raise BackupRestoreError(filename, stderr.decode(errors="replace").strip()[:500])
+        raise BackupRestoreError(
+            filename,
+            "pg_restore stopped at an error, so it rolled back and the database "
+            "is unchanged: " + stderr.decode(errors="replace").strip()[:500],
+        )
 
 
 async def _terminate_other_sessions() -> None:
@@ -1040,17 +1073,31 @@ async def _terminate_other_sessions() -> None:
     # real lock-wait error message than mask it behind a terminate failure. We
     # log stderr at WARNING so a missing psql binary or auth failure leaves a
     # breadcrumb for the "pg_restore hung on locks" postmortem.
-    returncode, _, stderr = await run_capture(
-        [
-            "psql",
-            *_pg_connection_args(),
-            "-c",
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-            "WHERE datname = current_database() AND pid <> pg_backend_pid();",
-        ],
-        env=_pg_env(),
-        capture_stdout=False,
-    )
+    #
+    # The timeout argument makes each terminate wait until that backend has
+    # exited (up to 5 s), so its locks are released when this returns, not
+    # merely requested. The whole call is bounded too: it runs with the
+    # maintenance gate up, and a stalled psql must not hold it there.
+    timeout = 30
+    try:
+        async with asyncio.timeout(timeout):
+            returncode, _, stderr = await run_capture(
+                [
+                    "psql",
+                    *_pg_connection_args(),
+                    "-c",
+                    "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity "
+                    "WHERE datname = current_database() AND pid <> pg_backend_pid();",
+                ],
+                env=_pg_env(),
+                capture_stdout=False,
+            )
+    except TimeoutError:
+        logger.warning("Terminate-other-sessions psql exceeded %ss", timeout)
+        return
+    except Exception:
+        logger.warning("Terminate-other-sessions psql failed to run", exc_info=True)
+        return
     if returncode != 0 and stderr:
         logger.warning(
             "Terminate-other-sessions psql returned %s: %s",
@@ -1196,13 +1243,11 @@ async def save_uploaded_backup(upload_file: UploadFile) -> BackupMetadata:
                     if bytes_written - last_disk_check >= _UPLOAD_FREE_CHECK_EVERY_BYTES:
                         check_disk_space()
                         last_disk_check = bytes_written
-        except Exception:
+            metadata, was_duplicate = await _finalize_partial_dump(
+                partial_path, final_path, BackupSource.upload,
+            )
+        finally:
             partial_path.unlink(missing_ok=True)
-            raise
-
-        metadata, was_duplicate = await _finalize_partial_dump(
-            partial_path, final_path, BackupSource.upload,
-        )
         # Uploads never move the Current pointer — bytes are external and we
         # can't verify they represent live DB state. Stamp is_current
         # truthfully against whatever the pointer holds right now: for a

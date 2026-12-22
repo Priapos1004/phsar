@@ -79,17 +79,18 @@ ruff check . --fix    # auto-fix
 # Type check (configured in pyproject.toml)
 mypy
 
-# Tests (requires running PostgreSQL container)
+# Tests (requires running PostgreSQL container, except -m nodb)
 pytest
+pytest -m nodb                              # only the tests that never reach a database
 pytest tests/routers/test_auth.py           # single file
 pytest tests/routers/test_auth.py::test_fn  # single test
 PHSAR_TEST_DB=dev pytest                    # against the dev DB, not the suite's own
 pytest -n 4                                 # parallel; more workers contend for one Postgres
 
-# To quieten the DEBUG spam, raise the level (--log-cli-level=WARNING). Never
-# with -p no:logging: caplog ships in the plugin that flag unloads, so the tests
-# taking it ERROR out. -q does not do it either — log_cli in pytest.ini forces
-# verbosity back on.
+# To quieten the DEBUG spam, turn the live log off (-o log_cli=false; caplog still
+# works) or raise its level (--log-cli-level=WARNING). -q alone does nothing:
+# log_cli in pytest.ini forces verbosity back on. Never -p no:logging: caplog
+# ships in the plugin that flag unloads, so the tests taking it ERROR out.
 
 # Database migrations
 alembic revision --autogenerate -m "Describe change"
@@ -212,7 +213,7 @@ SvelteKit with Svelte 5 runes, Tailwind CSS 4, shadcn-svelte. Conventions are in
 [.claude/rules/frontend.md](.claude/rules/frontend.md); component, store and theme
 detail in [frontend/CLAUDE.md](phsar/frontend/CLAUDE.md).
 
-`lib/api.ts` is the single API client (it handles the maintenance 503),
+`lib/api.ts` is the single API client,
 `lib/stores/` holds auth/settings/spoiler/bell state, `lib/themes.ts` + `app.css`
 the theme tokens.
 
@@ -223,10 +224,8 @@ returns 503 `{maintenance: true}` for non-allowlisted requests. Two things about
 are easy to break:
 
 - **Middleware order.** `app.add_middleware()` *prepends*, so the last registered is
-  outermost. Register the maintenance gate first, then GZip, then CORS — so CORS
-  wraps both and a 503 still carries `Access-Control-Allow-Origin`. Without it the
-  browser blocks the response, `fetch()` throws, and the user sees a generic error
-  instead of the maintenance banner. Pinned by `test_503_carries_cors_headers_for_cross_origin_requests`.
+  outermost, and CORS must stay last; `main.create_app` comments why. Pinned by
+  `test_503_carries_cors_headers_for_cross_origin_requests` and `test_server_errors.py`.
 - **It is pure ASGI**, not `BaseHTTPMiddleware` — a short-circuit there doesn't
   compose with CORSMiddleware's send wrapper.
 
@@ -270,9 +269,9 @@ Self-hosted on a Coolify-managed VM. Images are built in GitHub Actions and pull
 
 ### Deployment flow
 
-Tag any commit with `v*` (stable `v0.13.0` or preview `v0.13.0-rc1`) and push. `build-images.yml` tags the images `ghcr.io/priapos1004/phsar-<name>:<tag>` only once all of them pass its release gate (its header says what that checks); a run the gate fails publishes no tag, and its summary says why. In Coolify, point each service at the new image tag and redeploy, the database first. Every build applies Debian's and PGDG's latest fixes, so moving the database each release keeps it patched; its data stays in its volume, so a redeploy is a restart, not a restore.
+Tag any commit with `v*` (stable `v0.13.0` or preview `v0.13.0-rc1`) and push. `build-images.yml` tags the images `ghcr.io/priapos1004/phsar-<name>:<tag>` only once all of them pass its release gate (its header says what that checks); a run the gate fails publishes no tag, and its summary says why. In Coolify, point each service at the new image tag and redeploy, the database first. The database moves on stable releases only, so a preview builds no database image and leaves it on its stable tag. Every build applies Debian's and PGDG's latest fixes, so moving the database each stable release keeps it patched; its data stays in its volume, so a redeploy is a restart, not a restore.
 
-Move the backend and frontend to the same tag whenever a release changes an API **response shape** rather than only adding to it. The frontend is typed against the backend's DTOs with no version negotiation between them, so a mixed pair breaks the affected page outright instead of degrading. An addition is safe in one direction only — a frontend reading a new field breaks against the old backend — so deploy the backend before the frontend.
+Move the backend and frontend to the same tag whenever a release changes an API **path or response shape** rather than only adding to it. The frontend is typed against the backend's DTOs with no version negotiation between them, so a mixed pair breaks the affected page outright instead of degrading. An addition is safe in one direction only — a frontend reading a new field breaks against the old backend — so deploy the backend before the frontend.
 
 ### Backups — operations
 
@@ -329,7 +328,7 @@ Ruff's and mypy's settings are in that file, each with its reason beside it, inc
 
 ## Test Config
 
-- **Backend** (`pytest.ini`): `asyncio_mode = auto`, so no `@pytest.mark.asyncio` decorators. Tests run against a real database, not mocks: their own `<DB_NAME>_test` (`<DB_NAME>_gwN_test` per worker under `-n`), rebuilt every session (`tests/_database.py`), or the dev DB under `PHSAR_TEST_DB=dev`. Each test rolls back after itself.
+- **Backend** (`pytest.ini`): `asyncio_mode = auto`, so no `@pytest.mark.asyncio` decorators. Tests run against a real database, not mocks: their own `<DB_NAME>_test` (`<DB_NAME>_gwN_test` per worker under `-n`), rebuilt by every session that selects a test not marked `nodb` (`tests/_database.py`), or the dev DB under `PHSAR_TEST_DB=dev`. A session of only `nodb` tests builds none and, off the dev DB, fails any test that opens a SQLAlchemy connection. Each test rolls back after itself.
 - **Frontend** (`vite.config.ts`): Vitest with jsdom and `@testing-library/svelte`; `resolve.conditions: ['browser']` for Svelte 5, applied in Vitest's `test` mode only (`vite.config.ts` says why). SvelteKit's `$app` modules are mocked in `src/tests/setup.ts`.
 
 ## License

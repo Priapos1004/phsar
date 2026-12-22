@@ -7,8 +7,9 @@
 	// downgrade a High entry to the default on its way to another list — and moving an
 	// anime between lists is exactly what this dialog is for. When the entries disagree
 	// the field stays unset and the user picks, rather than a silent winner.
-	import { onDestroy, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import ArmTextButton from '#lib/components/ArmTextButton.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Label } from '#lib/components/ui/label/index.ts';
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
@@ -22,6 +23,7 @@
 	import WatchlistTagSelect from '#lib/components/WatchlistTagSelect.svelte';
 	import PriorityPicker from '#lib/components/PriorityPicker.svelte';
 	import { uniformEntryFields } from '#lib/utils/watchlist.ts';
+	import { Arm } from '#lib/utils/arm.svelte.ts';
 	import type { WatchlistAnimeEntries, WatchlistOut } from '#lib/types/api.ts';
 
 	interface Props {
@@ -116,7 +118,7 @@
 	// would make the effect re-enter itself. Only `open` may schedule it.
 	$effect(() => {
 		if (open) untrack(() => void load());
-		else untrack(disarm);
+		else untrack(() => removeArm.disarm());
 	});
 
 	async function load() {
@@ -136,8 +138,11 @@
 		try {
 			// Why the selection goes along: docs/features/watchlist.md. Optional media
 			// join it only in add mode, where nothing is listed to prefill.
-			const res = await api.get<WatchlistAnimeEntries>(`/watchlist/anime/${animeUuid}`, {
-				params: new URLSearchParams(mediaUuids.map((u) => ['media_uuids', u])),
+			const res = await api.get<WatchlistAnimeEntries>('/watchlist/anime', {
+				params: new URLSearchParams([
+					['anime_uuid', animeUuid],
+					...mediaUuids.map((u) => ['media_uuids', u]),
+				]),
 			});
 			fetched = res.entries;
 			entries = fetched;
@@ -168,29 +173,7 @@
 		noteTouched = false;
 	}
 
-	// Click-to-arm guard on remove (copied from CompletionStatusCard): the first click
-	// reddens and relabels, a second within the window confirms.
-	const ARM_TIMEOUT_MS = 3000;
-	let armed = $state(false);
-	let armTimer: ReturnType<typeof setTimeout> | undefined;
-
-	function disarm() {
-		clearTimeout(armTimer);
-		armed = false;
-	}
-
-	function requestRemove() {
-		if (armed) {
-			disarm();
-			void handleRemove();
-			return;
-		}
-		clearTimeout(armTimer);
-		armed = true;
-		armTimer = setTimeout(() => (armed = false), ARM_TIMEOUT_MS);
-	}
-
-	onDestroy(() => clearTimeout(armTimer));
+	const removeArm = new Arm();
 
 	async function handleRemove() {
 		if (!onRemove) return;
@@ -319,23 +302,16 @@
 					{/if}
 				</Button>
 				{#if onRemove && isUpdate}
-					<!-- min-w floor: the armed label is shorter than the idle one, so a plain
-					     swap would reflow the row (.claude/rules/frontend.md). -->
-					<Button
-						variant="destructive"
-						class="min-w-32"
-						onclick={requestRemove}
+					<ArmTextButton
+						arm={removeArm}
+						key="remove"
+						icon={Trash}
+						label={`Remove ${scopedEntries.length}`}
+						busyLabel="Removing…"
+						busy={removing}
 						disabled={saving || removing}
-					>
-						<Trash class="size-4 mr-1.5" />
-						{#if removing}
-							Removing…
-						{:else if armed}
-							Sure?
-						{:else}
-							Remove {scopedEntries.length}
-						{/if}
-					</Button>
+						onconfirm={() => void handleRemove()}
+					/>
 				{/if}
 			</div>
 		</div>

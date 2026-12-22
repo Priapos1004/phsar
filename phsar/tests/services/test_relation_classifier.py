@@ -5,6 +5,8 @@ edges) graph that pass 1 of the scraper would produce, then assert the
 classifier's per-mal_id labels.
 """
 
+import pytest
+
 from app.models.media import RelationType
 from app.services.relation_classifier import (
     FEATURE_LENGTH_ONA_MIN_DURATION_S,
@@ -21,6 +23,8 @@ from app.services.relation_classifier import (
     passes_substance,
     would_be_dropped_as_weak_anchor,
 )
+
+pytestmark = pytest.mark.nodb
 
 
 def _tv(episodes: int | None = 12, duration_s: int | None = 1440,

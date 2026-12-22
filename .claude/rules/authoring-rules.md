@@ -59,7 +59,9 @@ re-summarises it differently every run, and the nuanced parts go first.
 general search agent to *read the file and apply it*; naming it as a
 `subagent_type` is a runtime "Agent type not found". So the frontmatter is
 intent rather than configuration — a rubric's `tools:` does not restrict
-anything, and a rubric that must not edit has to say so in its body.
+anything, and a rubric that must not edit has to say so in its body. Its `model:`
+holds only where the launching skill passes it, so a skill launches each rubric on the
+model its frontmatter names, read from the file, never written into the skill.
 
 Check what actually resolves before wiring a skill to a name:
 

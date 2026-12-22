@@ -146,7 +146,7 @@ and every star with what a hover card shows of its anime, its "Top N%" among the
 search's `top_percent_ranking`, so the map and the Top rated sort rank alike. It is the
 same for every viewer, guests included, and empty until the first fit lands.
 
-`GET /browse/galaxy/{anime_uuid}/neighbours` answers the `NEIGHBOURS` stars nearest by
+`GET /browse/galaxy/neighbours` answers the `NEIGHBOURS` stars nearest by
 [distance](#distance), nearest first, each with what it shares with the one asked about
 (`GalaxyNeighbourOut`). Every shared trait is weighed on one scale, the chance two anime
 on the map share it anyway, so a rare genre outranks a merely close synopsis: for every trait
@@ -159,8 +159,10 @@ since the map loaded has neighbours too.
 ## The tab
 
 The map is drawn in the browser from that one payload, its sector colours included
-(`sectorHues`); the MAL score colouring ranks by Top N%, and My scores reads the viewer's
-own rank from `/ratings/coverage`, the one the search's "your top" filter keeps by. Find an anime is
+(`sectorHues`). A ranking colours by each anime's Top N% under one of the search's sorts, by the
+badge's rule ([search](search.md#anime-view-filters)): Top rated by the stars' own badge, Your
+rating by the viewer's own rank from `/ratings/coverage` (the one the search's "your top" filter
+keeps by), and the rest from `/search/anime/ranks`, For you within what it recommends. Find an anime is
 the search's own title match (`/search/anime`), kept to anime with a star. With nothing typed,
 Find suggests the day's picks (`dailyPicks`), reading watchlist priority from
 `/watchlist/media-tags`. The filters ask `/search/anime/uuids` which anime they keep, and the
@@ -184,7 +186,7 @@ than at their mean (`ANCHOR_RADIUS` says why). The name's values are:
 
 A group with nothing distinctive is named "mixed". The cut-offs are in `auto_name`.
 
-An admin can set a **hand name** with `PATCH /admin/galaxy/groups/{uuid}`, and an empty
+An admin can set a **hand name** with `PATCH /admin/galaxy/groups`, and an empty
 name clears it. A hand name overrides the auto name and carries onto each refit by
 trained-member overlap (`galaxy_compute.carry_names`). A new group without a match shows
 its auto name. A hand name no new group took is listed in the rebuild's summary

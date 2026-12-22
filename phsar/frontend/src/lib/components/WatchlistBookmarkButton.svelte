@@ -1,12 +1,16 @@
 <script lang="ts">
-	// Interactive bookmark toggle used on the media + anime hero. Renders via the shared
-	// WatchlistBookmarkIcon (solid / gradient / outline by the tag colors passed in).
+	// The bookmark on the media + anime hero: its colours and, when something is listed, its
+	// tooltip (`listLines`, then the action) from the entries it is given. Each hero passes only
+	// its entries, so no page can word it differently.
 	import HeroIconButton from '#lib/components/HeroIconButton.svelte';
 	import WatchlistBookmarkIcon from '#lib/components/WatchlistBookmarkIcon.svelte';
+	import WatchlistTooltipBody from '#lib/components/WatchlistTooltipBody.svelte';
+	import { entriesAddedLabel, listLines, type ListedEntry } from '#lib/utils/watchlist.ts';
 
 	interface Props {
-		/** Tag colors: [] = not on the list; one = solid; several = gradient. */
-		colors: string[];
+		/** What is listed: none, one media's entry, or an anime's. */
+		entries: ListedEntry[];
+		/** The tooltip while nothing is listed, or for a guest. */
 		tooltip: string;
 		ariaLabel: string;
 		onclick: () => void;
@@ -16,11 +20,17 @@
 		disabled?: boolean;
 	}
 
-	let { colors, tooltip, ariaLabel, onclick, iconClass = 'size-6', disabled = false }: Props = $props();
+	let { entries, tooltip, ariaLabel, onclick, iconClass = 'size-6', disabled = false }: Props = $props();
+
+	let lists = $derived(listLines(entries, true));
 </script>
 
-<HeroIconButton {tooltip} {ariaLabel} {onclick} {disabled}>
+{#snippet listed()}
+	<WatchlistTooltipBody {lists} added={entriesAddedLabel(entries)} action="Click to edit" />
+{/snippet}
+
+<HeroIconButton {tooltip} tooltipContent={entries.length && !disabled ? listed : undefined} {ariaLabel} {onclick} {disabled}>
 	{#snippet icon()}
-		<WatchlistBookmarkIcon {colors} {iconClass} />
+		<WatchlistBookmarkIcon colors={lists.map((l) => l.color)} {iconClass} />
 	{/snippet}
 </HeroIconButton>

@@ -16,6 +16,7 @@
     import { buildDetailHref } from '#lib/utils/navigation.ts';
     import { formatRelationType, resolveTitle } from '#lib/utils/formatString.ts';
     import { userSettings } from '#lib/stores/userSettings.ts';
+    import { confirmClick } from '#lib/utils/arm.svelte.ts';
     import type {
         SplitBackfillResult,
         SplitCandidateListItem,
@@ -66,7 +67,7 @@
         error = '';
         info = '';
         try {
-            const result = await api.post<SplitResult>(`/admin/split-candidates/${uuid}/split`, {});
+            const result = await api.post<SplitResult>('/admin/split-candidates/split', {}, { params: { uuid } });
             confirmSplitUuid = null;
             const count = result.new_anime_uuids.length;
             info = `Split succeeded — ${count} new anime row${count === 1 ? '' : 's'} created.`;
@@ -109,7 +110,7 @@
         error = '';
         info = '';
         try {
-            await api.post(`/admin/split-candidates/${uuid}/dismiss`, {});
+            await api.post('/admin/split-candidates/dismiss', {}, { params: { uuid } });
             confirmDismissUuid = null;
             candidates = candidates.filter((c) => c.uuid !== uuid);
             bumpCurationRefresh();
@@ -257,14 +258,14 @@
                                 <Button variant="secondary" size="sm" onclick={() => (confirmSplitUuid = null)} disabled={busyUuid === c.uuid}>
                                     Cancel
                                 </Button>
-                                <Button size="sm" onclick={() => handleSplit(c.uuid)} disabled={busyUuid === c.uuid}>
+                                <Button size="sm" onclick={confirmClick(() => void handleSplit(c.uuid))} disabled={busyUuid === c.uuid}>
                                     {busyUuid === c.uuid ? 'Splitting…' : 'Confirm split'}
                                 </Button>
                             {:else if confirmDismissUuid === c.uuid}
                                 <Button variant="secondary" size="sm" onclick={() => (confirmDismissUuid = null)} disabled={busyUuid === c.uuid}>
                                     Cancel
                                 </Button>
-                                <Button variant="destructive" size="sm" onclick={() => handleDismiss(c.uuid)} disabled={busyUuid === c.uuid}>
+                                <Button variant="destructive" size="sm" onclick={confirmClick(() => void handleDismiss(c.uuid))} disabled={busyUuid === c.uuid}>
                                     {busyUuid === c.uuid ? 'Dismissing…' : 'Confirm dismiss'}
                                 </Button>
                             {:else}

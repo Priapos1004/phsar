@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getContext, onDestroy } from 'svelte';
+	import { getContext, onMount } from 'svelte';
 	import Bell from '@lucide/svelte/icons/bell';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Database from '@lucide/svelte/icons/database';
@@ -9,9 +9,9 @@
 	import CircleX from '@lucide/svelte/icons/circle-x';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+	import { Progress } from '#lib/components/ui/progress/index.ts';
 	import { api, ApiError } from '#lib/api.ts';
 	import {
-		bumpBackupSaved,
 		bumpCatalogueChanged,
 		curationRefresh,
 		jobsRefresh,
@@ -22,19 +22,13 @@
 	import { BELL_CURATION_SEEN_KEY, BELL_LOGIN_KEY, BELL_SEEN_KEY } from '#lib/stores/bell-session.ts';
 	import { pushToast, type ToastVariant } from '#lib/stores/toast.ts';
 	import { formatBytes, formatJobKind, JOB_SUCCESS_HREF, percentOf } from '#lib/utils/formatString.ts';
+	import { poll, POLL_MS } from '#lib/utils/poll.svelte.ts';
 	import type { BackupResultSummary, CurationPendingCounts, Job, JobStatus } from '#lib/types/api.ts';
 	import * as cls from '#lib/styles/classes.ts';
 
 	const getUserRole = getContext<() => string | null>('userRole');
 	let isAdmin = $derived(getUserRole?.() === 'admin');
 
-	// 2s while anything is queued/running — short backups can transition
-	// Dumping → Applying retention → Done in 3–5s total, so the previous 4s
-	// cadence often skipped stages entirely. /jobs/mine is one cheap SELECT
-	// and active polling is bounded by job duration (idle stays at 30s), so
-	// the extra request rate is well inside the self-hosted load budget.
-	const ACTIVE_POLL_MS = 2000;
-	const IDLE_POLL_MS = 30000;
 	// Cap the dropdown so a noisy session (max 4 active per JOBS_PER_USER_LIMIT
 	// + recent finishes) stays readable. Older entries live on /library/add.
 	const MAX_VISIBLE = 5;
@@ -102,18 +96,14 @@
 	let seenUuids = $state(loadSeen());
 	let dropdownOpen = $state(false);
 	let contentRef = $state<HTMLElement | null>(null);
-	let pollTimer: ReturnType<typeof setTimeout> | null = null;
-	let stopped = false;
-	// Succeeded jobs already announced, so one still in /jobs/mine's window doesn't
+	// Succeeded scrapes already announced, so one still in /jobs/mine's window doesn't
 	// re-bump on every poll.
 	let announcedSavedUuids = new Set<string>();
-	// Per-fetch status snapshot + a once-only toast guard, both non-reactive.
-	// A completion toast fires only on an active→finished TRANSITION (prev
-	// status was queued/running). Starting empty means jobs already finished
-	// on the first fetch never toast, and toastedUuids stops a double-fire if
-	// a scheduled poll and a jobsRefresh fetch overlap on the same transition.
+	// Per-fetch status snapshot, non-reactive. A completion toast fires only on an
+	// active→finished TRANSITION (prev status was queued/running), so starting empty
+	// means jobs already finished on the first fetch never toast. The poll runs one
+	// fetch at a time, so no two fetches can both see the same transition.
 	let prevStatusByUuid = new Map<string, JobStatus>();
-	let toastedUuids = new Set<string>();
 	// Block re-clicks while a retry is in flight so each click maps to one job.
 	let retryingUuid = $state<string | null>(null);
 
@@ -136,7 +126,7 @@
 	);
 	// Active jobs are dismissible like finished ones now: opening the bell marks
 	// them seen, so the badge can clear even while a job is still fetching. The
-	// completion toast is what announces the result afterwards. pollDelay still
+	// completion toast is what announces the result afterwards. The poll's delay still
 	// keys off the full activeJobs list so cadence stays fast post-dismiss.
 	let unseenActive = $derived(activeJobs.filter((j) => !seenUuids.has(j.uuid)));
 	let unseenFinished = $derived(
@@ -147,47 +137,39 @@
 	);
 	let badgeCount = $derived(unseenActive.length + unseenFinished.length + unseenCuration);
 	let hiddenCount = $derived(Math.max(0, visibleJobs.length - MAX_VISIBLE));
-	let pollDelay = $derived(activeJobs.length > 0 ? ACTIVE_POLL_MS : IDLE_POLL_MS);
 
-	async function fetchCurationCounts() {
+	async function fetchCurationCounts(signal: AbortSignal) {
 		if (!isAdmin) return;
 		try {
-			curationCounts = await api.get<CurationPendingCounts>('/admin/curation/pending-counts');
+			curationCounts = await api.get<CurationPendingCounts>('/admin/curation/pending-counts', { signal });
 		} catch (err) {
-			// Quiet failure — the bell still works without the pinned row.
-			// 401 will be handled by the regular fetchJobs path which also runs each tick.
+			if (signal.aborted) return;
+			// Quiet failure — the bell still works without the pinned row. A 401 is
+			// fetchJobs's to handle: it runs first in the same poll.
 			if (!(err instanceof ApiError && err.status === 401)) {
 				console.error('Curation counts poll failed:', err);
 			}
 		}
 	}
 
-	async function fetchJobs() {
+	async function fetchJobs(signal: AbortSignal) {
 		try {
-			const fresh = await api.get<Job[]>('/jobs/mine');
+			const fresh = await api.get<Job[]>('/jobs/mine', { signal });
 			jobs = fresh;
 			// Drop any optimistic rows that have now landed in /jobs/mine so the
 			// dropdown shows a single canonical entry per UUID.
 			reconcileOptimisticJobs(fresh);
-			// Announce newly-succeeded jobs so their listeners refresh without a
-			// manual reload. One UUID set covers both kinds because job UUIDs are
-			// globally unique.
+			// Announce a newly-succeeded scrape so the catalogue's listeners refresh
+			// without a manual reload.
 			let anyScrape = false;
-			let anyBackup = false;
 			for (const job of fresh) {
-				if (job.status !== 'succeeded') continue;
+				if (job.status !== 'succeeded' || job.kind !== 'user_scrape') continue;
 				if (job.created_at < sessionStart) continue;
 				if (announcedSavedUuids.has(job.uuid)) continue;
-				if (job.kind === 'user_scrape') {
-					announcedSavedUuids.add(job.uuid);
-					anyScrape = true;
-				} else if (job.kind === 'backup') {
-					announcedSavedUuids.add(job.uuid);
-					anyBackup = true;
-				}
+				announcedSavedUuids.add(job.uuid);
+				anyScrape = true;
 			}
 			if (anyScrape) bumpCatalogueChanged();
-			if (anyBackup) bumpBackupSaved();
 
 			// Completion toasts: fire once when a job we watched go active
 			// flips to finished. Restore/sweep are intentionally excluded
@@ -195,72 +177,42 @@
 			// off-page, and sweeps are system jobs.
 			for (const job of fresh) {
 				if (job.created_at < sessionStart) continue;
-				if (toastedUuids.has(job.uuid)) continue;
 				const prev = prevStatusByUuid.get(job.uuid);
 				const wasActive = prev === 'queued' || prev === 'running';
 				const nowFinished = job.status === 'succeeded' || job.status === 'failed';
 				if (!wasActive || !nowFinished) continue;
 				const toast = toastForJob(job);
 				if (!toast) continue;
-				toastedUuids.add(job.uuid);
 				pushToast(toast.message, toast.variant);
 			}
 			// Rebuild the snapshot from this fetch so the next one can detect
 			// the next transition.
 			prevStatusByUuid = new Map(fresh.map((j) => [j.uuid, j.status]));
 		} catch (err) {
+			if (signal.aborted) return;
 			// 401 means logged out — the global ApiError handler in api.ts will
 			// redirect on maintenance; for plain auth failures we just stop
 			// polling silently.
 			if (err instanceof ApiError && err.status === 401) {
-				stopPolling();
+				jobsPoll.stop();
 				return;
 			}
 			console.error('JobBell poll failed:', err);
 		}
 	}
 
-	function schedule() {
-		if (stopped) return;
-		clearTimer();
-		pollTimer = setTimeout(async () => {
-			await fetchJobs();
-			await fetchCurationCounts();
-			schedule();
-		}, pollDelay);
-	}
-
-	function clearTimer() {
-		if (pollTimer !== null) {
-			clearTimeout(pollTimer);
-			pollTimer = null;
-		}
-	}
-
-	function stopPolling() {
-		stopped = true;
-		clearTimer();
-	}
-
-	$effect(() => {
-		// Kick off the first fetch immediately on mount; subsequent ticks
-		// follow the active/idle cadence.
-		void (async () => {
-			await fetchJobs();
-			await fetchCurationCounts();
-			schedule();
-		})();
-		return stopPolling;
-	});
-
-	// /library/add bumps jobsRefresh after a successful POST so the bell
-	// refetches /jobs/mine in tens of milliseconds, not waiting for the 30s
-	// idle poll. onBump skips the initial synchronous fire so this doesn't
-	// double-fetch with the mount-time fetchJobs above.
-	$effect(() => onBump(jobsRefresh, () => void fetchJobs()));
+	const jobsPoll = poll(
+		async (signal) => {
+			await fetchJobs(signal);
+			await fetchCurationCounts(signal);
+		},
+		{ delay: () => (activeJobs.length > 0 ? POLL_MS.active : POLL_MS.idle) },
+	);
+	onMount(() => void jobsPoll.now());
+	$effect(() => onBump(jobsRefresh, () => void jobsPoll.now()));
 	// Merge/split candidate actions bump curationRefresh so the pinned
 	// reminder drops the resolved item without waiting for the next poll.
-	$effect(() => onBump(curationRefresh, () => void fetchCurationCounts()));
+	$effect(() => onBump(curationRefresh, () => void jobsPoll.now()));
 
 	$effect(() => {
 		// Mark every currently-visible job (active OR finished) as seen the
@@ -418,15 +370,13 @@
 				if (!query) return;
 				await api.post('/jobs/scrape', { query });
 			}
-			await fetchJobs();
+			await jobsPoll.now();
 		} catch (err) {
 			console.error('Retry failed:', err);
 		} finally {
 			retryingUuid = null;
 		}
 	}
-
-	onDestroy(stopPolling);
 </script>
 
 {#snippet jobRow(job: Job)}
@@ -447,9 +397,7 @@
 					{job.stage}{pct !== null ? ` — ${job.items_done}/${job.items_total}` : ''}
 				</div>
 				{#if pct !== null}
-					<div class="mt-1 h-1 bg-muted rounded overflow-hidden">
-						<div class="h-full bg-primary transition-all" style="width: {pct}%"></div>
-					</div>
+					<Progress value={pct} class="mt-1" aria-label={description} />
 				{/if}
 			{:else if job.status === 'queued'}
 				<div class="text-xs text-muted-foreground">Waiting in queue…</div>
@@ -459,7 +407,7 @@
 				{@const summary = job.result_summary as BackupResultSummary | null}
 				{#if summary?.deduped_against}
 					<div class="text-xs text-muted-foreground">
-						Re-confirmed existing dump (no new data)
+						Matched an existing backup
 					</div>
 				{:else if typeof summary?.size_bytes === 'number'}
 					<div class="text-xs text-muted-foreground">

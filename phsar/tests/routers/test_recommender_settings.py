@@ -52,7 +52,7 @@ async def test_the_history_starts_only_at_the_callers_own_rating(client, user_au
 async def test_deleting_the_chosen_rating_returns_the_start_to_detected(client, user_auth_headers, db_session):
     rating = await _rated(client, user_auth_headers, db_session, -94003)
     await _choose(client, user_auth_headers, rating)
-    assert (await client.delete(f"/ratings/{rating}", headers=user_auth_headers)).status_code == 204
+    assert (await client.delete(f"/ratings?rating_uuid={rating}", headers=user_auth_headers)).status_code == 204
     assert await _chosen(client, user_auth_headers) is None
 
 

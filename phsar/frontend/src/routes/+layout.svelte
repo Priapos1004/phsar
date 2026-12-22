@@ -2,12 +2,14 @@
     import { page } from '$app/state';
     import { get } from 'svelte/store';
     import { token } from '#lib/stores/auth.ts';
+    import { serverUnreachable } from '#lib/stores/connection.ts';
     import { userSettings } from '#lib/stores/userSettings.ts';
     import { spoilerVisibility, refreshSpoilerVisibility } from '#lib/stores/spoilerVisibility.ts';
     import { refreshWatchlist, clearWatchlist } from '#lib/stores/watchlist.ts';
     import { refreshTags, clearTags } from '#lib/stores/tags.ts';
     import { clearRatingScores } from '#lib/stores/ratingScores.ts';
     import { clearBrowseRows } from '#lib/stores/browseRows.ts';
+    import { clearDownloads } from '#lib/stores/downloads.ts';
   import { clearRatingCoverage } from '#lib/stores/ratingCoverage.ts';
     import { resetAllPersistedFilters } from '#lib/stores/persistedFilter.ts';
     import { applyFilterLifecycle } from '#lib/utils/filterLifecycle.ts';
@@ -19,6 +21,7 @@
     import { api } from '#lib/api.ts';
     import NavBar from '#lib/components/NavBar.svelte';
     import MaintenanceBanner from '#lib/components/MaintenanceBanner.svelte';
+    import Notice from '#lib/components/Notice.svelte';
     import SessionTimeoutBanner from '#lib/components/SessionTimeoutBanner.svelte';
     import TokenExpiryDialog from '#lib/components/TokenExpiryDialog.svelte';
     import LoadingScreen from '#lib/components/LoadingScreen.svelte';
@@ -54,6 +57,7 @@
       clearRatingScores();
       clearRatingCoverage();
       clearBrowseRows();
+      clearDownloads();
       resetAllPersistedFilters();
     }
 
@@ -203,19 +207,24 @@
 {#if loading || signingOut}
     <LoadingScreen />
 {:else}
-    <!-- Banner sits above the navbar so it's the first thing users see on
-         every page (including /login and /register). It only renders when
-         the backend reports a scheduled or active maintenance window.
-         Single sticky container wraps both so the banner doesn't scroll
-         off the top while the navbar stays pinned. -->
+    <!-- The banners sit above the navbar so they're the first thing users see,
+         in one sticky container with it so they don't scroll off the top while
+         the navbar stays pinned. Each reads only its own state, so they can
+         stack. -->
     <div class="sticky top-0 z-50">
-      <!-- Idle-timeout warning sits above maintenance — a "you're about to be
-           signed out" countdown is more urgent than a future-window notice.
-           Only runs while authenticated and off the auth pages. -->
+      <!-- Idle-timeout warning first: the one that won't clear on its own, so
+           more urgent than a window notice. -->
       {#if isAuthenticated && !onAuthPage}
         <SessionTimeoutBanner onExpire={() => (showExpiryDialog = true)} />
       {/if}
       <MaintenanceBanner />
+      <!-- Below maintenance: the newer of the two, since maintenance keeps its
+           last state through an outage. -->
+      {#if $serverUnreachable}
+        <div class="px-4 pt-3">
+          <Notice>Can't reach the server. Retrying…</Notice>
+        </div>
+      {/if}
       {#if !onAuthPage}
         <NavBar
           {isAuthenticated}

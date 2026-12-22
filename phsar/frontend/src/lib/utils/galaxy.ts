@@ -8,31 +8,68 @@
 import type { GalaxySector, GalaxyStar } from '#lib/types/api.ts';
 import { getThemedChartColorPalette } from '#lib/utils/chartColors.ts';
 import { COVERAGE_STYLE, type CoverageTier } from '#lib/utils/ratingCoverage.ts';
+import { PERSONAL_SORTS, SORT_OPTIONS, type MediaSearchFilters, type SortKey } from '#lib/utils/search.ts';
 
-/** What colours the stars: `mine` is My progress, `own` My scores. */
-export type GalaxyColour = 'sector' | 'score' | 'mine' | 'own';
+/** The search's sorts the map can rank by, in the menu's order: each spreads the stars from
+ *  Top 100% to Top 1%. The rest rank nothing a map could show — a title, a shuffle, a query's
+ *  own match — or nearly what one here does: score much as top rated, release as latest aired
+ *  for anything finished, and newest announcement leaves most anime without a value. */
+export const RANK_SORTS = ['top_rated', 'popularity', 'added', 'aired', 'your_rating', 'for_you'] as const satisfies SortKey[];
+export type RankSort = (typeof RANK_SORTS)[number];
 
-/** The colourings read from the viewer's own ratings: a guest's are inert, and the rest of
- *  the map recedes under them. */
-export const personal = (colour: GalaxyColour) => colour === 'mine' || colour === 'own';
+/** The rankings worded as the search's sort menu words them, but for where the search puts
+ *  what has no value: the map leaves it out, grey, rather than last. */
+export const RANK_OPTIONS = RANK_SORTS.map((sort) => {
+	const option = SORT_OPTIONS.find((o) => o.value === sort)!;
+	return sort === 'your_rating' ? { ...option, hint: 'Your mean rating' } : option;
+});
+export const rankName = (sort: RankSort) => RANK_OPTIONS.find((o) => o.value === sort)!.label;
+
+/** What colours the stars: `mine` is My progress, else a ranking by one of the search's sorts. */
+export type GalaxyColour = 'sector' | 'mine' | RankSort;
+
+export const isRank = (colour: GalaxyColour): colour is RankSort => colour !== 'sector' && colour !== 'mine';
+
+/**
+ * A ranking's legend: what its dark and its bright end mean, and what an anime with no value
+ * in it is (null where every anime has one). The bright end is always the sort's own first
+ * one, so the map needs no direction: reversed, a ramp only swaps which end glows. `scope`
+ * narrows what it ranks: For you only what it recommends, as Home's row picks, since its
+ * ranking runs on through every candidate and, coloured whole, the merely ranked and the not
+ * recommended would drown out the picks.
+ */
+export const RANK_ENDS: Record<RankSort, { low: string; high: string; none: string | null; scope?: Partial<MediaSearchFilters> }> = {
+	top_rated: { low: 'Lowest rated', high: 'Top rated', none: 'unscored' },
+	popularity: { low: 'Fewest votes', high: 'Most votes', none: 'unscored' },
+	added: { low: 'Added first', high: 'Added last', none: null },
+	// The latest aired sort places an anime with nothing aired at its closest announced season.
+	aired: { low: 'Aired longest ago', high: 'Latest aired or announced', none: 'no air date' },
+	your_rating: { low: 'Your lowest', high: 'Your highest', none: 'not rated' },
+	for_you: { low: 'Least recommended', high: 'Most recommended', none: 'not recommended', scope: { recommended: true } }
+};
+
+/** The colourings read from the viewer's own data: a guest's are inert, and the rest of the
+ *  map recedes under them. */
+export const personal = (colour: GalaxyColour) => colour === 'mine' || (isRank(colour) && PERSONAL_SORTS.includes(colour));
+
 
 /** Neighbouring sectors never share one; the names carry identity, the hue only separates. */
 const SECTOR_HUES = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#2f9e44', '#9085e9', '#e66767'];
 /**
- * The search's "Top N%" rank, bottom to top: one hue, dark to light. By rank rather than by
- * score, because MAL scores crowd between 6.5 and 8 and an absolute scale paints the map
+ * A ranking's "Top N%", bottom to top: one hue, dark to light. By rank rather than by value,
+ * because values crowd (MAL scores between 6.5 and 8) and an absolute scale paints the map
  * nearly one shade; a rank spreads evenly by construction. The dark end stays bright
  * enough to read as a star on the night sky.
  */
-export const SCORE_RAMP = ['#3a5a92', '#4f94ee', '#e3efff'];
-/** Where a "Top N%" sits on `SCORE_RAMP`: 0 for the bottom of the catalogue, 1 for the top. */
+export const RANK_RAMP = ['#3a5a92', '#4f94ee', '#e3efff'];
+/** Where a "Top N%" sits on `RANK_RAMP`: 0 for the bottom of a ranking, 1 for its top. */
 export const rankShare = (topPercent: number) => (100 - topPercent) / 99;
-/** The grey that recedes: a star the filters leave out, or an unscored one with no filters
- *  on (`blankColour`). */
+/** The grey that recedes: a star the filters leave out, or one with no value in the
+ *  colouring with no filters on (`blankColour`). */
 export const NO_VALUE = '#4a4e66';
 export const LIT_NO_VALUE = '#589194';
 /**
- * A star with no value in the colouring — unscored, or not rated — in a grey that recedes.
+ * A star with no value in the colouring — one its ranking leaves out, or not rated — in a grey that recedes.
  * With filters on, a lit one takes a muted teal instead, so a filter matching only unrated
  * anime does not read as one cloud with the greyed-out rest: muted, so it never outshines
  * a star that has a value; teal, because it stays clear of the tiers' gold, every
@@ -122,6 +159,11 @@ export const REGION_LABELS_BELOW = 55;
 export const COVER_SPAN = 11;
 /** The deepest zoom. */
 export const MIN_SPAN = 2.5;
+/** How far a span may miss `MIN_SPAN` and still be at it: a window comes back from ECharts as
+ *  two ends whose difference is a float's width either side of the span a zoom or a glide
+ *  aimed for, so an exact test would re-hold `clampZoom`'s own output forever and leave the
+ *  zoom-in button live at the deepest zoom. */
+export const SPAN_EPS = 1e-9;
 /** The zoom a picked star opens at: deep enough that its cover and those around it read. */
 export const FOCUS_SPAN = 4;
 const MAX_COVERS = 220;
@@ -175,15 +217,33 @@ export function percentWindow(centre: number, width: number): [number, number] {
 	return [start, start + width];
 }
 
+/** The x and y zoom windows, in percent of the map. */
+export type Windows = [[number, number], [number, number]];
+
 /**
  * Both axes' zoom windows at the wider of their two spans, each kept on its centre.
  * ECharts zooms each axis on its own and cuts a window that overruns the map's edge, so
  * zooming out beside an edge narrows one axis more than the other and the map would
  * stretch. Zooming in never cuts, so the wider span is the one the gesture meant.
  */
-export function evenWindows(x: [number, number], y: [number, number]): [[number, number], [number, number]] {
+export function evenWindows(x: [number, number], y: [number, number]): Windows {
 	const width = Math.max(x[1] - x[0], y[1] - y[0]);
 	return [percentWindow((x[0] + x[1]) / 2, width), percentWindow((y[0] + y[1]) / 2, width)];
+}
+
+/**
+ * The windows a zoom that went past `MIN_SPAN` stops at, or null when it stayed above it.
+ * ECharts' own `minSpan` holds the window's start and grows its end, which drags every
+ * zoom-in at the limit toward the map's top right. Both ends of a zoom move linearly
+ * toward the gesture's fixed point, so stepping `t` of the way from `last` to `next` lands
+ * at `MIN_SPAN` around that same point — and, at the limit already, stays put.
+ */
+export function clampZoom(last: Windows, next: Windows): Windows | null {
+	const [from, to] = [last[0][1] - last[0][0], next[0][1] - next[0][0]];
+	if (to > MIN_SPAN - SPAN_EPS) return null;
+	const t = Math.max(0, (from - MIN_SPAN) / (from - to));
+	const lerp = (a: [number, number], b: [number, number]): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+	return [lerp(last[0], next[0]), lerp(last[1], next[1])];
 }
 
 /** A sector or a region, by its number at its level. */

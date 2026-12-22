@@ -4,7 +4,7 @@
 // tags). Both grains normalize to a `WatchlistRow` so one grid/card/table serves both.
 import { buildDetailHref } from '#lib/utils/navigation.ts';
 import { formatDurationCompact, formatRelationType, resolveTitle } from '#lib/utils/formatString.ts';
-import { priorityLabel, watchtimeTint } from '#lib/utils/watchlist.ts';
+import { listLines, priorityLabel, watchtimeTint, type ListLine } from '#lib/utils/watchlist.ts';
 import { MAIN_RELATIONS, mainSideLabel } from '#lib/utils/relations.ts';
 import { SEASON_ORDER } from '#lib/utils/getSeason.ts';
 import { isAvailable, isReady, matchesFilter, statusByAnime, type ReadyFilterKey, type ReadyStatus } from '#lib/utils/watchlistReady.ts';
@@ -78,7 +78,7 @@ export interface WatchlistRow {
 	mainSide: string | null;
 	relationLabel: string | null; // media grain: this media's relation type; anime grain: null
 	colors: string[]; // distinct tag colors: 1 = solid, several = gradient
-	tagLabel: string; // tag name (media) or "N lists" (anime) — the color tooltip
+	lists: ListLine[]; // the color dot's tooltip (`listLines`)
 	priority: number; // media priority, or the anime's most-urgent (min) media priority
 	note: string | null; // the note text — media grain only
 	/** Notes of the anime's watchlisted media, in the anime-page media-table order
@@ -160,7 +160,7 @@ export function toMediaRows(items: WatchlistItem[], lang: NameLanguage): Watchli
 		mainSide: null,
 		relationLabel: formatRelationType(i.relation_type),
 		colors: [i.tag_color],
-		tagLabel: i.tag_name,
+		lists: listLines([i], false),
 		priority: i.priority,
 		note: i.note,
 		noteTexts: [], // media grain uses `note`; noteTexts is the anime-grain aggregate
@@ -196,9 +196,7 @@ export function toAnimeRows(
 	interface Acc {
 		item: WatchlistItem;
 		priority: number;
-		colors: string[];
-		seenTags: Set<string>;
-		count: number;
+		entries: WatchlistItem[];
 		main: number;
 		side: number;
 		noted: NotedMedia[];
@@ -210,15 +208,11 @@ export function toAnimeRows(
 	for (const i of items) {
 		let a = byAnime.get(i.anime_uuid);
 		if (!a) {
-			a = { item: i, priority: i.priority, colors: [], seenTags: new Set(), count: 0, main: 0, side: 0, noted: [], seconds: 0, unknown: 0, earliest: i.added_at };
+			a = { item: i, priority: i.priority, entries: [], main: 0, side: 0, noted: [], seconds: 0, unknown: 0, earliest: i.added_at };
 			byAnime.set(i.anime_uuid, a);
 		}
 		a.priority = Math.min(a.priority, i.priority);
-		if (!a.seenTags.has(i.tag_uuid)) {
-			a.seenTags.add(i.tag_uuid);
-			a.colors.push(i.tag_color);
-		}
-		a.count++;
+		a.entries.push(i);
 		if (MAIN_RELATIONS.has(i.relation_type)) a.main++;
 		else a.side++;
 		// Split rather than `?? 0`: a partial sum has to stay distinguishable from a
@@ -228,31 +222,33 @@ export function toAnimeRows(
 		if (i.note) a.noted.push({ note: i.note, year: i.anime_season_year, season: i.anime_season_name, mal_id: i.mal_id });
 		if (i.added_at < a.earliest) a.earliest = i.added_at;
 	}
-	return [...byAnime.values()].map(({ item: i, priority, colors, count, main, side, noted, seconds, unknown, earliest }) => ({
-		key: i.anime_uuid,
-		detailUuid: i.anime_uuid,
-		href: buildDetailHref('anime', i.anime_uuid, { from: 'watchlist' }),
-		coverImage: i.anime_cover_image,
-		spoilerMediaUuid: null,
-		title: resolveTitle(i.anime_title, i.anime_name_eng, i.anime_name_jap, lang),
-		subtitle: null,
-		mainSide: mainSideLabel(main, side),
-		relationLabel: null,
-		colors,
-		// colors.length === distinct tag count (one color pushed per new tag_uuid).
-		tagLabel: colors.length === 1 ? i.tag_name : `${colors.length} lists`,
-		priority,
-		note: null,
-		noteTexts: noted.slice().sort(byChronoKey).map((n) => n.note),
-		noteCount: noted.length,
-		mediaCount: count,
-		readyStatus: statuses.get(i.anime_uuid) ?? null,
-		// A known runtime is always > 0 (the backend maps MAL's 0 episodes/duration to
-		// NULL), so `seconds > 0` is exactly "at least one entry's length is known".
-		watchSeconds: seconds > 0 ? seconds : null,
-		watchPartial: unknown > 0 && seconds > 0,
-		addedAt: earliest,
-	}));
+	return [...byAnime.values()].map(({ item: i, priority, entries, main, side, noted, seconds, unknown, earliest }) => {
+		const lists = listLines(entries, false);
+		return {
+			key: i.anime_uuid,
+			detailUuid: i.anime_uuid,
+			href: buildDetailHref('anime', i.anime_uuid, { from: 'watchlist' }),
+			coverImage: i.anime_cover_image,
+			spoilerMediaUuid: null,
+			title: resolveTitle(i.anime_title, i.anime_name_eng, i.anime_name_jap, lang),
+			subtitle: null,
+			mainSide: mainSideLabel(main, side),
+			relationLabel: null,
+			colors: lists.map((l) => l.color),
+			lists,
+			priority,
+			note: null,
+			noteTexts: noted.slice().sort(byChronoKey).map((n) => n.note),
+			noteCount: noted.length,
+			mediaCount: entries.length,
+			readyStatus: statuses.get(i.anime_uuid) ?? null,
+			// A known runtime is always > 0 (the backend maps MAL's 0 episodes/duration to
+			// NULL), so `seconds > 0` is exactly "at least one entry's length is known".
+			watchSeconds: seconds > 0 ? seconds : null,
+			watchPartial: unknown > 0 && seconds > 0,
+			addedAt: earliest,
+		};
+	});
 }
 
 /** Order noted media the way the anime-page media table does: (year, season, mal_id) —

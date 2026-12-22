@@ -10,12 +10,17 @@ for the CRUD sub-router, `routers/admin_jobs.py` for the cron enqueue points.
 ## Creating a dump
 
 Writes go to a `.partial` file and are renamed atomically, with a sidecar
-`.meta.json` beside each dump and content-hash dedupe so an unchanged database
-doesn't accumulate identical archives.
+`.meta.json` beside each dump and content-hash dedupe so a database unchanged apart
+from its job log doesn't accumulate identical archives. A backup job cancelled midway (the
+worker's shutdown) kills the subprocess it is waiting on, and the `.partial` never
+outlives the call.
 
 Tables whose rows a restore can do without are dumped schema-only: the `--exclude-table-data`
 flags in `create_backup`, each commented with its reason. `jobs`' finished rows still come back,
-through a staging table the restore merges back.
+through a staging table the restore merges back. The content hash leaves that table's
+rows and the `jobs_id_seq` counter out, since every job changes them: a dump matched
+against an older one keeps the older job log, and restoring it loses the job rows
+written since.
 
 Backup creation does **not** enter maintenance mode — `pg_dump` runs on an MVCC
 snapshot, so concurrent user writes are safe. Restore does, and is deliberately
@@ -88,7 +93,7 @@ it would re-fire every restart and fill the archival pool during a crash loop.
 Can't tell, don't act.
 
 Convergence depends on the dedupe path stamping the revision onto a matched
-sidecar that lacks one. Byte-identical content means the revision applies verbatim,
+sidecar that lacks one. Matching content means the revision applies verbatim,
 and this is the only path that can stamp an existing dump; without it an install
 whose content already equals its last dump would dump, dedupe and discard the
 revision on every boot forever.
@@ -136,10 +141,13 @@ creation-time `label` which becomes a filename suffix.
 
 The UI requires the admin's username as a confirmation string. A pre-restore
 snapshot is taken automatically, then `pg_restore --clean --if-exists --no-owner
---no-privileges` runs with maintenance active; a successful one re-syncs the browse
-definitions before it lifts ([browse](browse.md#definitions-are-seeded-layouts-are-code)),
-and once it has lifted re-checks the stored vectors and the galaxy map in the background,
-as boot does ([search](search.md#embeddings)).
+--no-privileges --single-transaction` runs with maintenance active, which lifts however
+the restore and its cleanup end. It runs as one transaction, so a restore that fails,
+times out or is cancelled rolls back whole and leaves the live database as it was. A
+successful one re-syncs the browse definitions before it lifts
+([browse](browse.md#definitions-are-seeded-layouts-are-code)), and once it has lifted
+re-checks the stored vectors and the galaxy map in the background, as boot does
+([search](search.md#embeddings)).
 
 On success the pre-restore's sidecar is stamped with `restored_to`, and the current
 row derives a "Previous state saved as …" link from it. The persisted `restored_to`
@@ -153,7 +161,8 @@ it.
 ## Download
 
 The download opts out of gzip, so a dump arrives as raw
-`pg_dump -Fc` bytes with a real `Content-Length`. The mechanism and the RFC wart
+`pg_dump -Fc` bytes with a real `Content-Length`, which the Backups card's download bar
+counts against. The mechanism and the RFC wart
 that comes with it are argued at the call site, `routers/admin.download_backup`.
 
 ## Path safety

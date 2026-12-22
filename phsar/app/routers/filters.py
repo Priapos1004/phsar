@@ -39,12 +39,13 @@ async def create_search_token(
 ):
     return generate_search_token(filters)
 
-@router.post("/verify-token", response_model=ExtendedMediaSearchFilters)
+# A GET: it only decodes, so the frontend's default read timeout covers it.
+@router.get("/verify-token", response_model=ExtendedMediaSearchFilters)
 async def verify_search_token(
-    payload: TokenPayload,
+    token: str,
     current_user = Depends(get_current_user),
 ):
-    decoded = verify_url_token(payload.token)
+    decoded = verify_url_token(token)
     decoded.pop("ver", None)
     # A link minted before a filter's validation tightened passes the version check
     # but no longer validates. Bumping the version would expire every link to catch

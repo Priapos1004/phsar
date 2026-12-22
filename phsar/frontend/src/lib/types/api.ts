@@ -62,6 +62,9 @@ export interface SortValues {
 	added_at: string;
 	score_top_percent?: number | null;
 	sort_season?: string | null;
+	/** A calendar date, as `"2026-09-21"`, that MAL may have padded: `formatPaddedAirDate`. */
+	finished_on?: string | null;
+	airing_now?: boolean | null;
 	announced_at?: string | null;
 	announced_type?: string | null;
 	your_rating?: number | null;
@@ -228,6 +231,11 @@ export interface RatingOut {
 	originality: Originality | null;
 	created_at: string;
 	modified_at: string;
+}
+
+/** GET /ratings/media — the caller's rating, null when unrated. */
+export interface MediaRating {
+	rating: RatingOut | null;
 }
 
 // Compact rating projection (GET /ratings/scores). Two consumers, one fetch:
@@ -542,7 +550,12 @@ export interface WatchlistOut {
 	modified_at: string;
 }
 
-/** GET /watchlist/anime/{uuid}?media_uuids=… — an anime's entries plus the media a
+/** GET /watchlist/media — the caller's entry, null when not watchlisted. */
+export interface MediaWatchlistEntry {
+	entry: WatchlistOut | null;
+}
+
+/** GET /watchlist/anime — an anime's entries plus the media a
  *  bulk note over that selection lands on. Read the target; never re-derive it (the
  *  backend owns that rule). */
 export interface WatchlistAnimeEntries {
@@ -598,6 +611,7 @@ export interface WatchlistMediaTag {
 	tag_name: string;
 	tag_color: string;
 	priority: number;
+	added_at: string;
 }
 
 export interface WatchlistMediaTags {

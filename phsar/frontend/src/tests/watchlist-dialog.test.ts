@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import WatchlistDialog from '#lib/components/WatchlistDialog.svelte';
-import { api, ApiError } from '#lib/api.ts';
+import { api } from '#lib/api.ts';
 import { tags } from '#lib/stores/tags.ts';
-import type { WatchlistOut } from '#lib/types/api.ts';
+import type { MediaWatchlistEntry } from '#lib/types/api.ts';
 import { WATCHLIST_TAG, watchlistOut } from './fixtures/watchlistOut.ts';
 
 vi.mock('#lib/api.ts', () => ({
@@ -35,21 +35,51 @@ describe('WatchlistDialog — opening', () => {
 
 	// jsdom paints nothing, so these pin the wiring (the class), not what the eye sees.
 	it('keeps the card hidden until the stored entry lands, so a listed media never opens as an add', async () => {
-		let land!: (value: WatchlistOut) => void;
+		let land!: (value: MediaWatchlistEntry) => void;
 		vi.mocked(api.get).mockReturnValue(new Promise((resolve) => (land = resolve)));
 		render(WatchlistDialog, { props: { open: true, mediaUuid: MEDIA } });
 
 		await waitFor(() => expect(screen.getByRole('dialog', { hidden: true })).toHaveClass('invisible'));
-		land(watchlistOut({ media_uuid: MEDIA, priority: 1 }));
+		land({ entry: watchlistOut({ media_uuid: MEDIA, priority: 1 }) });
 		await waitFor(() => expect(screen.getByRole('dialog')).not.toHaveClass('invisible'));
 		expect(screen.getByText('Edit watchlist entry')).toBeTruthy();
 	});
 
 	it('shows the add form once the GET says the media is not listed', async () => {
-		vi.mocked(api.get).mockRejectedValue(new ApiError(404, 'Not found'));
+		vi.mocked(api.get).mockResolvedValue({ entry: null } satisfies MediaWatchlistEntry);
 		render(WatchlistDialog, { props: { open: true, mediaUuid: MEDIA } });
 
 		await waitFor(() => expect(screen.getByRole('dialog')).not.toHaveClass('invisible'));
 		expect(screen.getByText('Add to watchlist')).toBeTruthy();
+	});
+});
+
+describe('WatchlistDialog — remove', () => {
+	beforeEach(() => {
+		vi.mocked(api.get).mockReset();
+		vi.mocked(api.del).mockReset();
+		tags.set([WATCHLIST_TAG]);
+	});
+
+	it('removes an entry only on a second click, once armed', async () => {
+		vi.mocked(api.get).mockResolvedValue({ entry: watchlistOut({ media_uuid: MEDIA, priority: 1 }) });
+		render(WatchlistDialog, { props: { open: true, mediaUuid: MEDIA } });
+		await waitFor(() => expect(screen.getByRole('button', { name: /remove/i })).toBeInTheDocument());
+
+		await fireEvent.click(screen.getByRole('button', { name: /remove/i }));
+		expect(api.del).not.toHaveBeenCalled();
+
+		await fireEvent.click(screen.getByRole('button', { name: /sure\?/i }));
+		expect(api.del).toHaveBeenCalledOnce();
+	});
+
+	it('removes nothing on a double-click', async () => {
+		vi.mocked(api.get).mockResolvedValue({ entry: watchlistOut({ media_uuid: MEDIA, priority: 1 }) });
+		render(WatchlistDialog, { props: { open: true, mediaUuid: MEDIA } });
+		await waitFor(() => expect(screen.getByRole('button', { name: /remove/i })).toBeInTheDocument());
+
+		await fireEvent.click(screen.getByRole('button', { name: /remove/i }), { detail: 1 });
+		await fireEvent.click(screen.getByRole('button', { name: /sure\?/i }), { detail: 2 });
+		expect(api.del).not.toHaveBeenCalled();
 	});
 });

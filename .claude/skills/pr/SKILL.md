@@ -43,17 +43,17 @@ one expected exception; step 5 rewrites and commits it.
 (cd phsar/frontend && bun run test)
 ```
 
-`/ship-block` deliberately skips these — they need the database container, so they are a
-poor fit for a per-commit gate. PR time is when the container is expected to be up
-and when a full run has to pass. **Do not skip them.** If the container isn't
-running, say so and stop rather than opening a PR on unrun tests.
+PR time is when the container is expected to be up and when a full run has to pass.
+**Do not skip them.** If the container isn't running, say so and stop rather than
+opening a PR on unrun tests.
 
 `ruff check .` and `bun run check` have already run per-commit via the gate.
 
 ## 3. ISO 25010 review panel
 
 Launch **every rubric in the table below** in parallel — one message, one `Explore`
-call each — passing the full `<base>...HEAD` diff. Each rubric lives in
+call each, on the model its frontmatter names — passing the full `<base>...HEAD`
+diff. Each rubric lives in
 `.claude/agents/`; tell the agent to **read that file and apply it**.
 
 | Rubric in `.claude/agents/` | Looks for |
@@ -74,9 +74,9 @@ backend, SvelteKit + Svelte 5 frontend — and point it at the relevant
 generic ones. Ask for `file:line` and a concrete failure scenario, not vague
 observations.
 
-Dedupe findings that point at the same line or mechanism, then fix them. Skip any
-whose fix would change intended behaviour or reach well outside the diff — **state
-the skip and why**, don't argue with it silently.
+Dedupe findings that point at the same line or mechanism, then handle them as
+`/ship-block`'s opening says, also skipping any whose fix would reach well outside the
+diff.
 
 ## 4. If the review changed anything substantial, run `/ship-block` again
 

@@ -16,9 +16,7 @@ from app.services.user_settings_service import get_settings
 router = APIRouter(prefix="/media", tags=["media"])
 
 
-# Anime detail must be defined before /{media_uuid} so FastAPI matches
-# the static "anime" segment instead of trying to parse it as a UUID.
-@router.get("/anime/{anime_uuid}", response_model=AnimeDetail)
+@router.get("/anime", response_model=AnimeDetail)
 async def anime_detail(
     anime_uuid: UUID,
     db: AsyncSession = Depends(get_db),
@@ -27,7 +25,7 @@ async def anime_detail(
     return await get_anime_detail(db, anime_uuid)
 
 
-@router.get("/anime/{anime_uuid}/recommendation", response_model=AnimeRecommendation)
+@router.get("/anime/recommendation", response_model=AnimeRecommendation)
 async def anime_recommendation(
     anime_uuid: UUID,
     db: AsyncSession = Depends(get_db),
@@ -38,7 +36,7 @@ async def anime_recommendation(
     return await recommender_service.for_anime(db, current_user.id, anime_uuid, settings.name_language)
 
 
-@router.get("/{media_uuid}", response_model=MediaDetail)
+@router.get("", response_model=MediaDetail)
 async def media_detail(
     media_uuid: UUID,
     db: AsyncSession = Depends(get_db),

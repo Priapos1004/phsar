@@ -98,7 +98,7 @@ async def test_collection_endpoints_require_admin(
 @pytest.mark.parametrize("action", ["split", "dismiss", "delete"])
 async def test_per_candidate_endpoints_require_admin(client, user_auth_headers, action):
     resp = await client.post(
-        f"{SPLIT_URL}/{uuid.uuid4()}/{action}", json={}, headers=user_auth_headers,
+        f"{SPLIT_URL}/{action}?uuid={uuid.uuid4()}", json={}, headers=user_auth_headers,
     )
     assert resp.status_code == 403
 
@@ -124,7 +124,7 @@ async def test_dismiss_split_candidate(
     client, admin_auth_headers, split_candidate, db_session,
 ):
     resp = await client.post(
-        f"{SPLIT_URL}/{split_candidate['candidate_uuid']}/dismiss",
+        f"{SPLIT_URL}/dismiss?uuid={split_candidate['candidate_uuid']}",
         headers=admin_auth_headers,
     )
     assert resp.status_code == 204
@@ -149,7 +149,7 @@ async def test_dismiss_already_resolved_returns_409(
     await db_session.flush()
 
     resp = await client.post(
-        f"{SPLIT_URL}/{split_candidate['candidate_uuid']}/dismiss",
+        f"{SPLIT_URL}/dismiss?uuid={split_candidate['candidate_uuid']}",
         headers=admin_auth_headers,
     )
     assert resp.status_code == 409
@@ -159,7 +159,7 @@ async def test_dismissed_listing_stamps_dismissed_at(
     client, admin_auth_headers, split_candidate,
 ):
     await client.post(
-        f"{SPLIT_URL}/{split_candidate['candidate_uuid']}/dismiss",
+        f"{SPLIT_URL}/dismiss?uuid={split_candidate['candidate_uuid']}",
         headers=admin_auth_headers,
     )
 
@@ -175,12 +175,12 @@ async def test_delete_decision_lets_it_resurface(
     client, admin_auth_headers, split_candidate, db_session,
 ):
     await client.post(
-        f"{SPLIT_URL}/{split_candidate['candidate_uuid']}/dismiss",
+        f"{SPLIT_URL}/dismiss?uuid={split_candidate['candidate_uuid']}",
         headers=admin_auth_headers,
     )
 
     resp = await client.post(
-        f"{SPLIT_URL}/{split_candidate['candidate_uuid']}/delete",
+        f"{SPLIT_URL}/delete?uuid={split_candidate['candidate_uuid']}",
         headers=admin_auth_headers,
     )
     assert resp.status_code == 204
@@ -199,7 +199,7 @@ async def test_split_returns_one_new_anime_uuid_per_cluster(
     """Re-parenting is the service's contract and is pinned there; what the route
     owns is turning the `(surviving, new)` tuple into the response body."""
     resp = await client.post(
-        f"{SPLIT_URL}/{split_candidate['candidate_uuid']}/split",
+        f"{SPLIT_URL}/split?uuid={split_candidate['candidate_uuid']}",
         headers=admin_auth_headers,
     )
     assert resp.status_code == 200
@@ -212,6 +212,6 @@ async def test_split_returns_one_new_anime_uuid_per_cluster(
 
 async def test_split_unknown_uuid_returns_404(client, admin_auth_headers):
     resp = await client.post(
-        f"{SPLIT_URL}/{uuid.uuid4()}/split", headers=admin_auth_headers,
+        f"{SPLIT_URL}/split?uuid={uuid.uuid4()}", headers=admin_auth_headers,
     )
     assert resp.status_code == 404

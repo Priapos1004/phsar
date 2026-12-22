@@ -82,7 +82,7 @@ describe('SplitCandidatesCard', () => {
 		return fetchMock;
 	}
 
-	const splitCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/split'));
+	const splitCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).includes('/split-candidates/split?'));
 	const listCalls = () =>
 		fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/admin/split-candidates'));
 

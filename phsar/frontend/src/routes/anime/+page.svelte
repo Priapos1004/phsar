@@ -34,7 +34,7 @@
 	import { refreshSpoilerVisibility } from '#lib/stores/spoilerVisibility.ts';
 	import { computeVisibleMediaUuids } from '#lib/utils/spoilerFrontier.ts';
 	import { MAIN_RELATIONS } from '#lib/utils/relations.ts';
-	import { watchlistTags, watchlistAnimeColors, refreshWatchlist } from '#lib/stores/watchlist.ts';
+	import { watchlistTags, watchlistAnimeEntries, refreshWatchlist } from '#lib/stores/watchlist.ts';
 	import { pushToast } from '#lib/stores/toast.ts';
 	import BulkWatchlistDialog from '#lib/components/BulkWatchlistDialog.svelte';
 	import WatchlistBookmarkButton from '#lib/components/WatchlistBookmarkButton.svelte';
@@ -114,8 +114,7 @@
 		(anime?.media ?? []).map((m) => m.uuid).filter((u) => $watchlistTags.has(u))
 	);
 	let heroWatchlisted = $derived(watchlistedInAnime.length > 0);
-	// Distinct tag colors across this anime's watchlisted media → solid or gradient fill.
-	let heroColors = $derived(anime ? ($watchlistAnimeColors.get(anime.uuid) ?? []) : []);
+	let heroEntries = $derived(anime ? ($watchlistAnimeEntries.get(anime.uuid) ?? []) : []);
 
 	// Throws on failure: the dialog owns the busy + error rendering for its own button.
 	async function handleHeroRemove() {
@@ -259,7 +258,9 @@
 	async function loadRecommendation(uuid: string) {
 		const thisRequest = ++recommendationRequestId;
 		try {
-			const result = await api.get<AnimeRecommendation>(`/media/anime/${uuid}/recommendation`);
+			const result = await api.get<AnimeRecommendation>('/media/anime/recommendation', {
+				params: { anime_uuid: uuid },
+			});
 			if (thisRequest === recommendationRequestId) recommendation = result;
 		} catch {
 			// The dot explains the anime, it isn't the page: a failed read leaves it out.
@@ -307,20 +308,20 @@
 		selectedUuids = new Set();
 
 		try {
-			const [animeResult, ratingsResult] = await Promise.allSettled([
-				api.get<AnimeDetail>(`/media/anime/${uuid}`),
-				api.get<RatingOut[]>(`/ratings/anime/${uuid}`),
+			// A guest can't rate, so their ratings aren't asked for — it would only 403. A
+			// user's failed read fails the page, as on /media: carrying on without the ratings
+			// would compute the spoiler frontier as though nothing were rated.
+			const [animeData, ratingsData] = await Promise.all([
+				api.get<AnimeDetail>('/media/anime', { params: { anime_uuid: uuid } }),
+				isRestricted
+					? []
+					: api.get<RatingOut[]>('/ratings/anime', { params: { anime_uuid: uuid } }),
 			]);
 
 			if (thisRequest !== loadRequestId) return;
 
-			if (animeResult.status === 'rejected') throw animeResult.reason;
-			anime = animeResult.value;
-
-			if (ratingsResult.status === 'fulfilled') {
-				userRatingsList = ratingsResult.value;
-			}
-			// 403/401 = not logged in or restricted — silently ignore
+			anime = animeData;
+			userRatingsList = ratingsData;
 		} catch (err) {
 			if (thisRequest !== loadRequestId) return;
 			error = err instanceof ApiError ? err.detail : 'Failed to load anime';
@@ -332,10 +333,12 @@
 	async function refreshUserRatings() {
 		if (!anime) return;
 		try {
-			const ratings = await api.get<RatingOut[]>(`/ratings/anime/${anime.uuid}`);
+			const ratings = await api.get<RatingOut[]>('/ratings/anime', {
+				params: { anime_uuid: anime.uuid },
+			});
 			userRatingsList = ratings;
 		} catch {
-			// silently ignore — user may not be logged in
+			// Runs after a write; on a failed re-read the list just stays as it was.
 		}
 	}
 
@@ -481,18 +484,13 @@
 								/>
 							{/if}
 
-							<!-- Anime-level watchlist bookmark — filled (theme primary, since an anime can
-							     span multiple tags) when ≥1 of this anime's media is on the list. Click
+							<!-- Anime-level watchlist bookmark. Click
 							     adds all main media (optionally + side stories), or edits the whole
 							     anime's list/priority/note. Restricted (guest) users see it
 							     disabled (visible-but-inert) so they see what their own account could do. -->
 							<WatchlistBookmarkButton
-								colors={heroColors}
-								tooltip={isRestricted
-									? "Guest accounts can't use the watchlist"
-									: heroWatchlisted
-										? `${watchlistedInAnime.length} on your watchlist — click to edit`
-										: 'Add this anime to your watchlist'}
+								entries={heroEntries}
+								tooltip={isRestricted ? "Guest accounts can't use the watchlist" : 'Add this anime to your watchlist'}
 								ariaLabel={heroWatchlisted ? 'Edit anime watchlist entry' : 'Add anime to watchlist'}
 								onclick={() => (heroAddOpen = true)}
 								disabled={isRestricted}

@@ -76,7 +76,7 @@
 				     0 sits on top. Within each band the order (rating, then title) never changes. -->
 				<div class="space-y-1.5">
 					<div class="flex h-7 items-center"><Label class={labelCls}>Order</Label></div>
-					<Tooltip text={$ratingsFilter.bandDir === 'desc' ? 'Highest score first (click for lowest)' : 'Lowest score first (click for highest)'}>
+					<Tooltip text={$ratingsFilter.bandDir === 'desc' ? 'Highest score first (click for lowest)' : 'Lowest score first (click for highest)'} keepOpenOnClick>
 						{#snippet trigger(props)}
 							<button
 								{...props}

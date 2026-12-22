@@ -49,7 +49,7 @@ async def rerun_split_detection(db: AsyncSession = Depends(get_db)):
 
 
 @router.post(
-    "/split-candidates/{uuid}/split",
+    "/split-candidates/split",
     response_model=admin_schema.SplitResult,
 )
 async def split_anime_candidate(uuid: UUID, db: AsyncSession = Depends(get_db)):
@@ -63,7 +63,7 @@ async def split_anime_candidate(uuid: UUID, db: AsyncSession = Depends(get_db)):
 
 
 @router.post(
-    "/split-candidates/{uuid}/dismiss",
+    "/split-candidates/dismiss",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def dismiss_split_candidate(uuid: UUID, db: AsyncSession = Depends(get_db)):
@@ -81,7 +81,7 @@ async def list_dismissed_split_candidates(db: AsyncSession = Depends(get_db)):
 
 
 @router.post(
-    "/split-candidates/{uuid}/delete",
+    "/split-candidates/delete",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def delete_split_decision(

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, getContext } from 'svelte';
 	import { page } from '$app/state';
 	import { consumeFocus, revealFocused } from '#lib/utils/scrollFocus.ts';
 	import { ApiError } from '#lib/api.ts';
@@ -27,6 +27,9 @@
 	let nameLanguage = $derived($userSettings?.name_language ?? 'english');
 	let ratingStep = $derived(Number($userSettings?.rating_step ?? '0.5'));
 
+	const getUserRole = getContext<() => string | null>('userRole');
+	let isRestricted = $derived(getUserRole() === 'restricted_user');
+
 	let items = $state<RatingScoreItem[] | null>(null);
 	let loading = $state(true);
 	let error = $state('');
@@ -50,7 +53,10 @@
 		}
 	}
 
-	onMount(load);
+	// A guest has no ratings to load — the fetch would only 403.
+	onMount(() => {
+		if (!isRestricted) load();
+	});
 
 	let isEmpty = $derived(items !== null && items.length === 0);
 
@@ -72,7 +78,20 @@
 
 	<TabNav tabs={TABS} {active} basePath="/ratings" ariaLabel="Ratings sections" />
 
-	{#if loading}
+	{#if isRestricted}
+		{#if active === 'stats'}
+			<div class="py-12 text-center space-y-3">
+				<p class="text-white/70">Guest accounts don't have rating statistics.</p>
+				<p class="text-white/50 text-sm">Sign in with your own account to track your ratings.</p>
+			</div>
+		{:else}
+			<div class="py-12 text-center space-y-3">
+				<p class="text-white/70">Guest accounts can't rate anime.</p>
+				<p class="text-white/50 text-sm">Sign in with your own account to rate what you watch and build your collection.</p>
+				<Button href="/browse">Browse anime</Button>
+			</div>
+		{/if}
+	{:else if loading}
 		<div class="text-white/60 py-12 text-center">Loading your ratings…</div>
 	{:else if unauthenticated}
 		<div class="py-12 text-center space-y-3">

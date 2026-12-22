@@ -7,11 +7,13 @@
 	import { Label } from '#lib/components/ui/label/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import Tooltip from '#lib/components/Tooltip.svelte';
+	import ArmIconButton from '#lib/components/ArmIconButton.svelte';
 	import Copy from '@lucide/svelte/icons/copy';
 	import Trash from '@lucide/svelte/icons/trash';
 	import Plus from '@lucide/svelte/icons/plus';
 	import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
 	import { pushToast } from '#lib/stores/toast.ts';
+	import { Arm } from '#lib/utils/arm.svelte.ts';
 	import { formatShortDate } from '#lib/utils/formatString.ts';
 	import type { RegistrationTokenListItem } from '#lib/types/api.ts';
 
@@ -36,7 +38,7 @@
 	let creating = $state(false);
 
 	let newTokenStr = $state<string | null>(null);
-	let confirmDeleteUuid = $state<string | null>(null);
+	const deleteArm = new Arm();
 	let deleting = $state(false);
 
 	let sortedTokens = $derived.by(() => {
@@ -115,8 +117,7 @@
 		deleting = true;
 		error = '';
 		try {
-			await api.del(`/admin/registration-tokens/${uuid}`);
-			confirmDeleteUuid = null;
+			await api.del('/admin/registration-tokens', { params: { uuid } });
 			pushToast('Token deleted');
 			await fetchTokens();
 		} catch (err) {
@@ -249,24 +250,15 @@
 
 							{#if t.status !== 'used'}
 								<div class="shrink-0">
-									{#if confirmDeleteUuid === t.uuid}
-										<div class="flex gap-1.5">
-											<Button variant="secondary" size="sm" onclick={() => (confirmDeleteUuid = null)} disabled={deleting}>
-												Cancel
-											</Button>
-											<Button variant="destructive" size="sm" onclick={() => handleDelete(t.uuid)} disabled={deleting}>
-												{deleting ? '...' : 'Confirm'}
-											</Button>
-										</div>
-									{:else}
-										<Tooltip text="Delete token">
-											{#snippet trigger(props)}
-												<Button {...props} variant="ghost" size="sm" onclick={() => (confirmDeleteUuid = t.uuid)} aria-label="Delete token">
-													<Trash class="size-4 text-destructive" />
-												</Button>
-											{/snippet}
-										</Tooltip>
-									{/if}
+									<ArmIconButton
+										arm={deleteArm}
+										key={t.uuid}
+										icon={Trash}
+										iconClass="text-destructive"
+										label="Delete token"
+										disabled={deleting}
+										onconfirm={() => void handleDelete(t.uuid)}
+									/>
 								</div>
 							{/if}
 						</div>

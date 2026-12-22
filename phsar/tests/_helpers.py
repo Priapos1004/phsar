@@ -78,7 +78,7 @@ async def rate_media(
 ) -> str:
     """Rate one media as the caller, through the real endpoint: the rating's uuid."""
     resp = await client.put(
-        f"/ratings/media/{media_uuid}", json={"rating": rating, "watch_status": status, "note": note},
+        f"/ratings/media?media_uuid={media_uuid}", json={"rating": rating, "watch_status": status, "note": note},
         headers=headers,
     )
     assert resp.status_code == 200, resp.text
@@ -89,7 +89,7 @@ async def list_media(client, headers, *media_uuids) -> None:
     """Put each media on the caller's default watchlist list, through the real endpoint."""
     tag_uuid = await default_tag_uuid(client, headers)
     for media_uuid in media_uuids:
-        resp = await client.put(f"/watchlist/media/{media_uuid}", json={"tag_uuid": tag_uuid}, headers=headers)
+        resp = await client.put(f"/watchlist/media?media_uuid={media_uuid}", json={"tag_uuid": tag_uuid}, headers=headers)
         assert resp.status_code == 200, resp.text
 
 

@@ -13,10 +13,17 @@ paths: "phsar/frontend/**"
   Tailwind colors — themes override tokens, so a literal color silently ignores the
   user's chosen theme.
 - API calls go through the centralized client in `lib/api.ts`; response types live in
-  `lib/types/api.ts`. Two deliberate exceptions use raw `fetch`, both commented in
-  place: `MaintenanceBanner` (routing through `api.ts` would trip its own 503 handler
-  and log the user out) and `shareImage.ts` (fetches cover bytes from MAL's CDN, not
-  from this API).
+  `lib/types/api.ts`. Two deliberate exceptions skip the client's response handling,
+  both commented in place: `MaintenanceBanner` reads through `timedFetch`, keeping the
+  read timeout, and `shareImage.ts` uses raw `fetch` (cover bytes from MAL's CDN, not
+  this API). A query, a row's id above all, goes in the client's `params`, which
+  encodes it, never in the path (backend.md's "A row's id goes in the query").
+- **The browser floor is `build.target` in `vite.config.ts`.** Call no API newer than it until
+  the floor is raised there, with its reason.
+- **A repeating request goes through `poll`** (`lib/utils/poll.svelte.ts`), its cadence
+  from `POLL_MS`: a hand-rolled `setInterval` overlaps requests slower than its interval
+  and keeps polling in a hidden tab. `SessionTimeoutBanner`'s clock is not a poll; its
+  header says why.
 - **Every import names its file**, extension included: `#lib/api.ts`,
   `#lib/components/ui/button/index.ts`. Anything under `lib/` is imported through
   `#lib/…` (the `imports` field in `package.json`) from anywhere; only the files of one
@@ -45,6 +52,13 @@ Checking means **reading the emitted CSS** — `bun run check`, `bun run test` a
 emits less than you wrote. Any animation verified only against `bun run dev` is
 unverified. `styles/classes.ts` records the other transformation step that mangles
 `color-mix`: the share-card rasterizer.
+
+## Derive what a child's effect reads
+
+A value a child component's `$effect` reads is `$derived` from its sources, never written
+by the parent's own `$effect`. A component's top-level effects run after those of the
+children its template renders, so the child runs once with the new inputs beside the stale
+value. `GalaxyTab.svelte`'s `ranks` is the case.
 
 ## Shared components
 
@@ -75,7 +89,7 @@ If a pair has a genuine reason to diverge, **raise it for discussion** rather th
 deciding alone — divergence is how the pairs drifted apart in the first place.
 
 One divergence is settled and stays: the **rated-coverage marking**
-(`utils/ratingCoverage.ts`) is on search, `/ratings` and the Browse tiles only. `/watchlist` asks
+(`utils/ratingCoverage.ts`) is on search, `/ratings`, the Browse tiles and the galaxy panel's covers only. `/watchlist` asks
 what you have *not* watched, and its card is already the most heavily overlaid in
 the app; the library's recent-additions strip and the detail heroes sit next to
 the answer already. Don't add it to them.
@@ -116,9 +130,15 @@ that must reach a phone goes on text outside both, never on a control. A control
 one (a chip, a select) gets an `InfoTip` ⓘ beside its label, and a text label that opens a
 tooltip carries `cls.tooltipHint`, the dotted underline that tells a phone it can be tapped.
 
+**A click closes a trigger's tooltip, unless the click changes what the tip says and the page
+shows the change at once.** Then the control passes `keepOpenOnClick`, so a pointer still over
+it reads the new tip without leaving and coming back: an arm's armed hint, a toggle's next
+state. A toggle whose result loads (the search's sort direction) still closes: its
+new tip would show before the results it describes.
+
 **A children-mode tooltip inside a link opens and navigates both**, except a marker on a tile —
-the reason dot, the watchlist card's markers and readiness badge — which takes `insideLink`.
-Nothing else takes it: a control keeps its tap action.
+the reason dot, the watchlist bookmark on a cover or card, the watchlist card's markers and
+readiness badge — which takes `insideLink`. Nothing else takes it: a control keeps its tap action.
 
 **A `disabled` control never opens its tooltip.** Where the tip says why it is unavailable (a
 guest's bookmark — "Restricted accounts" below), make it inert instead — `aria-disabled` and a
@@ -155,12 +175,14 @@ Which formatter a value takes is decided by its wire shape, not by its name. A
 **timestamp** — a Pydantic `datetime`, carrying a time and a zone — is an instant:
 `formatShortDate` / `formatShortDateTime`, rendered in the viewer's zone. A
 **calendar date** — a Pydantic `date`, arriving bare as `"2026-09-21"`:
-`formatAirDate`, and never `new Date()` on one, which parses as UTC midnight and
-renders a day early west of Greenwich.
+`formatAirDate`, or `formatPaddedAirDate` for a past one MAL may have padded, and
+never `new Date()` on one, which parses as UTC midnight and renders a day early west
+of Greenwich.
 
 Picking wrong is silent, wrong for only some viewers, and invisible to a suite
 running in UTC, so guard it by asserting the value never reaches `Date` rather
-than by asserting what it rendered.
+than by asserting what it rendered: `expectNoDateParsedFromString`
+(`tests/fixtures/dates.ts`).
 
 ## A toggle's surface decides its component
 
@@ -197,26 +219,35 @@ lives in — so a bar chart narrows its label column instead.
 A small icon control (a chip's ✕, a close, a retry) carries `cls.hitArea`, so a near miss
 on a phone still lands.
 
+A text field keeps 16px below `md`, or iOS Safari zooms the page into it on focus. Give an
+`Input` or `Textarea` no text size of its own (it ships `text-base md:text-sm`), and give a
+raw `<input>` that same pair.
+
 ## A destructive action's confirm is tiered by what it costs to undo
 
-Three mechanisms, and the tier is chosen by the cost of being wrong, not by how
-destructive the verb sounds:
+Two tiers, chosen by the cost of being wrong, not by how destructive the verb
+sounds; a user's own data takes the confirm the paragraph under the table names:
 
-| Undoing it costs | Use |
+| Being wrong costs | Use |
 |---|---|
-| nothing — the state simply comes back | **click-to-arm in place**: first click re-labels and reddens the control, a second within ~3s confirms, auto-disarm after |
-| a little — redoing the work by hand | **inline confirm/cancel pair** beside the row |
-| nothing can undo it | **type-to-confirm dialog** — the admin's username, or the account password outside admin — repeating at the point of decision what will be destroyed |
+| nothing that can't come back or be redone: the state returns, the work can be redone by hand, or what goes is a past copy (a backup dump) | **click-to-arm in place**: the first click arms the control (an icon swaps to a red ✓, a text label to a shorter "Sure?"), a second within ~3s confirms (never the second half of a double-click), and it disarms on its own after |
+| live data nothing can bring back, such as catalogue rows, the live galaxy layout, the account or a restore over the database | **type-to-confirm dialog** — the admin's username, or the account password outside admin — repeating at the point of decision what will be destroyed |
 
-The arm-in-place mechanism lives in `CompletionStatusCard` and
-`DismissedDecisionsSection`; copy whichever is closer rather than re-deriving the
-timer. A type-to-confirm is `TypeToConfirmDialog`, with `password` outside admin, never a new
-copy: hand-written ones drift in their copy and in when Enter may confirm.
+There is no confirm/cancel pair for a slip: it guards against one with a second click, as
+arming does, and its Cancel adds nothing the auto-disarm doesn't, while the two buttons
+cost the row its width on a phone. In the first tier, a confirm/cancel pair naming the
+action ("Confirm merge") replaces the arm where the admin may stop to weigh what the row
+lays out before confirming, as on the merge (a split undoes it), split and delete
+candidates: an arm's timer would disarm under them, and the pair waits for a choice. Its
+confirm ignores the second click of a double-click, as an arm does.
+Removing a user's own data (ratings, rewatches, watchlist entries or lists) takes a confirm
+that names what goes: a dialog of its own, or an arm where the control already sits in a
+dialog that shows what it removes (as `WatchlistDialog`'s Remove does).
 
-**Arming a text button needs a width floor.** The icon-button case gets
-no-reflow for free — a fixed square swapping one glyph for another — but a
-confirm label is usually *shorter* than the idle one ("Sure?" vs "Resurface"),
-so a plain swap reflows the row. Give it a `min-w-*` sized to the wider label.
+An arm is `Arm` (`lib/utils/arm.svelte.ts`), drawn on an icon control by `ArmIconButton` and on
+a text button by `ArmTextButton`; a pair's confirm takes `confirmClick` from the same module;
+and a type-to-confirm is `TypeToConfirmDialog`, with `password` outside admin. Never a new copy of any of them:
+hand-written ones drift in their timing, their copy, and when Enter may confirm.
 
 **Gate the API at the same tier.** A confirmation the frontend could fill in on
 the user's behalf is not a control, and it reads to the next person as though one
@@ -258,6 +289,13 @@ text that is itself a flex item — a label beside its checkbox, a heading in a 
 a tooltip's inline-flex content — still pushes its row wide: give that text
 `wrap-anywhere`. A control naming a user's string (a chip, a select) truncates instead, the
 full string as its `title`.
+
+## A page takes a row's id in the query
+
+`/anime?uuid=`, never `/anime/[uuid]`: a page's path reaches Coolify's analytics as an API
+path does, so backend.md's "A row's id goes in the query" holds for pages too, its
+closed-set exception included (such as `/browse/[key]`). `route-paths.test.ts` holds it, and its
+allowlist takes a new closed-set route.
 
 ## Every route titles its own tab
 
@@ -305,10 +343,11 @@ Scale the treatment to what is being withheld:
   the rating form for a card saying why, and the watchlist tabs show a muted
   empty-state. A section silently disabled in place would just look dead.
 
-Never leave a guest facing a control that appears live and fails. Requests that would
-403 are skipped or their 403 swallowed — the layout gates its whole per-user load,
-pages gate their own fetches, and the detail pages absorb the 403 — and the
-backend drops a restricted user's write defensively rather than trusting any of it.
+Never leave a guest facing a control that appears live and fails. A request that would
+403 is not sent rather than sent and swallowed, since the browser logs a failed request
+even when the code catches it — the layout gates its whole per-user load and each page
+gates its own fetches — and the backend drops a restricted user's write defensively
+rather than trusting any of it.
 
 ## UI copy
 

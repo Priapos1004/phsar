@@ -1,20 +1,14 @@
 <script lang="ts">
-	import { onDestroy, onMount } from 'svelte';
-	import { PUBLIC_API_BASE_URL as API_URL } from '$app/env/public';
+	import { onMount } from 'svelte';
+	import { timedFetch } from '#lib/api.ts';
 	import { token } from '#lib/stores/auth.ts';
+	import { serverUnreachable } from '#lib/stores/connection.ts';
 	import { maintenanceRefresh } from '#lib/stores/maintenance.ts';
 	import { bumpCatalogueChanged, onBump } from '#lib/stores/jobs.ts';
 	import Notice from '#lib/components/Notice.svelte';
+	import { poll, POLL_MS } from '#lib/utils/poll.svelte.ts';
 	import type { MaintenanceStatus } from '#lib/types/api.ts';
 
-	// 30s instead of 60s: short maintenance windows (the seasonal sweep
-	// can be just a few seconds) would otherwise slip between two polls
-	// and the user would never see the banner. 30s halves the worst-case
-	// detection lag while keeping the request load trivial. The 503-on-
-	// API-call path still triggers an instant refresh via api.ts +
-	// `bumpMaintenanceRefresh`, but that only fires when the user is
-	// actively making requests — the poll covers idle sessions.
-	const POLL_MS = 30_000;
 	// Don't bother showing the user a "starts in 31 minutes" notice — by the
 	// time they've registered the warning, the window is closer than that
 	// anyway. 30 min matches the schedule cron's 20-min default + small buffer.
@@ -22,16 +16,15 @@
 
 	let active = $state(false);
 	let minutesUntil = $state<number | null>(null);
-	let pollTimer: ReturnType<typeof setInterval> | null = null;
 
-	// Bypass api.ts on purpose: a 503 with `{maintenance: true}` would otherwise
-	// trigger the global redirect to /login, defeating the pre-warning point
-	// of the banner. The status endpoint is allowlisted in the backend's
-	// maintenance gate so it returns truthful info during a window too. No
-	// auth header — endpoint is public.
-	async function fetchStatus() {
+	// Bypass api.ts's response handling on purpose: a 503 with `{maintenance: true}`
+	// would otherwise trigger the global redirect to /login, defeating the
+	// pre-warning point of the banner. The status endpoint is allowlisted in the
+	// backend's maintenance gate so it returns truthful info during a window too.
+	// No auth header — endpoint is public.
+	async function fetchStatus(signal: AbortSignal) {
 		try {
-			const res = await fetch(`${API_URL}/maintenance/status`);
+			const res = await timedFetch('/maintenance/status', { signal });
 			if (!res.ok) return;
 			const body: MaintenanceStatus = await res.json();
 			const newMinutesUntil = body.scheduled_at
@@ -63,31 +56,26 @@
 	// is already 503'ing — a contradictory message.
 	let visible = $derived(active || showCountdown);
 
-	let unsubAuth: (() => void) | null = null;
-	let unsubRefresh: (() => void) | null = null;
+	const statusPoll = poll(fetchStatus, {
+		delay: () => ($serverUnreachable ? POLL_MS.reconnect : POLL_MS.maintenance),
+	});
 
 	onMount(() => {
-		pollTimer = setInterval(fetchStatus, POLL_MS);
 		// Re-fetch on every auth transition (mount, login, logout). Stores
 		// fire their subscriber once with the current value, so this also
-		// covers the initial fetch-on-mount.
-		unsubAuth = token.subscribe(() => {
-			void fetchStatus();
-		});
+		// covers the initial fetch-on-mount — in onMount rather than an
+		// effect, so nothing that first run reads becomes a dependency.
+		const unsubAuth = token.subscribe(() => void statusPoll.now());
 		// Explicit refresh signal — api.ts bumps on any 503-with-maintenance
 		// response so the banner reacts in ms even when the user's token
 		// state didn't change (e.g. submitting login while already
 		// token-less). onBump skips the synchronous initial call since
 		// the auth subscribe above already drove the first fetch.
-		unsubRefresh = onBump(maintenanceRefresh, () => {
-			void fetchStatus();
-		});
-	});
-
-	onDestroy(() => {
-		if (pollTimer !== null) clearInterval(pollTimer);
-		if (unsubAuth !== null) unsubAuth();
-		if (unsubRefresh !== null) unsubRefresh();
+		const unsubRefresh = onBump(maintenanceRefresh, () => void statusPoll.now());
+		return () => {
+			unsubAuth();
+			unsubRefresh();
+		};
 	});
 </script>
 

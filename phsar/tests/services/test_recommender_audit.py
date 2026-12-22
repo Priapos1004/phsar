@@ -12,6 +12,8 @@ from app.schemas import admin_schema
 from app.services import recommender_audit as ra
 from app.services import recommender_compute as rc
 
+pytestmark = pytest.mark.nodb
+
 
 def _tile(anime, verdict="recommended", hot=False):
     return rc.Tile(anime, 0, verdict, hot, None, ())

@@ -53,7 +53,7 @@ async def test_media_list(db_session):
 
 async def test_upsert_rating_creates(client, user_auth_headers, test_media):
     response = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 8.5, "watch_status": "completed"},
         headers=user_auth_headers,
     )
@@ -69,7 +69,7 @@ async def test_upsert_rating_creates(client, user_auth_headers, test_media):
 
 async def test_upsert_rating_on_hold_with_episodes(client, user_auth_headers, test_media):
     response = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 7.0, "watch_status": "on_hold", "episodes_watched": 5},
         headers=user_auth_headers,
     )
@@ -85,7 +85,7 @@ async def test_episodes_watched_clamped_to_media_total(client, user_auth_headers
     """A bogus episodes_watched is clamped server-side to the media's episode total."""
     media = test_media_list[0]  # episodes=12
     response = await client.put(
-        f"/ratings/media/{media.uuid}",
+        f"/ratings/media?media_uuid={media.uuid}",
         json={"rating": 7.0, "watch_status": "on_hold", "episodes_watched": 999999},
         headers=user_auth_headers,
     )
@@ -96,7 +96,7 @@ async def test_episodes_watched_clamped_to_media_total(client, user_auth_headers
 async def test_episodes_watched_clamped_to_cap_when_no_total(client, user_auth_headers, test_media):
     """With no episode total, episodes_watched is clamped to the unknown-total cap (2000)."""
     response = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 7.0, "watch_status": "on_hold", "episodes_watched": 999999},
         headers=user_auth_headers,
     )
@@ -131,7 +131,7 @@ async def test_upsert_rating_rejects_unaired_media(client, user_auth_headers, db
     await db_session.flush()
 
     response = await client.put(
-        f"/ratings/media/{media.uuid}",
+        f"/ratings/media?media_uuid={media.uuid}",
         json={"rating": 8.0, "watch_status": "completed"},
         headers=user_auth_headers,
     )
@@ -168,41 +168,41 @@ async def test_bulk_upsert_rejects_unaired_media(client, user_auth_headers, db_s
 
 async def test_rewatch_increments_count(client, user_auth_headers, test_media):
     create = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 8.0, "watch_status": "completed"},
         headers=user_auth_headers,
     )
     rating_uuid = create.json()["uuid"]
 
-    r1 = await client.post(f"/ratings/{rating_uuid}/rewatch", headers=user_auth_headers)
+    r1 = await client.post(f"/ratings/rewatch?rating_uuid={rating_uuid}", headers=user_auth_headers)
     assert r1.status_code == 200
     assert r1.json()["watched_count"] == 2
 
-    r2 = await client.post(f"/ratings/{rating_uuid}/rewatch", headers=user_auth_headers)
+    r2 = await client.post(f"/ratings/rewatch?rating_uuid={rating_uuid}", headers=user_auth_headers)
     assert r2.json()["watched_count"] == 3
 
 
 async def test_rewatch_rejected_for_non_completed(client, user_auth_headers, test_media):
     # A rewatch is another completion, so on_hold/dropped ratings can't log one.
     create = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 6.0, "watch_status": "on_hold", "episodes_watched": 3},
         headers=user_auth_headers,
     )
     rating_uuid = create.json()["uuid"]
-    resp = await client.post(f"/ratings/{rating_uuid}/rewatch", headers=user_auth_headers)
+    resp = await client.post(f"/ratings/rewatch?rating_uuid={rating_uuid}", headers=user_auth_headers)
     assert resp.status_code == 409
 
 
 async def test_first_completion_logged_once_on_status_transition(client, user_auth_headers, test_media):
     # Start on_hold (no completion yet), then complete → exactly one completion logged
     await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 6.0, "watch_status": "on_hold", "episodes_watched": 3},
         headers=user_auth_headers,
     )
     done = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 9.0, "watch_status": "completed"},
         headers=user_auth_headers,
     )
@@ -210,7 +210,7 @@ async def test_first_completion_logged_once_on_status_transition(client, user_au
 
     # Editing an already-completed rating does not log another event
     again = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 9.5, "watch_status": "completed"},
         headers=user_auth_headers,
     )
@@ -219,18 +219,18 @@ async def test_first_completion_logged_once_on_status_transition(client, user_au
 
 async def test_delete_takes_the_watch_history_with_it(client, user_auth_headers, test_media):
     create = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 8.0, "watch_status": "completed"},
         headers=user_auth_headers,
     )
     rating_uuid = create.json()["uuid"]
-    await client.post(f"/ratings/{rating_uuid}/rewatch", headers=user_auth_headers)  # count → 2
+    await client.post(f"/ratings/rewatch?rating_uuid={rating_uuid}", headers=user_auth_headers)  # count → 2
 
-    await client.delete(f"/ratings/{rating_uuid}", headers=user_auth_headers)
+    await client.delete(f"/ratings?rating_uuid={rating_uuid}", headers=user_auth_headers)
 
     # The history went with the rating → re-rating starts a fresh first completion
     recreate = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 7.0, "watch_status": "completed"},
         headers=user_auth_headers,
     )
@@ -239,15 +239,15 @@ async def test_delete_takes_the_watch_history_with_it(client, user_auth_headers,
 
 async def test_downgrade_takes_every_completion_with_it(client, user_auth_headers, test_media):
     create = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 8.0, "watch_status": "completed"},
         headers=user_auth_headers,
     )
     rating_uuid = create.json()["uuid"]
-    await client.post(f"/ratings/{rating_uuid}/rewatch", headers=user_auth_headers)  # count → 2
+    await client.post(f"/ratings/rewatch?rating_uuid={rating_uuid}", headers=user_auth_headers)  # count → 2
 
     downgrade = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 8.0, "watch_status": "on_hold", "episodes_watched": 4},
         headers=user_auth_headers,
     )
@@ -257,7 +257,7 @@ async def test_downgrade_takes_every_completion_with_it(client, user_auth_header
 
 async def test_upsert_rating_with_note(client, user_auth_headers, test_media):
     response = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 9.0, "note": "Great soundtrack"},
         headers=user_auth_headers,
     )
@@ -267,7 +267,7 @@ async def test_upsert_rating_with_note(client, user_auth_headers, test_media):
 
 async def test_upsert_rating_with_enums(client, user_auth_headers, test_media):
     response = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={
             "rating": 7.0,
             "pace": "normal",
@@ -289,13 +289,13 @@ async def test_upsert_rating_with_enums(client, user_auth_headers, test_media):
 async def test_upsert_rating_updates_existing(client, user_auth_headers, test_media):
     # Create
     await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 6.0},
         headers=user_auth_headers,
     )
     # Update
     response = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 9.0, "note": "Changed my mind"},
         headers=user_auth_headers,
     )
@@ -310,21 +310,30 @@ async def test_upsert_rating_updates_existing(client, user_auth_headers, test_me
 
 async def test_get_rating_for_media(client, user_auth_headers, test_media):
     await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 7.5},
         headers=user_auth_headers,
     )
     response = await client.get(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         headers=user_auth_headers,
     )
     assert response.status_code == 200
-    assert response.json()["rating"] == 7.5
+    assert response.json()["rating"]["rating"] == 7.5
 
 
-async def test_get_rating_not_found(client, user_auth_headers, test_media):
+async def test_get_rating_unrated_is_null(client, user_auth_headers, test_media):
     response = await client.get(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
+        headers=user_auth_headers,
+    )
+    assert response.status_code == 200
+    assert response.json() == {"rating": None}
+
+
+async def test_get_rating_unknown_media_404s(client, user_auth_headers):
+    response = await client.get(
+        "/ratings/media?media_uuid=00000000-0000-0000-0000-000000000000",
         headers=user_auth_headers,
     )
     assert response.status_code == 404
@@ -336,7 +345,7 @@ async def test_get_rating_not_found(client, user_auth_headers, test_media):
 async def test_list_user_ratings(client, user_auth_headers, test_media_list):
     for media in test_media_list:
         await client.put(
-            f"/ratings/media/{media.uuid}",
+            f"/ratings/media?media_uuid={media.uuid}",
             json={"rating": 8.0},
             headers=user_auth_headers,
         )
@@ -349,7 +358,7 @@ async def test_list_user_ratings(client, user_auth_headers, test_media_list):
 async def test_list_user_ratings_pagination(client, user_auth_headers, test_media_list):
     for media in test_media_list:
         await client.put(
-            f"/ratings/media/{media.uuid}",
+            f"/ratings/media?media_uuid={media.uuid}",
             json={"rating": 8.0},
             headers=user_auth_headers,
         )
@@ -378,27 +387,28 @@ async def test_list_user_ratings_empty(client, user_auth_headers):
 
 async def test_delete_rating(client, user_auth_headers, test_media):
     create_resp = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 5.0},
         headers=user_auth_headers,
     )
     rating_uuid = create_resp.json()["uuid"]
 
     delete_resp = await client.delete(
-        f"/ratings/{rating_uuid}", headers=user_auth_headers
+        f"/ratings?rating_uuid={rating_uuid}", headers=user_auth_headers
     )
     assert delete_resp.status_code == 204
 
     # Confirm gone
     get_resp = await client.get(
-        f"/ratings/media/{test_media.uuid}", headers=user_auth_headers
+        f"/ratings/media?media_uuid={test_media.uuid}", headers=user_auth_headers
     )
-    assert get_resp.status_code == 404
+    assert get_resp.status_code == 200
+    assert get_resp.json() == {"rating": None}
 
 
 async def test_delete_nonexistent_rating(client, user_auth_headers):
     response = await client.delete(
-        "/ratings/00000000-0000-0000-0000-000000000000",
+        "/ratings?rating_uuid=00000000-0000-0000-0000-000000000000",
         headers=user_auth_headers,
     )
     assert response.status_code == 404
@@ -506,24 +516,24 @@ async def test_bulk_upsert_note_on_chronologically_last_main_invariant_to_order(
 
 
 async def test_get_ratings_for_anime(client, user_auth_headers, test_media_list):
-    """GET /ratings/anime/{uuid} returns all user ratings for media in that anime."""
+    """GET /ratings/anime returns all user ratings for media in that anime."""
     # Rate 2 of the 3 media
     for media in test_media_list[:2]:
         await client.put(
-            f"/ratings/media/{media.uuid}",
+            f"/ratings/media?media_uuid={media.uuid}",
             json={"rating": 7.5},
             headers=user_auth_headers,
         )
 
     # Fetch the anime UUID via the media detail endpoint (requires auth)
     media_resp = await client.get(
-        f"/media/{test_media_list[0].uuid}",
+        f"/media?media_uuid={test_media_list[0].uuid}",
         headers=user_auth_headers,
     )
     anime_uuid = media_resp.json()["anime_uuid"]
 
     response = await client.get(
-        f"/ratings/anime/{anime_uuid}",
+        f"/ratings/anime?anime_uuid={anime_uuid}",
         headers=user_auth_headers,
     )
     assert response.status_code == 200
@@ -560,11 +570,11 @@ async def test_bulk_delete(client, user_auth_headers, test_media_list):
 async def test_bulk_delete_takes_the_watch_history_with_it(client, user_auth_headers, test_media_list):
     media = test_media_list[0]
     create = await client.put(
-        f"/ratings/media/{media.uuid}",
+        f"/ratings/media?media_uuid={media.uuid}",
         json={"rating": 7.0, "watch_status": "completed"},
         headers=user_auth_headers,
     )
-    await client.post(f"/ratings/{create.json()['uuid']}/rewatch", headers=user_auth_headers)  # count → 2
+    await client.post(f"/ratings/rewatch?rating_uuid={create.json()['uuid']}", headers=user_auth_headers)  # count → 2
 
     await client.post(
         "/ratings/bulk-delete",
@@ -573,7 +583,7 @@ async def test_bulk_delete_takes_the_watch_history_with_it(client, user_auth_hea
     )
 
     recreate = await client.put(
-        f"/ratings/media/{media.uuid}",
+        f"/ratings/media?media_uuid={media.uuid}",
         json={"rating": 7.0, "watch_status": "completed"},
         headers=user_auth_headers,
     )
@@ -585,7 +595,7 @@ async def test_bulk_delete_takes_the_watch_history_with_it(client, user_auth_hea
 
 async def test_rating_out_of_range(client, user_auth_headers, test_media):
     response = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 11.0},
         headers=user_auth_headers,
     )
@@ -594,7 +604,7 @@ async def test_rating_out_of_range(client, user_auth_headers, test_media):
 
 async def test_rating_invalid_enum(client, user_auth_headers, test_media):
     response = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 7.0, "pace": "invalid_value"},
         headers=user_auth_headers,
     )
@@ -603,7 +613,7 @@ async def test_rating_invalid_enum(client, user_auth_headers, test_media):
 
 async def test_rating_nonexistent_media(client, user_auth_headers):
     response = await client.put(
-        "/ratings/media/00000000-0000-0000-0000-000000000000",
+        "/ratings/media?media_uuid=00000000-0000-0000-0000-000000000000",
         json={"rating": 7.0},
         headers=user_auth_headers,
     )
@@ -615,7 +625,7 @@ async def test_rating_nonexistent_media(client, user_auth_headers):
 
 async def test_restricted_user_cannot_rate(client, restricted_user_auth_headers, test_media):
     response = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 7.0},
         headers=restricted_user_auth_headers,
     )
@@ -629,7 +639,7 @@ async def test_restricted_user_cannot_list_ratings(client, restricted_user_auth_
 
 async def test_no_auth_cannot_rate(client, test_media):
     response = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 7.0},
     )
     assert response.status_code == 401
@@ -640,7 +650,7 @@ async def test_no_auth_cannot_rate(client, test_media):
 
 async def test_admin_can_rate(client, admin_auth_headers, test_media):
     response = await client.put(
-        f"/ratings/media/{test_media.uuid}",
+        f"/ratings/media?media_uuid={test_media.uuid}",
         json={"rating": 8.0},
         headers=admin_auth_headers,
     )
@@ -668,7 +678,7 @@ async def test_spoiler_visibility_updates_after_rating(client, user_auth_headers
 
     # Rate the first media
     await client.put(
-        f"/ratings/media/{test_media_list[0].uuid}",
+        f"/ratings/media?media_uuid={test_media_list[0].uuid}",
         json={"rating": 8.0},
         headers=user_auth_headers,
     )

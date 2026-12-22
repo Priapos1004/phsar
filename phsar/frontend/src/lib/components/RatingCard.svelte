@@ -248,7 +248,7 @@
 		};
 
 		try {
-			const result = await api.put<RatingOut>(`/ratings/media/${mediaUuid}`, payload);
+			const result = await api.put<RatingOut>('/ratings/media', payload, { params: { media_uuid: mediaUuid } });
 			invalidateRatingScores();
 			onSaved(result);
 			editing = false;
@@ -266,7 +266,7 @@
 	/** Take this media off the watchlist (rated/rewatched ⇒ no longer "want to watch"). */
 	async function removeFromWatchlist() {
 		try {
-			await api.del(`/watchlist/media/${mediaUuid}`);
+			await api.del('/watchlist/media', { params: { media_uuid: mediaUuid } });
 			await refreshWatchlist();
 			pushToast('Removed from watchlist', 'success');
 		} catch (err) {
@@ -280,7 +280,7 @@
 		error = '';
 
 		try {
-			await api.del(`/ratings/${existingRating.uuid}`);
+			await api.del('/ratings', { params: { rating_uuid: existingRating.uuid } });
 			invalidateRatingScores();
 			onDeleted();
 			editing = false;
@@ -298,7 +298,11 @@
 		error = '';
 
 		try {
-			const updated = await api.post<RatingOut>(`/ratings/${existingRating.uuid}/rewatch`, {});
+			const updated = await api.post<RatingOut>(
+				'/ratings/rewatch',
+				{},
+				{ params: { rating_uuid: existingRating.uuid } },
+			);
 			invalidateRatingScores();
 			onSaved(updated);
 			rewatchOpen = false;

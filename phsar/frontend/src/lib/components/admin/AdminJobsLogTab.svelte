@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	// Aliased: `page` is this component's own AdminJobsPage.
 	import { page as appPage } from '$app/state';
@@ -15,6 +14,7 @@
 	import { deleteCandidatesRaised, hentaiRemoved, payloadSummary, probeAttachedMedia, refreshErrorTypes, refreshFailures, rowTintClass, unknownGenreTags, unknownMalValues } from '#lib/utils/jobSummary.ts';
 	import { jobsFilter, sanitizeKind, sanitizeStatus } from '#lib/stores/adminJobsFilter.ts';
 	import { consumeFocus, revealFocused } from '#lib/utils/scrollFocus.ts';
+	import { poll, POLL_MS } from '#lib/utils/poll.svelte.ts';
 	import type { AdminJobResponse, AdminJobsPage, JobKind, JobStatus } from '#lib/types/api.ts';
 
 	// The admin page eager-mounts every tab, so this component keeps running
@@ -22,11 +22,7 @@
 	// behalf of a tab nobody is on. The initial + filter fetch stays ungated
 	// on purpose — that one-off is what buys the instant tab switch the admin
 	// page mounts eagerly for; a repeating request is not covered by that trade.
-	//
-	// It tracks the ADMIN tab only, not the browser tab: parked on Jobs Log in
-	// a backgrounded window, this still polls (throttled by the browser, never
-	// stopped). Closing that axis wants a shared document-visibility primitive
-	// and should take JobBell with it, which polls on every page.
+	// The browser tab is the poll helper's to watch: a hidden page polls nothing.
 	let { visible = true }: { visible?: boolean } = $props();
 
 	const PAGE_SIZE = 50;
@@ -59,12 +55,6 @@
 	// Monotonic request id — a rapid filter-then-page click would let the
 	// older response overwrite the newer one without this guard.
 	let loadRequestId = 0;
-	// When the last request went out, so the catch-up fetch below can tell a
-	// detour that actually missed a poll tick from one that didn't. Plain
-	// `let`, not `$state`: only ever read inside an effect that already
-	// re-runs on its own dependencies, and making it reactive would retrigger
-	// that effect on every load.
-	let lastLoadStartedAt = 0;
 
 	let totalPages = $derived(page ? Math.max(1, Math.ceil(page.total / PAGE_SIZE)) : 1);
 
@@ -72,9 +62,8 @@
 	// error banner so a background refetch never flashes the skeleton, snaps
 	// scroll, or blips a transient error over a good list — it only swaps in
 	// fresh rows on success (same idea as BackupsCard's silent refresh).
-	async function load(silent = false) {
+	async function load(silent = false, signal?: AbortSignal) {
 		const thisRequest = ++loadRequestId;
-		lastLoadStartedAt = Date.now();
 		if (!silent) {
 			loading = true;
 			error = '';
@@ -86,18 +75,15 @@
 			});
 			if (kindFilter) params.set('kind', kindFilter);
 			if (statusFilter) params.set('status', statusFilter);
-			const result = await api.get<AdminJobsPage>(`/admin/jobs?${params.toString()}`);
+			const result = await api.get<AdminJobsPage>('/admin/jobs', { params, signal });
 			if (thisRequest !== loadRequestId) return;
 			page = result;
+			error = '';
 		} catch (err) {
 			if (thisRequest !== loadRequestId) return;
 			if (!silent) error = err instanceof ApiError ? err.detail : 'Failed to load jobs';
 		} finally {
-			// Clear the spinner whenever the LATEST request settles, silent or not. A silent
-			// poll never SETS loading, but it can advance loadRequestId past an in-flight
-			// manual load — so gating this reset on `!silent` would strand loading=true (and
-			// keep the pager buttons disabled) until the next filter change. Guard on the id
-			// so only the newest request touches it.
+			// An older load settling last must not clear a newer manual load's spinner.
 			if (thisRequest === loadRequestId) loading = false;
 		}
 	}
@@ -153,9 +139,9 @@
 		if (isLoaded(childrenByParent[parentUuid])) return;
 		childrenByParent = { ...childrenByParent, [parentUuid]: 'loading' };
 		try {
-			const resp = await api.get<AdminJobsPage>(
-				`/admin/jobs?parent_uuid=${parentUuid}&limit=${CHILDREN_LIMIT}`,
-			);
+			const resp = await api.get<AdminJobsPage>('/admin/jobs', {
+				params: { parent_uuid: parentUuid, limit: String(CHILDREN_LIMIT) },
+			});
 			childrenByParent = {
 				...childrenByParent,
 				[parentUuid]: { items: resp.items, total: resp.total },
@@ -172,48 +158,30 @@
 	// in place without a re-fetch. Quiet when nothing is running so we
 	// don't burn render cycles on a stable Jobs Log view.
 	let now = $state(Date.now());
-	// Short-circuit: page items first (always ≤ PAGE_SIZE rows). Only
-	// walk every loaded child set when no top-level row is running —
-	// otherwise we'd re-scan hundreds of children per second tick.
-	let hasRunning = $derived.by(() => {
-		if ((page?.items ?? []).some((r) => r.status === 'running')) return true;
-		return Object.values(childrenByParent).some(
-			(s) => isLoaded(s) && s.items.some((r) => r.status === 'running'),
-		);
-	});
+	let pageRunning = $derived((page?.items ?? []).some((r) => r.status === 'running'));
+	let hasRunning = $derived(
+		pageRunning ||
+			Object.values(childrenByParent).some((s) => isLoaded(s) && s.items.some((r) => r.status === 'running')),
+	);
 	$effect(() => {
 		if (!hasRunning || !visible) return;
 		const id = setInterval(() => (now = Date.now()), 1000);
 		return () => clearInterval(id);
 	});
 
-	// Keep the list live without a manual refresh. Without this the tab only
-	// loads on mount/filter change, so a row that was `running` at load froze
-	// forever (its Duration ticked off a stale `finished_at: null` and only
-	// corrected on navigate-away-and-back). Mirror the JobBell's cadence: a
-	// fast poll while anything runs (Duration stays live + freezes on
-	// completion), a slow idle poll otherwise (jobs started elsewhere — another
-	// user, the bell — surface within ~30s). Same active/idle idea as the JobBell,
-	// deliberately calmer here (3s vs the bell's 2s — a plain table needs no
-	// sub-2s refresh). Silent, so no skeleton flash. The effect re-runs when
-	// `hasRunning` flips, swapping the interval delay.
-	// (Expanded seasonal-sweep children aren't live-refreshed — the top-level
-	// list is the reported case.)
-	// Runs only while this is the visible tab — see the `visible` prop above.
-	//
-	// Returning to the tab catches up on the ticks the stopped poll missed,
-	// rather than waiting out a fresh interval on a list that is as stale as
-	// the detour was long. Gated on elapsed time, not on the transition
-	// itself: flicking through tabs would otherwise fetch on every return and
-	// cost MORE than the ungated poll this replaced. `untrack` because
-	// `load()` reads offset and the filters — tracking them here would tear
-	// down and restart the interval on every page change.
-	$effect(() => {
-		if (!visible) return;
-		const delay = hasRunning ? 3000 : 30000;
-		if (Date.now() - lastLoadStartedAt >= delay) untrack(() => load(true));
-		const id = setInterval(() => void load(true), delay);
-		return () => clearInterval(id);
+	// Keep the list live without a manual refresh: otherwise a row that was
+	// `running` at load stays frozen, its Duration ticking off a stale
+	// `finished_at: null`. Fast while a row on the page runs, so its Duration freezes on
+	// completion. A tick skips while a filter or page load is out: starting one would
+	// make that load stale under the newest-wins check, leaving its spinner and its
+	// error to a silent load. Such a load carries no run limit, so one whose body stalls
+	// after its headers holds the ticks until the next filter or page change; its
+	// spinner shows it meanwhile.
+	poll((signal) => (loading ? Promise.resolve() : load(true, signal)), {
+		// The page's rows only: expanded children aren't refreshed, so one seen running
+		// would hold the fast pace for good.
+		delay: () => (pageRunning ? POLL_MS.active : POLL_MS.idle),
+		enabled: () => visible,
 	});
 
 	function rowDuration(row: AdminJobResponse): string {
@@ -227,7 +195,7 @@
 	}
 
 	function clickableNavProps(uuid: string) {
-		const go = () => void goto(`/admin/jobs/${uuid}`);
+		const go = () => void goto(`/admin/jobs?uuid=${uuid}`);
 		return {
 			role: 'link',
 			tabindex: 0,

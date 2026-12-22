@@ -1,13 +1,12 @@
 <script lang="ts" generics="T extends { uuid: string; dismissed_at: string | null }">
 	import { api, ApiError } from '#lib/api.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import Tooltip from '#lib/components/Tooltip.svelte';
+	import ArmTextButton from '#lib/components/ArmTextButton.svelte';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import { bumpCurationRefresh, curationRefresh, onBump } from '#lib/stores/jobs.ts';
 	import { formatShortDateTime } from '#lib/utils/formatString.ts';
-	import { onDestroy } from 'svelte';
+	import { Arm } from '#lib/utils/arm.svelte.ts';
 	import type { Snippet } from 'svelte';
 
 	interface Props {
@@ -15,7 +14,7 @@
 		kind: string;
 		/** GET endpoint returning the dismissed list. */
 		listUrl: string;
-		/** Base path; delete POSTs to `${basePath}/${uuid}/delete`. */
+		/** Base path of the candidate routes. */
 		basePath: string;
 		/** Per-row renderer the parent card supplies. */
 		row: Snippet<[T]>;
@@ -41,10 +40,7 @@
 	let items = $state<T[]>([]);
 	let error = $state('');
 
-	// First rung of the confirm ladder in rules/frontend.md.
-	const ARM_TIMEOUT_MS = 3000;
-	let armedUuid = $state<string | null>(null);
-	let armTimer: ReturnType<typeof setTimeout> | undefined;
+	const resurfaceArm = new Arm();
 	let deletingUuid = $state<string | null>(null);
 	let deleteError = $state('');
 
@@ -70,30 +66,11 @@
 		}
 	}
 
-	function disarm() {
-		clearTimeout(armTimer);
-		armedUuid = null;
-	}
-
-	function requestDelete(uuid: string) {
-		if (armedUuid === uuid) {
-			disarm();
-			void handleDelete(uuid);
-			return;
-		}
-		clearTimeout(armTimer);
-		deleteError = '';
-		armedUuid = uuid;
-		armTimer = setTimeout(() => (armedUuid = null), ARM_TIMEOUT_MS);
-	}
-
-	onDestroy(() => clearTimeout(armTimer));
-
 	async function handleDelete(uuid: string) {
 		deletingUuid = uuid;
 		deleteError = '';
 		try {
-			await api.post(`${basePath}/${uuid}/delete`, {});
+			await api.post(`${basePath}/delete`, {}, { params: { uuid } });
 			items = items.filter((it) => it.uuid !== uuid);
 			bumpCurationRefresh();
 			// Resurface now: re-run detection so the freed candidate re-flags
@@ -131,7 +108,6 @@
 			{/if}
 			<div class="space-y-2 mt-2">
 				{#each items as item (item.uuid)}
-					{@const armed = armedUuid === item.uuid}
 					<div class="rounded border bg-muted/20 px-3 py-2 flex items-start justify-between gap-3">
 						<div class="min-w-0 space-y-1">
 							{@render row(item)}
@@ -141,23 +117,18 @@
 								</p>
 							{/if}
 						</div>
-						<Tooltip text={armed ? 'Click again to confirm' : resurfaceHint}>
-							{#snippet trigger(props)}
-								<Button
-									{...props}
-									variant="ghost"
-									size="sm"
-									disabled={deletingUuid !== null}
-									class="shrink-0 min-w-[7.5rem] {armed
-										? 'text-destructive hover:text-destructive'
-										: ''}"
-									onclick={() => requestDelete(item.uuid)}
-								>
-									<RotateCcw class="size-4 mr-1" />
-									{armed ? 'Sure?' : 'Resurface'}
-								</Button>
-							{/snippet}
-						</Tooltip>
+						<ArmTextButton
+							arm={resurfaceArm}
+							key={item.uuid}
+							icon={RotateCcw}
+							label="Resurface"
+							hint={resurfaceHint}
+							variant="ghost"
+							size="sm"
+							class="shrink-0"
+							disabled={deletingUuid !== null}
+							onconfirm={() => void handleDelete(item.uuid)}
+						/>
 					</div>
 				{/each}
 			</div>

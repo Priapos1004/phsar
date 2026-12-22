@@ -258,12 +258,11 @@ class WatchlistDAO(BaseDAO[Watchlist]):
         ).scalar_one()
 
     async def get_watchlisted_media_tags(self, db: AsyncSession, user_id: int) -> list:
-        """(media_uuid, anime_uuid, tag_uuid, tag_name, tag_color, priority) per watchlist
-        entry: the bookmark's state and colour, an anime's tag colours (solid, or a gradient
-        when it spans tags), and the priority the galaxy's suggestions prefer. Projection,
-        no ORM rows."""
+        """One row per watchlist entry: the bookmark's state, colour and tooltip, an anime's
+        tag colours (solid, or a gradient when it spans tags), and the priority the galaxy's
+        suggestions prefer. Projection, no ORM rows."""
         stmt = (
-            select(Media.uuid, Anime.uuid, Tag.uuid, Tag.name, Tag.color, Watchlist.priority)
+            select(Media.uuid, Anime.uuid, Tag.uuid, Tag.name, Tag.color, Watchlist.priority, added_at())
             .join(Watchlist, Watchlist.media_id == Media.id)
             .join(Tag, Tag.id == Watchlist.tag_id)
             .join(Anime, Anime.id == Media.anime_id)

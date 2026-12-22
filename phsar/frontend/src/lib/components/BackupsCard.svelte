@@ -1,10 +1,13 @@
 <script lang="ts">
-    import { onDestroy, onMount } from 'svelte';
+    import { onMount } from 'svelte';
     import { api, ApiError } from '#lib/api.ts';
     import { Button } from '#lib/components/ui/button/index.ts';
     import * as Card from '#lib/components/ui/card/index.ts';
     import Tooltip from '#lib/components/Tooltip.svelte';
     import Notice from '#lib/components/Notice.svelte';
+    import DownloadProgressBar from '#lib/components/DownloadProgressBar.svelte';
+    import { backupDownload as download } from '#lib/stores/downloads.ts';
+    import ArmIconButton from '#lib/components/ArmIconButton.svelte';
     import TypeToConfirmDialog from '#lib/components/TypeToConfirmDialog.svelte';
     import * as Select from '#lib/components/ui/select/index.ts';
     import { Input } from '#lib/components/ui/input/index.ts';
@@ -14,6 +17,7 @@
     import Check from '@lucide/svelte/icons/check';
     import Download from '@lucide/svelte/icons/download';
     import GitBranch from '@lucide/svelte/icons/git-branch';
+    import LoaderCircle from '@lucide/svelte/icons/loader-circle';
     import Pencil from '@lucide/svelte/icons/pencil';
     import Pin from '@lucide/svelte/icons/pin';
     import PinOff from '@lucide/svelte/icons/pin-off';
@@ -24,9 +28,15 @@
     import X from '@lucide/svelte/icons/x';
     import { pushToast } from '#lib/stores/toast.ts';
     import { formatBytes, formatShortDateTime } from '#lib/utils/formatString.ts';
-    import { addOptimisticJob, backupSaved, bumpJobsRefresh, onBump } from '#lib/stores/jobs.ts';
+    import { addOptimisticJob } from '#lib/stores/jobs.ts';
+    import { poll, POLL_MS } from '#lib/utils/poll.svelte.ts';
+    import { Arm } from '#lib/utils/arm.svelte.ts';
     import * as cls from '#lib/styles/classes.ts';
-    import type { BackupListResponse, BackupMetadata, BackupSource } from '#lib/types/api.ts';
+    import type { AdminJobResponse, AdminJobsPage, BackupListResponse, BackupMetadata, BackupSource } from '#lib/types/api.ts';
+
+    // The admin page keeps every tab mounted; `visible` stops the poll below while
+    // this one isn't shown (routes/admin/+page.svelte says why).
+    let { visible = true }: { visible?: boolean } = $props();
 
     type SortOption = 'newest' | 'oldest' | 'largest' | 'status';
 
@@ -51,21 +61,22 @@
     let sortBy = $state<SortOption>('newest');
 
     let creating = $state(false);
+    // Any backup job still queued or running, whatever enqueued it, system jobs the
+    // bell never shows included.
+    let activeBackup = $state<AdminJobResponse | null>(null);
+    let backupActive = $derived(activeBackup !== null);
+    let spinnerLabel = $derived(
+        activeBackup?.status === 'queued'
+            ? 'Backup waiting in queue'
+            : `Backup in progress${activeBackup?.stage ? `: ${activeBackup.stage}` : ''}`,
+    );
     let uploading = $state(false);
-    let confirmDeleteFilename = $state<string | null>(null);
+    const deleteArm = new Arm();
     let deleting = $state(false);
 
     let editingFilename = $state<string | null>(null);
     let editNameInput = $state('');
     let savingName = $state(false);
-
-    // Track the create-button debounce timer so unmount mid-flight doesn't
-    // fire a $state write on a destroyed component.
-    let creatingTimer: ReturnType<typeof setTimeout> | null = null;
-
-    onDestroy(() => {
-        if (creatingTimer !== null) clearTimeout(creatingTimer);
-    });
 
     let restoreFilename = $state<string | null>(null);
     // The row being restored, so the confirm dialog can state its verdict.
@@ -130,13 +141,42 @@
         }
     }
 
-    onMount(refresh);
+    // The succeeded backups among the newest, as of the last check; undefined before
+    // the first one, which the mount's own list fetch covers.
+    let savedKey: string | undefined;
 
-    // The bell bumps `backupSaved` when it observes a newly-succeeded backup
-    // job. Refetch the dump list so the new row appears without a manual
-    // reload. Cron-triggered backups stay invisible to the bell (system
-    // jobs); onMount + sort/refresh pick those up on next visit.
-    $effect(() => onBump(backupSaved, () => void refresh()));
+    async function checkActive(signal: AbortSignal) {
+        try {
+            // Newest first, and the worker takes jobs in order, so an active backup
+            // is always among the newest few.
+            const resp = await api.get<AdminJobsPage>('/admin/jobs', {
+                params: { kind: 'backup', limit: '5' },
+                signal,
+            });
+            // A new succeeded backup wrote a dump or matched one, and either moves the
+            // Current badge. Watching that rather than the spinner stopping also catches
+            // a backup that started and ended between two idle checks, which is most
+            // nightly ones.
+            const saved = resp.items.filter((j) => j.status === 'succeeded').map((j) => j.uuid).join();
+            if (savedKey !== undefined && saved !== savedKey) void refresh();
+            savedKey = saved;
+            activeBackup = resp.items.find((j) => j.status === 'queued' || j.status === 'running') ?? null;
+        } catch {
+            // A missed check leaves the spinner as it was; the next one corrects it.
+        }
+    }
+
+    const checks = poll(checkActive, {
+        delay: () => (backupActive ? POLL_MS.active : POLL_MS.idle),
+        enabled: () => visible,
+    });
+
+    // The check runs on mount even on a hidden tab: it sets the baseline that
+    // a backup succeeding before the tab is first shown is measured against.
+    onMount(() => {
+        void refresh();
+        void checks.now();
+    });
 
     async function handleCreate() {
         if (creating) return;
@@ -163,20 +203,12 @@
                 started_at: null,
                 finished_at: null,
             });
-            // Bump so the bell refetches in ms instead of waiting for its
-            // 30s idle poll.
-            bumpJobsRefresh();
             pushToast("Backup queued. We'll let you know when it's ready.");
+            await checks.now();
         } catch (err) {
             error = err instanceof ApiError ? err.detail : 'Failed to queue backup';
         } finally {
-            // 5s debounce: the POST returns in ms now (was minutes when pg_dump
-            // ran synchronously), so without this a double-click enqueues twice.
-            if (creatingTimer !== null) clearTimeout(creatingTimer);
-            creatingTimer = setTimeout(() => {
-                creating = false;
-                creatingTimer = null;
-            }, 5000);
+            creating = false;
         }
     }
 
@@ -204,8 +236,7 @@
         deleting = true;
         error = '';
         try {
-            await api.del(`/admin/backups/${encodeURIComponent(filename)}`);
-            confirmDeleteFilename = null;
+            await api.del('/admin/backups', { params: { filename } });
             await refresh();
         } catch (err) {
             error = err instanceof ApiError ? err.detail : 'Failed to delete backup';
@@ -224,7 +255,7 @@
         savingName = true;
         error = '';
         try {
-            await api.patch<BackupMetadata>(`/admin/backups/${encodeURIComponent(filename)}`, { name });
+            await api.patch<BackupMetadata>('/admin/backups', { name }, { params: { filename } });
             editingFilename = null;
             await refresh();
         } catch (err) {
@@ -240,15 +271,6 @@
     // requires entering edit mode. Saving a blank name in the editor also clears it.
     const handleUnpin = (filename: string) => saveName(filename, null);
 
-    async function handleDownload(filename: string) {
-        error = '';
-        try {
-            await api.downloadBlob(`/admin/backups/${encodeURIComponent(filename)}`, filename);
-        } catch (err) {
-            error = err instanceof ApiError ? err.detail : 'Failed to download backup';
-        }
-    }
-
     function openRestore(filename: string) {
         restoreFilename = filename;
         restoreError = '';
@@ -261,8 +283,9 @@
         restoreError = '';
         try {
             const snapshot = await api.post<BackupMetadata>(
-                `/admin/backups/${encodeURIComponent(restoreFilename)}/restore`,
+                '/admin/backups/restore',
                 { confirm },
+                { params: { filename: restoreFilename } },
             );
             restoreResultMessage = `Restore complete. Pre-restore snapshot saved as ${snapshot.filename}.`;
             restoreFilename = null;
@@ -278,9 +301,16 @@
 <Card.Root>
     <Card.Header>
         <div class="flex items-center justify-between flex-wrap gap-2">
-            <h2 class="text-lg font-semibold text-card-foreground">Backups ({backups.length})</h2>
+            <h2 class="flex items-center gap-2 text-lg font-semibold text-card-foreground">
+                Backups ({backups.length})
+                {#if backupActive}
+                    <Tooltip text={spinnerLabel}>
+                        <LoaderCircle class="size-4 animate-spin text-primary" aria-label="Backup in progress" />
+                    </Tooltip>
+                {/if}
+            </h2>
             <div class="flex items-center gap-2">
-                <Button size="sm" onclick={handleCreate} disabled={creating}>
+                <Button size="sm" onclick={handleCreate} disabled={creating || backupActive}>
                     <Plus class="size-4 mr-1" />
                     Create backup
                 </Button>
@@ -299,6 +329,7 @@
         </div>
     </Card.Header>
     <Card.Content class="space-y-4">
+        <DownloadProgressBar {download} />
         {#if error}
             <p class="text-destructive text-sm">{error}</p>
         {/if}
@@ -350,7 +381,6 @@
                             {#if editingFilename === b.filename}
                                 <div class="flex items-center gap-1.5">
                                     <Input
-                                        class="h-8 text-sm"
                                         bind:value={editNameInput}
                                         placeholder="Name this backup to keep it"
                                         disabled={savingName}
@@ -467,7 +497,7 @@
                             {/if}
                             <Tooltip text="Download">
                                 {#snippet trigger(props)}
-                                    <Button {...props} variant="ghost" size="sm" onclick={() => handleDownload(b.filename)} aria-label="Download">
+                                    <Button {...props} variant="ghost" size="sm" onclick={() => download.start(b.filename, '/admin/backups/download', { filename: b.filename })} disabled={download.active} aria-label="Download">
                                         <Download class="size-4" />
                                     </Button>
                                 {/snippet}
@@ -486,24 +516,15 @@
                                     </Button>
                                 {/snippet}
                             </Tooltip>
-                            {#if confirmDeleteFilename === b.filename}
-                                <div class="flex gap-1.5">
-                                    <Button variant="secondary" size="sm" onclick={() => (confirmDeleteFilename = null)} disabled={deleting}>
-                                        Cancel
-                                    </Button>
-                                    <Button variant="destructive" size="sm" onclick={() => handleDelete(b.filename)} disabled={deleting}>
-                                        {deleting ? '...' : 'Confirm'}
-                                    </Button>
-                                </div>
-                            {:else}
-                                <Tooltip text="Delete backup">
-                                    {#snippet trigger(props)}
-                                        <Button {...props} variant="ghost" size="sm" onclick={() => (confirmDeleteFilename = b.filename)} aria-label="Delete backup">
-                                            <Trash class="size-4 text-destructive" />
-                                        </Button>
-                                    {/snippet}
-                                </Tooltip>
-                            {/if}
+                            <ArmIconButton
+                                arm={deleteArm}
+                                key={b.filename}
+                                icon={Trash}
+                                iconClass="text-destructive"
+                                label="Delete backup"
+                                disabled={deleting}
+                                onconfirm={() => void handleDelete(b.filename)}
+                            />
                         </div>
                     </div>
                 {/each}

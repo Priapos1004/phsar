@@ -17,6 +17,7 @@ test could not keep true. To rewrite it, from `phsar/`:
 import re
 from pathlib import Path
 
+import pytest
 from sqlalchemy import Column
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import MappedColumn
@@ -24,6 +25,8 @@ from sqlalchemy.orm import MappedColumn
 import app.models  # noqa: F401 — registers every table on the metadata
 from app.core.db import Base
 from app.models.base import BaseModel
+
+pytestmark = pytest.mark.nodb
 
 README = Path(__file__).resolve().parents[1] / "README.md"
 

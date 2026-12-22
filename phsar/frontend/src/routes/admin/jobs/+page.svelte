@@ -30,16 +30,21 @@
 
 	const getUserRole = getContext<() => string | null>('userRole');
 
-	let uuid = $derived(page.params.uuid as string);
+	let uuid = $derived(page.url.searchParams.get('uuid') ?? '');
 	let job = $state<AdminJobResponse | null>(null);
 	let loading = $state(true);
 	let error = $state('');
 
 	async function load() {
+		if (!uuid) {
+			error = 'No job UUID provided';
+			loading = false;
+			return;
+		}
 		loading = true;
 		error = '';
 		try {
-			job = await api.get<AdminJobResponse>(`/admin/jobs/${uuid}`);
+			job = await api.get<AdminJobResponse>('/admin/jobs/detail', { params: { job_uuid: uuid } });
 		} catch (err) {
 			error = err instanceof ApiError ? err.detail : 'Failed to load job';
 			job = null;
@@ -56,7 +61,7 @@
 		void load();
 	});
 
-	// Reload when the route param changes (e.g. clicking a parent-job link).
+	// Reload when `?uuid=` changes (e.g. clicking a parent-job link).
 	$effect(() => {
 		if (uuid && job && job.uuid !== uuid) void load();
 	});

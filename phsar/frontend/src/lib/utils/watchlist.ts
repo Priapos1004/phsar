@@ -1,5 +1,7 @@
 // Constants and helpers the watchlist's components share.
 import { buildColorWheel } from '#lib/utils/color.ts';
+import { formatShortDate } from '#lib/utils/formatString.ts';
+import type { WatchlistMediaTag } from '#lib/types/api.ts';
 import * as cls from '#lib/styles/classes.ts';
 import type { ReadyFilterKey, ReadyStatus } from '#lib/utils/watchlistReady.ts';
 import type { WatchtimeKey } from '#lib/utils/watchlistStats.ts';
@@ -42,6 +44,52 @@ export function uniformEntryFields(entries: { priority: number; tag: { uuid: str
 // (both pair it with `contentClass="whitespace-pre-line"` so the newlines actually break).
 export function joinNoteTexts(texts: string[]): string {
 	return texts.join('\n──────────\n');
+}
+
+/** An entry as a bookmark's tooltip reads it: the store's (`WatchlistMediaTag`) and the
+ *  page's (`WatchlistItem`) both fit. */
+export type ListedEntry = Pick<WatchlistMediaTag, 'tag_uuid' | 'tag_name' | 'tag_color' | 'priority' | 'added_at'>;
+
+/** One line of a bookmark's tooltip: a list, and what follows its name. */
+export interface ListLine {
+	name: string;
+	color: string;
+	detail: string;
+}
+
+/** A watchlist tooltip's lines, one per list (`WatchlistTooltipBody` draws them). `withPriority`
+ *  is false where the surface shows the priority already; what each surface says is
+ *  USER_FLOWS 5.1, 5.2 and 9.2.
+ *
+ *  Lists in first-seen order, which is the order `tagGradient`'s bands run in, so the colours
+ *  taken from them and the lines agree. An anime takes each list's best priority,
+ *  as the page and the recommender read it, and counts its media on each when it has several
+ *  listed, so a one-media anime reads as a media does. */
+export function listLines(entries: ListedEntry[], withPriority: boolean): ListLine[] {
+	const lists = new Map<string, { name: string; color: string; priority: number; count: number }>();
+	for (const e of entries) {
+		const l = lists.get(e.tag_uuid);
+		if (l) {
+			l.priority = Math.min(l.priority, e.priority);
+			l.count++;
+		} else lists.set(e.tag_uuid, { name: e.tag_name, color: e.tag_color, priority: e.priority, count: 1 });
+	}
+	return [...lists.values()].map((l) => ({
+		name: l.name,
+		color: l.color,
+		detail: (withPriority ? ` · ${priorityLabel(l.priority)} priority` : '') + (entries.length > 1 ? ` (${l.count})` : ''),
+	}));
+}
+
+/** "Added Mar 4, 2026", or "First added …" over several entries, which date from their earliest. */
+export function addedLabel(iso: string, several: boolean): string {
+	return `${several ? 'First added' : 'Added'} ${formatShortDate(iso)}`;
+}
+
+/** The added line over a set of entries; ISO timestamps compare as strings. */
+export function entriesAddedLabel(entries: ListedEntry[]): string {
+	const earliest = entries.reduce((min, e) => (e.added_at < min ? e.added_at : min), entries[0].added_at);
+	return addedLabel(earliest, entries.length > 1);
 }
 
 // A `background` value for a set of tag colors: a single solid color, or — for an anime

@@ -77,7 +77,7 @@
 					<dt class="text-xs uppercase tracking-wide text-muted-foreground">Parent job</dt>
 					<dd>
 						<a
-							href={`/admin/jobs/${job.parent_job_uuid}`}
+							href={`/admin/jobs?uuid=${job.parent_job_uuid}`}
 							class="inline-flex items-center gap-1 text-primary hover:underline break-all"
 						>
 							{job.parent_job_uuid}

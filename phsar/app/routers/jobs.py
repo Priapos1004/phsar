@@ -1,5 +1,3 @@
-from uuid import UUID
-
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,12 +26,3 @@ async def list_my_jobs(
     current_user: Users = Depends(get_current_user),
 ):
     return await dao.list_for_user(db, current_user.id)
-
-
-@router.get("/{job_uuid}", response_model=JobResponse)
-async def get_job(
-    job_uuid: UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: Users = Depends(get_current_user),
-):
-    return await job_submission_service.get_job_for_user(db, job_uuid, current_user)

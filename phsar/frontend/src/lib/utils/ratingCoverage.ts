@@ -9,11 +9,9 @@ export function coverageTier(state: AnimeRatingCoverage['state']): CoverageTier 
 }
 
 /**
- * How each coverage tier marks a card.
- *
- * This lives on the CARD, not on the cover art: anything overlaying an image
- * reads as part of it, and cover art varies too much for a mark on it to stay
- * legible. What each tier means is in docs/features/ratings.md.
+ * How each coverage tier marks a card or, on the galaxy panel, a bare cover. Where it is
+ * drawn, and why on the card rather than the art, is USER_FLOWS 5.3; what each tier
+ * means is docs/features/ratings.md.
  *
  * - **`edge`** and **`hairline`** are the two-tone card edge: the metal, plus a
  *   line in the opposite key beside it. The second tone is what keeps the edge
@@ -27,7 +25,8 @@ export function coverageTier(state: AnimeRatingCoverage['state']): CoverageTier 
  *   beat, costing marked cards their hover lift.
  * - **`band`** paints the card: an inward-fading band on search, a flat footer
  *   tint on `/ratings` and the Browse tile. Gradients need a large area to read across, which is why
- *   the metal is legible here and is not in a thin band.
+ *   the metal is legible here and is not in a thin band. On the galaxy panel's covers it
+ *   is the search card's band at a few pixels, read beside the ring rather than alone.
  * - **`foreground`** is the text colour `band` demands where it backs text.
  *
  * The literal colours break "theme tokens only" (`.claude/rules/frontend.md`) on
@@ -58,6 +57,12 @@ export const COVERAGE_STYLE: Record<
 		label: 'Partly rated'
 	}
 };
+
+/** A tier's crisp ring as a `box-shadow`; the defaults are the search card's widths, and a
+ *  smaller box passes thinner ones. */
+export function coverageRing({ edge, hairline }: (typeof COVERAGE_STYLE)[CoverageTier], metal = 2, line = 1.5): string {
+	return `0 0 0 ${metal}px ${edge}` + (hairline ? `, 0 0 0 ${metal + line}px ${hairline}` : '');
+}
 
 /**
  * What the `/ratings` grid should draw for a tier.

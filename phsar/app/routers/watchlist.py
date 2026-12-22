@@ -32,7 +32,7 @@ async def create_tag(
     return await tag_service.create_tag(db, current_user.id, data)
 
 
-@router.patch("/tags/{uuid}", response_model=tag_schema.TagOut)
+@router.patch("/tags", response_model=tag_schema.TagOut)
 async def update_tag(
     uuid: UUID,
     data: tag_schema.TagUpdate,
@@ -43,7 +43,7 @@ async def update_tag(
     return await tag_service.update_tag(db, current_user.id, uuid, data)
 
 
-@router.delete("/tags/{uuid}", status_code=status.HTTP_200_OK)
+@router.delete("/tags", status_code=status.HTTP_200_OK)
 async def delete_tag(
     uuid: UUID,
     db: AsyncSession = Depends(get_db),
@@ -58,7 +58,7 @@ async def delete_tag(
     return {"affected": affected}
 
 
-@router.post("/tags/{uuid}/empty", status_code=status.HTTP_200_OK)
+@router.post("/tags/empty", status_code=status.HTTP_200_OK)
 async def empty_tag(
     uuid: UUID,
     db: AsyncSession = Depends(get_db),
@@ -91,7 +91,7 @@ async def get_watchlisted_media_tags(
     return await watchlist_service.get_watchlisted_media_tags(db, current_user.id)
 
 
-@router.put("/media/{media_uuid}", response_model=watchlist_schema.WatchlistOut)
+@router.put("/media", response_model=watchlist_schema.WatchlistOut)
 async def upsert_watchlist(
     media_uuid: UUID,
     data: watchlist_schema.WatchlistCreate,
@@ -102,7 +102,7 @@ async def upsert_watchlist(
     return await watchlist_service.upsert_watchlist(db, current_user.id, media_uuid, data)
 
 
-@router.get("/media/{media_uuid}", response_model=watchlist_schema.WatchlistOut)
+@router.get("/media", response_model=watchlist_schema.MediaWatchlistEntry)
 async def get_watchlist_for_media(
     media_uuid: UUID,
     db: AsyncSession = Depends(get_db),
@@ -111,7 +111,7 @@ async def get_watchlist_for_media(
     return await watchlist_service.get_watchlist_for_media(db, current_user.id, media_uuid)
 
 
-@router.delete("/media/{media_uuid}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/media", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_watchlist(
     media_uuid: UUID,
     db: AsyncSession = Depends(get_db),
@@ -120,7 +120,7 @@ async def delete_watchlist(
     await watchlist_service.delete_watchlist(db, current_user.id, media_uuid)
 
 
-@router.get("/anime/{anime_uuid}", response_model=watchlist_schema.WatchlistAnimeEntries)
+@router.get("/anime", response_model=watchlist_schema.WatchlistAnimeEntries)
 async def get_watchlist_for_anime(
     anime_uuid: UUID,
     selection: Annotated[BulkMediaUuids, Query()],

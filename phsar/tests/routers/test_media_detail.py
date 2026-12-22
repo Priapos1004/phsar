@@ -79,7 +79,7 @@ async def test_anime_with_siblings(db_session):
 
 async def test_get_media_detail(client, user_auth_headers, test_anime_with_siblings):
     media = test_anime_with_siblings["main"]
-    response = await client.get(f"/media/{media.uuid}", headers=user_auth_headers)
+    response = await client.get(f"/media?media_uuid={media.uuid}", headers=user_auth_headers)
 
     assert response.status_code == 200
     data = response.json()
@@ -117,7 +117,7 @@ async def test_get_media_detail(client, user_auth_headers, test_anime_with_sibli
 async def test_media_detail_score_top_percent(client, user_auth_headers, test_anime_with_siblings):
     """A scored media always gets a top-N% rank in [1, 100]."""
     media = test_anime_with_siblings["main"]
-    response = await client.get(f"/media/{media.uuid}", headers=user_auth_headers)
+    response = await client.get(f"/media?media_uuid={media.uuid}", headers=user_auth_headers)
     data = response.json()
 
     assert data["score_top_percent"] is not None
@@ -128,7 +128,7 @@ async def test_sibling_position_when_current_is_oldest(client, user_auth_headers
     """Querying the OVA (Spring 2019, oldest) puts the marker before every
     sibling — exercises the leading boundary."""
     ova = test_anime_with_siblings["ova"]
-    response = await client.get(f"/media/{ova.uuid}", headers=user_auth_headers)
+    response = await client.get(f"/media?media_uuid={ova.uuid}", headers=user_auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert [s["title"] for s in data["sibling_media"]] == ["Test Anime S1", "Test Anime Movie"]
@@ -139,7 +139,7 @@ async def test_sibling_position_when_current_is_newest(client, user_auth_headers
     """Querying the Movie (Fall 2021, newest) puts the marker after every
     sibling — exercises the trailing-branch render path in the carousel."""
     movie = test_anime_with_siblings["movie"]
-    response = await client.get(f"/media/{movie.uuid}", headers=user_auth_headers)
+    response = await client.get(f"/media?media_uuid={movie.uuid}", headers=user_auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert [s["title"] for s in data["sibling_media"]] == ["Test Anime OVA", "Test Anime S1"]
@@ -148,18 +148,18 @@ async def test_sibling_position_when_current_is_newest(client, user_auth_headers
 
 async def test_get_media_detail_not_found(client, user_auth_headers):
     fake_uuid = uuid.uuid4()
-    response = await client.get(f"/media/{fake_uuid}", headers=user_auth_headers)
+    response = await client.get(f"/media?media_uuid={fake_uuid}", headers=user_auth_headers)
     assert response.status_code == 404
 
 
 async def test_restricted_user_can_view(client, restricted_user_auth_headers, test_anime_with_siblings):
     media = test_anime_with_siblings["main"]
-    response = await client.get(f"/media/{media.uuid}", headers=restricted_user_auth_headers)
+    response = await client.get(f"/media?media_uuid={media.uuid}", headers=restricted_user_auth_headers)
     assert response.status_code == 200
     assert response.json()["title"] == "Test Anime S1"
 
 
 async def test_unauthenticated_cannot_view(client, test_anime_with_siblings):
     media = test_anime_with_siblings["main"]
-    response = await client.get(f"/media/{media.uuid}")
+    response = await client.get(f"/media?media_uuid={media.uuid}")
     assert response.status_code == 401

@@ -26,7 +26,7 @@
 	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
 	import { visibleMediaSet, refreshSpoilerVisibility } from '#lib/stores/spoilerVisibility.ts';
 	import { watchlistTags } from '#lib/stores/watchlist.ts';
-	import type { MediaDetail, RatingOut } from '#lib/types/api.ts';
+	import type { MediaDetail, MediaRating, RatingOut } from '#lib/types/api.ts';
 
 	const getUserRole = getContext<() => string | null>('userRole');
 	let nameLanguage = $derived($userSettings?.name_language ?? 'english');
@@ -91,28 +91,19 @@
 		coverFailed = false;
 
 		try {
-			const [mediaResult, ratingResult] = await Promise.allSettled([
-				api.get<MediaDetail>(`/media/${uuid}`),
-				api.get<RatingOut>(`/ratings/media/${uuid}`),
+			// A guest can't rate, so their rating isn't asked for — it would only 403.
+			const [mediaData, ratingData] = await Promise.all([
+				api.get<MediaDetail>('/media', { params: { media_uuid: uuid } }),
+				isRestricted
+					? { rating: null }
+					: api.get<MediaRating>('/ratings/media', { params: { media_uuid: uuid } }),
 			]);
 
 			// Discard stale response if user navigated to a different media
 			if (thisRequest !== loadRequestId) return;
 
-			if (mediaResult.status === 'rejected') throw mediaResult.reason;
-			media = mediaResult.value;
-
-			if (ratingResult.status === 'fulfilled') {
-				userRating = ratingResult.value;
-			} else if (
-				ratingResult.reason instanceof ApiError &&
-				(ratingResult.reason.status === 404 || ratingResult.reason.status === 403)
-			) {
-				// 404 = no rating yet, 403 = restricted user (can't rate)
-				userRating = null;
-			} else {
-				throw ratingResult.reason;
-			}
+			media = mediaData;
+			userRating = ratingData.rating;
 		} catch (err) {
 			if (thisRequest !== loadRequestId) return;
 			error = err instanceof ApiError ? err.detail : 'Failed to load media';
@@ -221,8 +212,8 @@
 							     opens the add/edit dialog. Restricted (guest) users see it disabled
 							     (visible-but-inert), so they see what their own account could do. -->
 							<WatchlistBookmarkButton
-								colors={watchlistEntry ? [watchlistEntry.tag_color] : []}
-								tooltip={isRestricted ? "Guest accounts can't use the watchlist" : watchlistEntry ? `On watchlist: ${watchlistEntry.tag_name}` : 'Add to watchlist'}
+								entries={watchlistEntry ? [watchlistEntry] : []}
+								tooltip={isRestricted ? "Guest accounts can't use the watchlist" : 'Add to watchlist'}
 								ariaLabel={watchlistEntry ? 'Edit watchlist entry' : 'Add to watchlist'}
 								onclick={() => (watchlistOpen = true)}
 								disabled={isRestricted}

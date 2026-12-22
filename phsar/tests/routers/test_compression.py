@@ -57,7 +57,8 @@ async def _season_search(client, headers, accept_encoding):
     resp = await client.get(
         "/search/anime",
         params={"anime_season": _GZIP_SEASON.filter},
-        headers={**headers, "Accept-Encoding": accept_encoding},
+        # A browser's cross-origin request, so CORS adds its headers.
+        headers={**headers, "Accept-Encoding": accept_encoding, "Origin": "http://localhost:5173"},
     )
     assert resp.status_code == 200, resp.text
     assert len(resp.content) > _GZIP_MINIMUM_SIZE, (
@@ -76,6 +77,8 @@ async def test_json_list_response_is_gzipped(
     assert resp.headers.get("content-encoding") == "gzip", (
         "large list response was not compressed — is GZipMiddleware still registered?"
     )
+    # Exposed to CORS for the frontend's downloadBlob, which says why.
+    assert "content-encoding" in resp.headers["access-control-expose-headers"].lower()
     assert isinstance(resp.json(), list)
 
 
@@ -100,7 +103,7 @@ async def test_backup_download_opts_out_of_compression(
     dump = await backup_service.create_backup(source=backup_service.BackupSource.manual)
 
     resp = await client.get(
-        f"/admin/backups/{dump.filename}",
+        f"/admin/backups/download?filename={dump.filename}",
         headers={**admin_auth_headers, **GZIP_HEADERS},
     )
     assert resp.status_code == 200, resp.text

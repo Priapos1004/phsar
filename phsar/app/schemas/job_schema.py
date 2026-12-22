@@ -82,7 +82,7 @@ class AdminJobsPage(BaseModel):
     Each item's `result_summary` is **projected**: the keys only the job
     detail page renders are stripped, because they dominate an update_sweep
     row and this endpoint is polled. A list row therefore carries the
-    counters and nothing built per-media — fetch `GET /admin/jobs/{uuid}`
+    counters and nothing built per-media — fetch `GET /admin/jobs/detail`
     for the whole summary. `LIST_OMITTED_SUMMARY_KEYS` in
     `core/job_versions.py` is the list."""
     items: list[AdminJobResponse]

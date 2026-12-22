@@ -269,6 +269,11 @@ export function cleanDescription(text: string): string {
 		.trim();
 }
 
+// Built once, as SHORT_DATE below is: a tile list formats an air date per card.
+const AIR_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+const AIR_DAY_YEAR = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
+const AIR_MONTH = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', year: 'numeric' });
+
 /**
  * Render a bare `YYYY-MM-DD` the API sends as a calendar date.
  *
@@ -277,18 +282,24 @@ export function cleanDescription(text: string): string {
  *
  * The year is dropped when it matches the current one — a show airing now almost
  * always ends inside it, and "until Sep 21" is the shorter read.
+ *
+ * Keeps a 1st's day, though MAL may have padded it: an airing end date may still move.
+ * A past date takes `formatPaddedAirDate`.
  */
 export function formatAirDate(ymd: string, now: Date = new Date()): string {
 	const [year, month, day] = ymd.split('-').map(Number);
 	// Range-checked because `Date.UTC` rolls over rather than rejecting — month 13
 	// would silently render as the following January.
 	if (!year || !month || !day || month > 12 || day > 31) return ymd;
-	return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('en-US', {
-		timeZone: 'UTC',
-		month: 'short',
-		day: 'numeric',
-		...(year === now.getFullYear() ? {} : { year: 'numeric' }),
-	});
+	return (year === now.getFullYear() ? AIR_DAY : AIR_DAY_YEAR).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
+/** A past air date at no more precision than a padded MAL date has (docs/features/scraping.md):
+ * a 1st shows month and year only — a January 1st too, as a bare year says too little. */
+export function formatPaddedAirDate(ymd: string, now: Date = new Date()): string {
+	const [year, month, day] = ymd.split('-').map(Number);
+	if (day !== 1 || !year || !month || month > 12) return formatAirDate(ymd, now);
+	return AIR_MONTH.format(new Date(Date.UTC(year, month - 1, 1)));
 }
 
 // One formatter, built once: `toLocaleDateString` with options builds a new one per call,

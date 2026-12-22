@@ -2,8 +2,16 @@
 # requirements locks, and the installs that read them. A file of its own rather than a table
 # in pyproject.toml, so the image build copies only these settings, and a lint or type-check
 # edit leaves its install layers cached.
-# Not the Python version: an install would read it too, and pick wheels for it whatever
-# Python runs the install. Each lock's compile command, in its header, names it instead.
+# Not the Python version, nor `exclude-newer`: an install reads this file too, and would pick
+# wheels for that Python whatever runs the install, or refuse a pinned version younger than
+# the hold. Each lock's compile command, in its header, carries both instead. The hold is
+# `--exclude-newer P7D`, versions under a week old; the lock test fails a lock compiled
+# without it.
+# A security fix younger than the hold gets past it alone: add
+# `--exclude-newer-package <name>=<today's date>` to the compile of every lock that resolves
+# the package (for torch, the runtime lock's as well as its own), with `-P <name>` where that
+# lock's `.in` doesn't pin it, and drop it at the first recompile once the fix is a week old,
+# or it caps that package from then on.
 [pip]
 # One lock for every platform, macOS wheels included.
 universal = true
@@ -16,3 +24,6 @@ extra-index-url = ["https://pypi.org/simple"]
 # package's newest version across both; the default stops at the first index that carries
 # a package, and for torch that is PyPI, which has no CPU build.
 index-strategy = "unsafe-best-match"
+# An in-place recompile keeps each package's origin from the old lock: after changing an
+# index above, recompile each lock with `--upgrade` added to its header's command, which
+# ignores the old lock and stays out of the header.

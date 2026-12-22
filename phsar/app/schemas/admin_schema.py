@@ -27,7 +27,7 @@ class PendingReclassification(BaseModel):
 
 class MergeCandidateAnimeSummary(BaseModel):
     """Side-by-side card payload for the admin UI: just enough to compare
-    two anime at a glance without round-tripping back to /anime/{uuid}.
+    two anime at a glance without round-tripping back to /anime?uuid=.
     `earliest_aired_from` and `rating_count` drive the recommended-keep
     ordering — admin sees them as visible justification for which side is
     surfaced as A."""
@@ -70,7 +70,7 @@ class MergeCandidateListItem(BaseModel):
 
 
 class MergeRequest(BaseModel):
-    """Optional body for POST /admin/merge-candidates/{uuid}/merge. When
+    """Optional body for POST /admin/merge-candidates/merge. When
     `keep_uuid` matches the candidate's anime_b, the merge swaps direction
     so the admin's preferred side is the survivor."""
     keep_uuid: UUID | None = None
@@ -211,8 +211,7 @@ class JobEnqueuedResponse(BaseModel):
     """Lightweight 202 payload returned when an endpoint enqueues a job
     instead of doing the work synchronously. The bell + the relevant card
     pick the new row up via /jobs/mine (manual) or the dump list refresh
-    (cron) — the uuid lets the caller poll /jobs/{uuid} directly if it
-    wants tighter feedback than the bell's interval."""
+    (cron); `job_uuid` lets the caller track the queued row until then."""
     job_uuid: UUID
 
 

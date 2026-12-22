@@ -82,7 +82,7 @@
         deleting = true;
         deleteError = '';
         try {
-            await api.del('/users/account', { password });
+            await api.del('/users/account', { body: { password } });
             showConfirm = false;
             showFarewell = true;
         } catch (err) {
