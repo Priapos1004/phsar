@@ -4,7 +4,7 @@
 // tags). Both grains normalize to a `WatchlistRow` so one grid/card/table serves both.
 import { buildDetailHref } from '#lib/utils/navigation.ts';
 import { formatDurationCompact, formatRelationType, resolveTitle } from '#lib/utils/formatString.ts';
-import { listLines, priorityLabel, watchtimeTint, type ListLine } from '#lib/utils/watchlist.ts';
+import { entriesAddedLabel, listLines, priorityLabel, watchtimeTint, type ListLine } from '#lib/utils/watchlist.ts';
 import { MAIN_RELATIONS, mainSideLabel } from '#lib/utils/relations.ts';
 import { SEASON_ORDER } from '#lib/utils/getSeason.ts';
 import { isAvailable, isReady, matchesFilter, statusByAnime, type ReadyFilterKey, type ReadyStatus } from '#lib/utils/watchlistReady.ts';
@@ -88,7 +88,6 @@ export interface WatchlistRow {
 	/** Count of watchlisted media carrying a note in this row's scope: 0/1 for a media
 	 *  row, the anime's tally for an anime row. Drives the table's Note column. */
 	noteCount: number;
-	mediaCount: number;
 	/** The anime's readiness verdict, or null at media grain — the verdict is about a
 	 *  franchise, so repeating it on each of its entries would say nothing per card.
 	 *  Raw state, not a label: `utils/watchlist.READY_BADGE` renders it, the same split
@@ -103,7 +102,10 @@ export interface WatchlistRow {
 	 *  a lower bound and renders as `8h 40m+`. Always false at media grain — a single media
 	 *  is either known or not. */
 	watchPartial: boolean;
+	/** The earliest add among the row's entries, which the date sort and column read. */
 	addedAt: string;
+	/** The bookmark tooltip's added line (`entriesAddedLabel`). */
+	added: string;
 }
 
 export interface PriorityBand {
@@ -165,11 +167,11 @@ export function toMediaRows(items: WatchlistItem[], lang: NameLanguage): Watchli
 		note: i.note,
 		noteTexts: [], // media grain uses `note`; noteTexts is the anime-grain aggregate
 		noteCount: i.note ? 1 : 0,
-		mediaCount: 1,
 		readyStatus: null,
 		watchSeconds: i.total_watch_time,
 		watchPartial: false, // one media: its length is known or it is not
 		addedAt: i.added_at,
+		added: entriesAddedLabel([i]),
 	}));
 }
 
@@ -240,13 +242,13 @@ export function toAnimeRows(
 			note: null,
 			noteTexts: noted.slice().sort(byChronoKey).map((n) => n.note),
 			noteCount: noted.length,
-			mediaCount: entries.length,
 			readyStatus: statuses.get(i.anime_uuid) ?? null,
 			// A known runtime is always > 0 (the backend maps MAL's 0 episodes/duration to
 			// NULL), so `seconds > 0` is exactly "at least one entry's length is known".
 			watchSeconds: seconds > 0 ? seconds : null,
 			watchPartial: unknown > 0 && seconds > 0,
 			addedAt: earliest,
+			added: entriesAddedLabel(entries),
 		};
 	});
 }

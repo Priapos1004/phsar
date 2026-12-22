@@ -106,6 +106,8 @@ class AnimeMediaItem(BaseModel):
     scored_by: int = 0
     episodes: int | None = None
     airing_status: str
+    aired_from: date | None = None
+    aired_to: date | None = None
     anime_season_name: str | None = None
     anime_season_year: int | None = None
     total_watch_time: int | None = None
@@ -121,8 +123,5 @@ class AnimeDetail(AnimeAggregatedBase):
     # scored anime in the catalog (None when unscored). Detail-only — not on
     # the search cards.
     score_top_percent: int | None = None
-    # Latest end date among the currently-airing media, when MAL has published
-    # one. Detail-only for the same reason as score_top_percent.
-    airing_until: date | None = None
     # All media in this anime
     media: list[AnimeMediaItem] = []

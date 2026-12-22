@@ -397,6 +397,8 @@ export interface AnimeMediaItem {
 	scored_by: number;
 	episodes: number | null;
 	airing_status: string;
+	aired_from: string | null;
+	aired_to: string | null;
 	anime_season_name: string | null;
 	anime_season_year: number | null;
 	total_watch_time: number | null;
@@ -413,9 +415,6 @@ export interface AnimeDetail extends AnimeAggregatedBase {
 	 * over the anime's main entries only (Main + AlternativeVersion), matching
 	 * avg_score / avg_scored_by. */
 	score_top_percent: number | null;
-	/** Latest `aired_to` among the currently-airing media, as `"2026-09-21"`.
-	 * Null unless MAL has published an end date for one of them. */
-	airing_until: string | null;
 	media: AnimeMediaItem[];
 }
 

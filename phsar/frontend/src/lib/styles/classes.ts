@@ -70,19 +70,25 @@ export const badgeDropped = 'bg-rose-100 text-rose-800 border-rose-200';
 // Story-complete (emerald).
 export const badgeComplete = 'bg-emerald-100 text-emerald-800 border-emerald-200';
 
-// Airing state, the four-way cascade the anime + media heroes render and the share card
-// rasterizes. `badgeFinished` carries `border-transparent` because the card's badges always
-// draw a border; the heroes' muted branch simply omits one.
+// A detail hero's status badge box, which the airing badge and Story Complete share: one row,
+// so one height.
+export const heroBadge = 'mt-1.5 px-2.5 py-1 rounded-md border';
+
+// Airing state, by the four-way cascade's tone (`airingStatusParts`), which the anime + media
+// heroes render and the share card rasterizes. `finished` carries `border-transparent` so every
+// state keeps one box size beside the others' borders.
 // NOTE: these are exported into a PNG, so they must stay inside the rasterizer-safe subset —
 // solid tints only, no fractional-alpha `color-mix` (which can fail to reparse in the clone).
-export const badgeAiring = 'bg-green-100 text-green-800 border-green-200';
-export const badgeUnaired = 'bg-yellow-100 text-yellow-800 border-yellow-200';
-export const badgeUpcoming = 'bg-blue-100 text-blue-800 border-blue-200';
-export const badgeFinished = 'bg-muted text-muted-foreground border-transparent';
+export const airingBadge = {
+	airing: 'bg-green-100 text-green-800 border-green-200',
+	unaired: 'bg-yellow-100 text-yellow-800 border-yellow-200',
+	upcoming: 'bg-blue-100 text-blue-800 border-blue-200',
+	finished: 'bg-muted text-muted-foreground border-transparent',
+};
 
 // Watchlist readiness, on the anime cards and the Status filter chips. Distinct HUES
 // rather than shades of one: green for "go", orange for "there's a wait ahead", blue for
-// "announced, not out" (the reading `badgeUpcoming` above already gives blue). Grey is
+// "announced, not out" (the reading `airingBadge.upcoming` above already gives blue). Grey is
 // not available to them — `mutedPill` sits right beside the badge, and an unselected chip
 // is already `bg-muted`, so a grey "on" state reads as a slightly darker grey.
 // Borderless: these compose with `readyPill`, whose box has no border.
@@ -125,10 +131,17 @@ export const glassIcon = `inline-block size-[1.15em] align-[-0.2em] ${glassTint}
 export const seasonPill = 'whitespace-nowrap rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-medium text-white/70';
 export const noticeCard = 'rounded-xl border border-white/10 bg-card/40 px-4 py-6 text-sm text-white/60';
 
+// A marker's backing on a cover. Opaque rather than translucent glass: Safari paints a lazy
+// cover a moment after the card, and a translucent square reads lighter over the bare card
+// until it does, then darker over the poster.
+export const coverChip = 'bg-neutral-800';
+// A dot's ring on a cover: opaque for the same reason, and white so a dot of any list colour,
+// black included, stands off a dark poster.
+export const coverDotRing = 'ring-2 ring-white';
+
 // The watchlist bookmark's backing square, top-right on a cover. Fixed square + flex
 // centre so the inline SVG sits dead-centre.
-export const coverBookmark =
-	'absolute top-1 right-1 flex size-6 items-center justify-center rounded-md bg-black/45 backdrop-blur-sm';
+export const coverBookmark = `absolute top-1 right-1 flex size-6 items-center justify-center rounded-md ${coverChip}`;
 
 // Read-only score circle (the rating shown on the media page + the share card).
 // Size is composed at the call site; the editable ScoreDial keeps its own chrome

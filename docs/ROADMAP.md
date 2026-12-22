@@ -644,10 +644,10 @@ length target.
 | **v0.16.6** | ✓ Recommended | Shit You Might Dig, first on Home: a per-user ranking of what to start next, each tile saying why. Search sorts by it (For you) and filters to what it recommends (Recommended only). Settings gets a Recommendations tab: where your rating history starts, and whether hot anime are recommended. The admin Overview shows its nightly audit: drift, watch-through and the priors. |
 | **v0.16.7** | ✓ Security & toolchain refresh | SvelteKit 3 with Vite 8 and Node 26, closing the open Kit advisories; lib modules through `#lib`, every import naming its file; a frontend image without `node_modules` that refuses to start without its API URL; a patched backend image on a hashed Python lock, argon2 without passlib; our own database image; actions pinned by SHA, lockfiles and images scanned. |
 | **v0.16.8** | ✓ Small fixes | Safari 17.4 is the browser floor; Python locks skip releases under a week old, `bun.lock` v2; backups: cancels stop subprocesses, a failed restore rolls back whole, the card shows one running, dedupe ignores the job log; null, not a 404, for unrated or unlisted media; no guest request that can only 403; bookmarks name their lists; galaxy fixes and colourings; Latest aired by finish date; ids in the query; reads time out; polls pause when hidden; a can't-reach banner; readable 500s; downloads show progress. |
-| **v0.16.9** | Guest accounts | A rework of the guest account logic. |
-| **v0.16.10** | Get-started page | The onboarding page (Feature 10). |
-| **v0.17.0** | Advanced analytics (v2) | Heavy/precomputed analytics that go beyond v0.14.12's client-side stats: embedding/taste clustering (HDBSCAN), production-company deep-dives, monthly pre-computed reports, and a true watch-history time series from the `watch_event` table (actual watch moments + rewatches, vs v0.14.12's `created_at` proxy). The standard graphs (score histogram, genre distribution, watch-time) already shipped client-side in **v0.14.12**. |
-| **v0.18.0+** | Advanced recommendations, achievements, advanced analytics | HDBSCAN clustering, pattern prediction, "love it or hate it", achievements system with titles. Iterative. |
+| **v0.16.9** | Small fixes (v2) | Recommender, bookmarks and finales. |
+| **v0.17.0** | Guest accounts | A rework of the guest account logic. |
+| **v0.17.1** | Get-started page | The onboarding page (Feature 10). |
+| **v0.18.0+** | Backlog: advanced analytics, advanced recommendations, achievements | Heavy/precomputed analytics beyond v0.14.12's client-side stats: embedding/taste clustering (HDBSCAN), production-company deep-dives, monthly pre-computed reports, and a true watch-history time series from the `watch_event` table (actual watch moments + rewatches, vs v0.14.12's `created_at` proxy). Pattern prediction, "love it or hate it", an achievements system with titles. Unordered; any of it may come earlier. |
 
 Parked, unscheduled: personalisation (per-carousel refinement toggles; pinning a search to Browse as a custom carousel) and streaming availability (a country and the user's services in settings; an "available for me" refinement).
 
@@ -659,5 +659,5 @@ Planned, unscheduled: Python 3.14 with the ML stack (every pin whose bump re-emb
 - v0.13.0 (deployment) must come before v0.14.0 (content pipeline needs Coolify cron)
 - v0.15.0 (watchlist) depends on v0.11.0 (anime/media pages for navigation)
 - v0.16.2 (browse) depends on v0.16.0 (the search params its carousels run on) + v0.15.0 (watchlist) + v0.9.0 (ratings) for section data
-- v0.14.12 (ratings page + client-side statistics) depends on v0.9.0 (ratings data) — delivered the standard graphs the old v0.17.0 row scoped
-- v0.17.0 (advanced analytics) depends on v0.14.12 (the client-side stats it deepens) + v0.9.0 (ratings data)
+- v0.14.12 (ratings page + client-side statistics) depends on v0.9.0 (ratings data)
+- Advanced analytics (v0.18.0+) depends on v0.14.12 (the client-side stats it deepens) + v0.9.0 (ratings data)

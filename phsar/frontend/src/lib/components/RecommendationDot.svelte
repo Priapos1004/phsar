@@ -27,7 +27,7 @@
 	let why = $derived(notRanked ? NOT_RANKED[notRanked] : null);
 </script>
 
-{#snippet pieces(parts: string[])}{#each parts as part, j (j)}{#if j}{' '}{/if}<span class="inline-block text-pretty">{part}</span>{/each}{/snippet}
+{#snippet pieces(parts: string[])}{#each parts as part, j (j)}{#if j}{' '}{/if}<span class="inline-block">{part}</span>{/each}{/snippet}
 
 {#if reason || why}
 	<Tooltip {side} {insideLink} class={className}>

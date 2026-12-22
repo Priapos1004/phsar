@@ -51,6 +51,14 @@ describe('entriesAddedLabel', () => {
 		expect(entriesAddedLabel([entry('a', 1)])).toBe('Added Mar 4, 2026');
 		expect(entriesAddedLabel([entry('a', 1), entry('b', 1, '2026-01-12T12:00:00Z')])).toBe('First added Jan 12, 2026');
 	});
+
+	it("reads entries added on one of the viewer's days as one add", () => {
+		// The day's two ends in the suite's own zone: one local day wherever it runs, and in any
+		// zone but UTC two UTC days, so a UTC-day comparison fails there. Under UTC itself no
+		// pair of times can tell the two apart.
+		const [dawn, night] = [new Date(2026, 2, 4, 0, 30), new Date(2026, 2, 4, 23, 30)].map((d) => d.toISOString());
+		expect(entriesAddedLabel([entry('a', 1, dawn), entry('b', 1, night)])).toBe('Added Mar 4, 2026');
+	});
 });
 
 describe('filterByPriority', () => {
@@ -99,9 +107,15 @@ describe('toAnimeRows', () => {
 		const rows = toAnimeRows(items, LANG, NO_STATUSES);
 		expect(rows).toHaveLength(2);
 		const a1 = rows.find((r) => r.key === 'a1')!;
-		expect(a1.mediaCount).toBe(2);
 		expect(a1.subtitle).toBeNull(); // anime grain uses mainSide, not subtitle
 		expect(a1.mainSide).toBe('1 main · 1 side');
+	});
+
+	it("labels a row's adds over all of its entries", () => {
+		const added = (dates: string[]) =>
+			toAnimeRows(dates.map((added_at) => item({ anime_uuid: 'x', added_at })), LANG, NO_STATUSES)[0].added;
+		expect(added(['2026-03-04T12:00:00Z', '2026-01-12T12:00:00Z'])).toBe('First added Jan 12, 2026');
+		expect(added([new Date(2026, 2, 4, 0, 30), new Date(2026, 2, 4, 23, 30)].map((d) => d.toISOString()))).toBe('Added Mar 4, 2026');
 	});
 
 	it("counts how many of an anime's media carry a note and carries their texts", () => {

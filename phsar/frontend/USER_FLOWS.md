@@ -283,7 +283,7 @@ Each anime search result card shows:
 - Relation type badges with counts (e.g., "Main Story: 5", "Side Story: 2")
 - Media type badges with counts (e.g., "TV: 3", "Movie: 1")
 - Total watch time (summed across media)
-- A colored bookmark icon when any of the anime's media is on your watchlist — solid for one list, a gradient when it spans several. Its tooltip gives a line per list, with its best priority and, when several media are listed, how many are on it ("Plan to watch · High priority (3)"), each led by a dot in its colour when there are several lists; then the day the first was added ("First added Jan 12, 2026"). A phone taps it as in 5.1
+- A colored bookmark icon when any of the anime's media is on your watchlist — solid for one list, a gradient when it spans several. Its tooltip gives a line per list, with its best priority and, when several media are listed, how many are on it ("Plan to watch · High priority (3)"), each led by a dot in its colour when there are several lists; then when they were added: "Added Mar 4, 2026", or the earliest day as "First added Jan 12, 2026" when they were added on different days of yours. A phone taps it as in 5.1
 - A **rated band** around the card edge showing how much of the anime you have rated — see 5.3
 - In My notes mode, the note of yours that matched best, quoted on one line (full text on hover)
 - Clicking navigates to `/anime?uuid=<uuid>` (back navigation: 7.6)
@@ -316,7 +316,8 @@ can rate.
 ### 6.2 Hero Card
 - Same blurred cover background pattern as media detail
 - Title (English preferred), alternate titles, airing status badge: green (Currently Airing), yellow (Not yet aired), blue (upcoming content), grey (Finished Airing)
-- The green badge names an end date when MAL has published one — "Currently Airing until Sep 19", taking the latest when two entries are in flight. Most airing shows have none, and the badge then reads just "Currently Airing"; finished and not-yet-aired titles never show one
+- The green badge names an end date when MAL has published one ("Currently Airing until Sep 19"): a main-story finale still ahead, else the latest still ahead; a passed date only when every airing entry has one, at month precision on a 1st. Finished and not-yet-aired titles never show one
+- When an airing entry has no end date, or several air at once, the badge's text is dotted-underlined and its tooltip (a tap on a phone) lists each airing entry under its title: MAL's date ("Ends Dec 25", "Ended Dec 21"), else for a TV show of up to 13 episodes an estimate of a week per episode from the premiere ("Estimated to end around Jan 10", with a note saying so), else why there is none
 - With announced sequels the qualifier follows the date ("Currently Airing until Sep 19 + upcoming content"), and moves to a second line whole — never mid-phrase — only when the badge runs out of width
 - "Story Complete" badge (emerald, additive — shown alongside the airing badge when an admin marked the anime story-complete). Hovering shows a tooltip explaining it differs from "Finished Airing" (broadcast ended) — the *story* has concluded
 - Average MAL score with "ratings/media" label, computed over the anime's main entries only (Main + AlternativeVersion; side stories and recaps excluded); hovering the score pill shows a tooltip clarifying it's the MyAnimeList community score across the main entries, not Phsar users' ratings. The pill's star is in your theme colour; on a narrow screen the row wraps, the pill and the count each staying whole
@@ -406,7 +407,7 @@ can rate.
 - Cover image (with fallback placeholder if missing or load fails; spoiler-guarded with blur (10.2) when media is beyond the spoiler frontier)
 - Title (English preferred, falls back to default title)
 - Japanese title and romaji subtitle (if different from displayed title)
-- Airing status badge: green pulsing dot for "Currently Airing", yellow for "Not yet aired", muted for finished. The green badge names this entry's end date when MAL has published one ("Currently Airing until Sep 19")
+- Airing status badge: green pulsing dot for "Currently Airing", yellow for "Not yet aired", muted for finished. The green badge names this entry's end date when MAL has published one ("Currently Airing until Sep 19"); without one, the badge opens a tooltip as on the anime page (6.2)
 - MAL score and rating count, the row as on the anime page (6.2); hovering the score pill shows a tooltip clarifying it's the MyAnimeList community score, not Phsar users' ratings
 - A small "Top N%" chip after the rating-count text (always visible, color-ramped) showing where this media ranks among all scored media by its vote-weighted MAL score; hovering explains the rank + vote weighting. Hidden when the media has no score
 - Badges: media type (green), relation type (blue), age rating (orange)

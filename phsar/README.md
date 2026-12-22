@@ -204,6 +204,7 @@ phsar/
 │   │   │   ├── themes.ts
 │   │   │   ├── utils.ts
 │   │   │   ├── components/
+│   │   │   │   ├── AiringStatusBadge.svelte
 │   │   │   │   ├── AnimeShare.svelte
 │   │   │   │   ├── ArmIconButton.svelte
 │   │   │   │   ├── ArmTextButton.svelte

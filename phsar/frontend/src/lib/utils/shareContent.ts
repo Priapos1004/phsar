@@ -1,4 +1,5 @@
 import {
+	airingStatusParts,
 	cleanDescription,
 	episodesWatchedLabel,
 	formatAiringStatus,
@@ -9,6 +10,7 @@ import {
 	formatSeasonRange,
 	isSeasonRange,
 	watchStatusLabel,
+	type AiringTone,
 } from '#lib/utils/formatString.ts';
 import { meanScore } from '#lib/utils/ratingStats.ts';
 import { MAIN_RELATIONS } from '#lib/utils/relations.ts';
@@ -18,7 +20,7 @@ import type { AnimeDetail, AnimeMediaItem, MediaConnected, MediaDetail, RatingOu
  * A card carries nothing time-relative — no air date, no countdown, no "last updated".
  * The corollary of MISSING's premise below: a PNG travels away from *now* as well as from
  * the app, and never re-renders to correct itself. Governs any addition here, not just the
- * status line — which is why `statusBadges` drops `formatAiringStatus`'s end-date argument.
+ * status line — which is why `statusBadges` takes the status without its end date.
  */
 
 /** Everything a `ShareCard` needs beyond the title, score and ratings. */
@@ -55,7 +57,7 @@ const SHARE_MAX_GENRES = 6;
  */
 export const SHARE_SYNOPSIS_MAX_CHARS = 680;
 
-export type ShareBadgeTone = 'airing' | 'unaired' | 'upcoming' | 'finished' | 'complete';
+export type ShareBadgeTone = AiringTone | 'complete';
 /** A pill under the card's title — the hero's airing state, carried into the image. */
 export interface ShareBadge {
 	label: string;
@@ -171,14 +173,9 @@ function statusBadges(
 	hasUpcoming: boolean,
 	isFinished: boolean,
 ): ShareBadge[] {
-	const label = formatAiringStatus(airingStatus, hasUpcoming);
-	let tone: ShareBadgeTone;
-	if (airingStatus === 'Currently Airing') tone = 'airing';
-	else if (airingStatus === 'Not yet aired') tone = 'unaired';
-	else if (hasUpcoming) tone = 'upcoming';
-	else tone = 'finished';
-
-	const badges: ShareBadge[] = [{ label, tone }];
+	const badges: ShareBadge[] = [
+		{ label: formatAiringStatus(airingStatus, hasUpcoming), tone: airingStatusParts(airingStatus, hasUpcoming).tone },
+	];
 	if (isFinished) badges.push({ label: 'Story Complete', tone: 'complete' });
 	return badges;
 }

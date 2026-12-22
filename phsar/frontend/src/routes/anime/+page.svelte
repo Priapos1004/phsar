@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { getContext } from 'svelte';
 	import { api, ApiError } from '#lib/api.ts';
-	import { formatDuration, formatDecimalDigits, formatSeason, cleanDescription, airingStatusParts, formatEpisodeCount, isSeasonRange, resolveTitle, resolveSubtitles, decimalPlaces, roundScore, formatRelationType, formatMediaType } from '#lib/utils/formatString.ts';
+	import { formatDuration, formatDecimalDigits, formatSeason, cleanDescription, formatEpisodeCount, isSeasonRange, resolveTitle, resolveSubtitles, decimalPlaces, roundScore, formatRelationType, formatMediaType } from '#lib/utils/formatString.ts';
 	import { buildDetailHref, detailOrigin, searchBySource, searchByStudio } from '#lib/utils/navigation.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -29,6 +29,7 @@
 	import SearchLinks from '#lib/components/SearchLinks.svelte';
 	import GenreBadges from '#lib/components/GenreBadges.svelte';
 	import HeroScore from '#lib/components/HeroScore.svelte';
+	import AiringStatusBadge from '#lib/components/AiringStatusBadge.svelte';
 	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
 	import Tooltip from '#lib/components/Tooltip.svelte';
 	import { refreshSpoilerVisibility } from '#lib/stores/spoilerVisibility.ts';
@@ -275,14 +276,6 @@
 		anime ? computeVisibleMediaUuids(anime.media, ratedMediaUuids) : new Set<string>()
 	);
 
-	// Only the Currently Airing badge can carry a qualifier, so every other branch
-	// renders `main` alone — there is no joined form to keep.
-	let statusParts = $derived(
-		anime
-			? airingStatusParts(anime.airing_status, anime.has_upcoming, anime.airing_until)
-			: { main: '', upcoming: null }
-	);
-
 	let allSelected = $derived(anime ? selectedUuids.size === anime.media.length : false);
 	let someSelected = $derived(selectedUuids.size > 0);
 
@@ -431,33 +424,11 @@
 							<h1 class="text-2xl md:text-3xl font-bold text-card-foreground leading-tight">
 								{resolveTitle(anime.title, anime.name_eng, anime.name_jap, nameLanguage)}
 							</h1>
-							{#if anime.airing_status === 'Currently Airing'}
-								<!-- The qualifier is its own item so a wrap moves it whole, landing the
-								     break before the `+` rather than inside the phrase. -->
-								<span class="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1.5 px-2.5 py-1 rounded-md font-semibold bg-green-100 text-green-800 border border-green-200">
-									<span class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
-									<span>{statusParts.main}</span>
-									{#if statusParts.upcoming}
-										<span class="whitespace-nowrap">{statusParts.upcoming}</span>
-									{/if}
-								</span>
-							{:else if anime.airing_status === 'Not yet aired'}
-								<span class="inline-block mt-1.5 px-2.5 py-1 rounded-md font-semibold bg-yellow-100 text-yellow-800 border border-yellow-200">
-									{statusParts.main}
-								</span>
-							{:else if anime.has_upcoming}
-								<span class="inline-block mt-1.5 px-2.5 py-1 rounded-md font-semibold bg-blue-100 text-blue-800 border border-blue-200">
-									{statusParts.main}
-								</span>
-							{:else}
-								<span class="inline-block mt-1.5 px-2.5 py-1 rounded-md font-medium bg-muted text-muted-foreground">
-									{statusParts.main}
-								</span>
-							{/if}
+							<AiringStatusBadge status={anime.airing_status} hasUpcoming={anime.has_upcoming} media={anime.media} />
 							{#if anime.is_finished}
 								<Tooltip
 									text="The story has concluded. Distinct from 'Finished Airing', which only means episodes stopped broadcasting — an anime can be finished airing but still have its story ongoing (e.g. an announced sequel or an unfinished manga adaptation)."
-									class="inline-flex items-center gap-1.5 mt-1.5 ml-1.5 px-2.5 py-1 rounded-md font-semibold border {cls.badgeComplete}"
+									class="inline-flex items-center gap-1.5 ml-1.5 font-semibold {cls.heroBadge} {cls.badgeComplete}"
 								>
 									<CircleCheck class="size-3.5" />
 									Story Complete

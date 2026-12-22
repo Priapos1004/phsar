@@ -1,4 +1,5 @@
 import { RELATION_TYPE_LABELS } from '#lib/utils/chartColors.ts';
+import { MAIN_RELATIONS } from '#lib/utils/relations.ts';
 import { WATCH_STATUS_OPTIONS, type JobKind, type WatchStatus } from '#lib/types/api.ts';
 
 /** Labels for the distinct tiers in the backend's AGE_RATING_TIERS. */
@@ -227,33 +228,118 @@ export interface AiringStatusParts {
 	main: string;
 	/** Announced content beyond what is airing, or null. */
 	upcoming: string | null;
+	/** Which airing state it shows as, the key `cls.airingBadge` colours it by. */
+	tone: AiringTone;
 }
+
+export type AiringTone = 'airing' | 'unaired' | 'upcoming' | 'finished';
 
 export function airingStatusParts(
 	status: string,
 	hasUpcoming: boolean,
 	until?: string | null,
+	now: Date = new Date(),
 ): AiringStatusParts {
-	if (status === 'Not yet aired') return { main: status, upcoming: null };
+	if (status === 'Not yet aired') return { main: status, upcoming: null, tone: 'unaired' };
 	if (status === 'Finished Airing') {
-		return { main: hasUpcoming ? 'upcoming content' : status, upcoming: null };
+		return hasUpcoming
+			? { main: 'upcoming content', upcoming: null, tone: 'upcoming' }
+			: { main: status, upcoming: null, tone: 'finished' };
 	}
 	// `until` qualifies "Currently Airing", so it belongs beside it — "Currently
 	// Airing until Sep 19 + upcoming content", never trailing the suffix, which
 	// would read as though the upcoming content ends on that date. Returning
 	// early above is also what keeps the date off finished and unaired titles,
-	// where MAL's padded partial dates make a day-precision render a lie.
-	const main = until ? `${status} until ${formatAirDate(until)}` : status;
-	return { main, upcoming: hasUpcoming ? '+ upcoming content' : null };
+	// where MAL's padded partial dates make a day-precision render a lie — as they do on an
+	// "until" already passed, a status MAL hasn't caught up on.
+	const main = until ? `${status} until ${formatEndDate(until, now)}` : status;
+	return { main, upcoming: hasUpcoming ? '+ upcoming content' : null, tone: 'airing' };
+}
+
+/** What the airing badge reads off a media. */
+export interface FinaleMedia {
+	media_type: string;
+	episodes: number | null;
+	aired_from: string | null;
+	aired_to: string | null;
+}
+
+/** A media `airingUntil` and `airingTip` read: its dates, and whether and where it airs. */
+type AiringMedia = FinaleMedia & { airing_status: string; relation_type: string };
+
+const isAiring = (m: AiringMedia) => m.airing_status === 'Currently Airing';
+
+/** The status's "until": the most relevant end date MAL gives among the media airing now — a
+ *  main-story finale still ahead, else the latest still ahead. A passed date is a status MAL
+ *  hasn't caught up on: it stands in only when every airing media is dated, since beside an
+ *  undated one it would claim the airing ended. An undated media holds nothing back otherwise,
+ *  so an estimate in the tooltip may run later: the badge states only what MAL says. */
+export function airingUntil(media: AiringMedia[], now: Date = new Date()): string | null {
+	const latest = (ms: AiringMedia[]) => ms.reduce<string | null>((until, m) => (!until || m.aired_to! > until ? m.aired_to : until), null);
+	const airing = media.filter(isAiring);
+	const dated = airing.filter((m) => m.aired_to);
+	const ahead = dated.filter((m) => !isPast(m.aired_to!, now));
+	return (
+		latest(ahead.filter((m) => MAIN_RELATIONS.has(m.relation_type))) ??
+		latest(ahead) ??
+		(dated.length === airing.length ? latest(dated) : null)
+	);
+}
+
+/** The media the badge's tooltip lists, or none: every airing one when the "until" alone can't
+ *  tell their finales — one has no date, or several air at once and it names one. */
+export function airingTip<T extends AiringMedia>(media: T[]): T[] {
+	const airing = media.filter(isAiring);
+	return airing.length > 1 || airing.some((m) => !m.aired_to) ? airing : [];
+}
+
+/** Above this many episodes a show runs two cours or more, whose breaks scatter its finale by
+ *  up to three weeks, so no week count dates it. */
+const ESTIMATE_MAX_EPISODES = 13;
+
+/**
+ * An airing media's finale when MAL hasn't dated it: a week per episode from the premiere,
+ * counted to the week after the last episode's slot, or why there is no estimate.
+ *
+ * Erring late on purpose: an early guess is the costly side, tempting a start the show won't
+ * finish in time for. Other types release irregularly.
+ * Display only — nothing else reads it, so a wrong guess costs a sentence, not a ranking.
+ */
+export function estimateFinale(m: FinaleMedia): { date: string } | { reason: string } {
+	if (m.media_type !== 'TV') return { reason: "it isn't a weekly TV broadcast" };
+	if (!m.episodes) return { reason: 'MAL has no episode count yet' };
+	if (m.episodes > ESTIMATE_MAX_EPISODES) return { reason: 'a show this long often pauses between cours' };
+	const parts = m.aired_from ? airDateParts(m.aired_from) : null;
+	if (!parts) return { reason: 'it has no premiere date' };
+	const [year, month, day] = parts;
+	return { date: new Date(Date.UTC(year, month - 1, day + m.episodes * 7)).toISOString().slice(0, 10) };
+}
+
+/** A MAL end date: a passed one at no more precision than MAL may have padded it to. */
+function formatEndDate(ymd: string, now: Date): string {
+	return isPast(ymd, now) ? formatPaddedAirDate(ymd, now) : formatAirDate(ymd, now);
+}
+
+/** A calendar date before the viewer's today. */
+function isPast(ymd: string, now: Date): boolean {
+	const parts = airDateParts(ymd);
+	return !!parts && Date.UTC(parts[0], parts[1] - 1, parts[2]) < Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+/** One airing media's finale in words — MAL's date, else the estimate, else why there is none —
+ *  and whether the words are an estimate. */
+export function describeFinale(m: FinaleMedia, now: Date = new Date()): { text: string; estimated: boolean } {
+	// A past date on a media still airing is a status MAL hasn't caught up on.
+	if (m.aired_to) return { text: `${isPast(m.aired_to, now) ? 'Ended' : 'Ends'} ${formatEndDate(m.aired_to, now)}`, estimated: false };
+	const estimate = estimateFinale(m);
+	if ('reason' in estimate) return { text: `No estimate, since ${estimate.reason}`, estimated: false };
+	const around = `Estimated to end around ${formatAirDate(estimate.date, now)}`;
+	return { text: isPast(estimate.date, now) ? `${around}, which has passed` : around, estimated: true };
 }
 
 /** The single-line form, for every surface that renders the status as one string. */
-export function formatAiringStatus(
-	status: string,
-	hasUpcoming: boolean,
-	until?: string | null,
-): string {
-	const { main, upcoming } = airingStatusParts(status, hasUpcoming, until);
+export function formatAiringStatus(status: string, hasUpcoming: boolean): string {
+	const { main, upcoming } = airingStatusParts(status, hasUpcoming);
 	return upcoming ? `${main} ${upcoming}` : main;
 }
 
@@ -287,19 +373,26 @@ const AIR_MONTH = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'sh
  * A past date takes `formatPaddedAirDate`.
  */
 export function formatAirDate(ymd: string, now: Date = new Date()): string {
-	const [year, month, day] = ymd.split('-').map(Number);
-	// Range-checked because `Date.UTC` rolls over rather than rejecting — month 13
-	// would silently render as the following January.
-	if (!year || !month || !day || month > 12 || day > 31) return ymd;
+	const parts = airDateParts(ymd);
+	if (!parts) return ymd;
+	const [year, month, day] = parts;
 	return (year === now.getFullYear() ? AIR_DAY : AIR_DAY_YEAR).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
 /** A past air date at no more precision than a padded MAL date has (docs/features/scraping.md):
  * a 1st shows month and year only — a January 1st too, as a bare year says too little. */
 export function formatPaddedAirDate(ymd: string, now: Date = new Date()): string {
+	const parts = airDateParts(ymd);
+	if (parts?.[2] !== 1) return formatAirDate(ymd, now);
+	return AIR_MONTH.format(new Date(Date.UTC(parts[0], parts[1] - 1, 1)));
+}
+
+/** A bare `YYYY-MM-DD`'s numeric parts, or null for a shape it isn't. Range-checked because
+ *  `Date.UTC` rolls over rather than rejecting — month 13 would silently read as the following
+ *  January. */
+function airDateParts(ymd: string): [number, number, number] | null {
 	const [year, month, day] = ymd.split('-').map(Number);
-	if (day !== 1 || !year || !month || month > 12) return formatAirDate(ymd, now);
-	return AIR_MONTH.format(new Date(Date.UTC(year, month - 1, 1)));
+	return year && month && day && month <= 12 && day <= 31 ? [year, month, day] : null;
 }
 
 // One formatter, built once: `toLocaleDateString` with options builds a new one per call,

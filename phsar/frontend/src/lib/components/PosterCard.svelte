@@ -75,7 +75,7 @@
 				recommendation={row.recommendation ?? null}
 				insideLink
 				class="absolute top-1.5 left-1.5 block {cls.hitArea}"
-				dotClass="size-3.5 ring-2 ring-white/60 shadow"
+				dotClass="size-3.5 {cls.coverDotRing} shadow"
 			/>
 			<WatchlistMarker grain={isAnimeResult(row) ? 'anime' : 'media'} uuid={row.uuid} />
 		</div>

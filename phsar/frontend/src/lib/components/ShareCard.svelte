@@ -88,15 +88,7 @@
 	 *  fractional-alpha `color-mix` that fails to reparse in the clone degrades to invisible
 	 *  on a light-on-light chip. */
 	const factChip = `${chip} border border-border bg-muted text-card-foreground`;
-	/** Tone → the app's shared badge tokens. The tone union is a share-feature concept, so the
-	 *  mapping lives here while the tints stay in `classes.ts` with their siblings. */
-	const TONE: Record<ShareBadgeTone, string> = {
-		airing: cls.badgeAiring,
-		unaired: cls.badgeUnaired,
-		upcoming: cls.badgeUpcoming,
-		finished: cls.badgeFinished,
-		complete: cls.badgeComplete,
-	};
+	const TONE: Record<ShareBadgeTone, string> = { ...cls.airingBadge, complete: cls.badgeComplete };
 
 	let coverImg = $state<HTMLImageElement | null>(null);
 
