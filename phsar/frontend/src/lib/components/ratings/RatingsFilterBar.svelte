@@ -39,8 +39,8 @@
 	const labelCls = 'text-muted-foreground text-xs uppercase tracking-wide';
 </script>
 
-<!-- relative z-20 lifts the filter (and its genre dropdown) above the results card,
-     which creates its own stacking context via backdrop-blur and would otherwise
+<!-- relative z-20 lifts the filter (and its genre dropdown) above the results, whose
+     positioned badges and hover-lifted cards come later in source and would otherwise
      paint over the dropdown. -->
 <div class="space-y-3 mb-4 relative z-20">
 	<!-- View selection (left) + grain toggle (right), mirroring the watchlist bar. -->

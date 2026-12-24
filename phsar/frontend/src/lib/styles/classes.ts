@@ -116,8 +116,10 @@ export const badgeRelationType = `${badgeRelationTypeColor} ${badgeSize}`;
 export const badgeGenre = `${badgeGenreColor} ${badgeSize}`;
 export const badgeAgeRating = `${badgeAgeRatingColor} ${badgeSize}`;
 
-// Card glass effect
-export const cardGlass = 'bg-card/80 backdrop-blur';
+// Card glass effect: translucent, without `backdrop-blur` (rules/frontend.md, "A surface
+// repeated per card takes no backdrop-blur"). For surfaces over the smooth body gradient,
+// where a blur shows nothing.
+export const cardGlass = 'bg-card/80';
 
 // An icon inline with text (a score's star, a watch time's clock): the theme colour as a
 // solid outline over a tinted fill, so it follows the theme the way an emoji cannot.

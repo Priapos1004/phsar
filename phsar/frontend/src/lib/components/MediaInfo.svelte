@@ -135,7 +135,7 @@
 	<!-- An inline box-shadow, which beats Card.Root's own `ring-1` utility
 	     (Tailwind implements a ring as a box-shadow too) — deliberately, since
 	     that ring is static and nothing animates it. -->
-	<Card.Root class="relative h-full bg-card/80 backdrop-blur" style={ringStyle}>
+	<Card.Root class="relative h-full {cls.cardGlass}" style={ringStyle}>
 		{#if coverage}
 			<!-- Named rather than aria-hidden: the band is the only thing carrying the
 			     coverage state on a search card. -->
