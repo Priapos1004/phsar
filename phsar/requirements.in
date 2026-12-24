@@ -27,8 +27,8 @@ sentence-transformers==5.6.0
 # edit of its own, never a side effect of recompiling or of bumping sentence-transformers.
 # A bump to them, sentence-transformers or torch that moves the vectors re-embeds the
 # catalogue on the next boot (`embeddings_are_stale`): minutes of poor semantic results.
-transformers==5.18.0
-tokenizers==0.23.2
+transformers==5.27.1
+tokenizers==0.23.3
 PyJWT==2.15.1
 # The galaxy map's fit (`galaxy_compute`). A fitted map is stored pickled and loads only
 # under the versions that wrote it, so every library the pickle references is pinned here,
