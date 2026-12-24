@@ -249,5 +249,7 @@
          too so the two never overlap. -->
     <ToastHost />
 
-    <TokenExpiryDialog open={showExpiryDialog} onLogin={handleSessionExpired} />
+    {#if showExpiryDialog}
+        <TokenExpiryDialog onLogin={handleSessionExpired} />
+    {/if}
 {/if}

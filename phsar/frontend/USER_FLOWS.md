@@ -66,6 +66,7 @@ rely on a specific claim — then correct it here, and narrow this note as secti
 - After ~7 minutes of no interaction, a yellow countdown banner appears in the sticky header (above the maintenance banner): `"You'll be signed out in m:ss due to inactivity — click your mouse to stay signed in."`, ticking down over the final 3 minutes. Any activity refreshes the token and dismisses the banner.
 - If you stay idle to 0:00, the blocking "Session Expired" dialog appears; clicking "Log in" runs the sakura-ring transition back to `/login`.
 - **Cap:** the first refresh 6 hours or more after the login is refused, so an active user gets the same "Session Expired" dialog, without a countdown. Unsaved input on the page is lost.
+- The dialog opens above any other open dialog and takes keyboard focus itself, so a Space or Enter meant for the page doesn't press "Log in".
 - **Multi-tab:** refreshing the token in one tab propagates to the others (a `storage` event), so a background tab won't log you out while another tab is active.
 - A backgrounded or slept tab re-checks when it becomes visible again — if the token already lapsed it shows the expired dialog immediately rather than waiting.
 
