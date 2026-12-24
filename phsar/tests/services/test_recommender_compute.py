@@ -5,7 +5,7 @@ import io
 import json
 import math
 import typing
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -266,7 +266,7 @@ def test_the_hot_setting_leaves_out_hot_anime_and_waiting_ones_never_show():
     its finale week, or, read off the whole main story of an unlisted anime, a season due
     next season. A listed rewatch whose sequel has not landed is Waiting, and never shown."""
     media = [
-        _media(10, 1, airing=True, aired_from=date(2026, 7, 13)),
+        _media(10, 1, airing=True, aired_from=date(2026, 7, 13), aired_to=date(2026, 10, 4)),
         _media(20, 2), _media(21, 2, unaired=True, year=2026, season="Fall"),
         _media(30, 3, aired_to=date(2026, 3, 20)),
         _media(40, 4), _media(41, 4, unaired=True, year=2028, season="Winter"),
@@ -344,19 +344,23 @@ def test_next_season_rolls_fall_into_winter():
 
 
 @pytest.mark.parametrize(("media", "days"), [
-    # Airing, the finale weeks ahead: out of the clock's reach, apart from what just finished.
-    ({"airing": True, "aired_from": date(2026, 9, 20), "episodes": 12}, "airing"),
-    # Airing with no end date and no episode count: still airing.
-    ({"airing": True, "aired_from": date(2026, 9, 20), "episodes": None}, "airing"),
-    # A week per episode puts its finale four days ahead: within the week it reads on the clock.
-    ({"airing": True, "aired_from": date(2026, 7, 20), "episodes": 12}, -4),
+    # Airing without MAL's end date: undated, though a week per episode would put its finale four
+    # days ahead.
+    ({"airing": True, "aired_from": date(2026, 7, 20), "episodes": 12}, "airing"),
+    # MAL's end date weeks ahead: out of the clock's reach.
+    ({"airing": True, "aired_from": date(2026, 9, 20), "aired_to": date(2026, 10, 20)}, "airing"),
+    # Four days ahead: on the clock, read as finale day (`_finale_fade` weighs the days before).
+    ({"airing": True, "aired_from": date(2026, 7, 20), "aired_to": date(2026, 10, 5)}, 0),
+    # MAL's end date passed while its status still reads airing: dated all the same.
+    ({"airing": True, "aired_from": date(2026, 7, 20), "aired_to": date(2026, 9, 25)}, 6),
     # Finished ten days ago.
     ({"aired_to": date(2026, 9, 21)}, 10),
     # No dates at all.
     ({}, "unknown"),
 ])
 def test_freshness_runs_from_the_finale_not_the_start(media, days):
-    """The finale clock is log(days since + 8); a finale weeks ahead, or none at all, is off it."""
+    """The finale clock is log(days since + 8), a finale within the week ahead at finale day; one
+    further ahead, or none at all, is off it."""
     cat = _catalogue([_star(1, [0.0])], [_media(10, 1, **media)])
     finale = rc.state(cat, T0, *NO_RATINGS).finale
     u = rc._finale_u(finale, T0)
@@ -569,7 +573,7 @@ def test_an_airing_or_undated_finale_is_no_reason():
     goes through the same scope, so this pins that too. Fresh starts only: off a continuation the
     sequel curve is ×1 already."""
     media = [
-        _media(10, 1, airing=True, aired_from=date(2026, 9, 20), episodes=12), _media(20, 2),
+        _media(10, 1, airing=True, aired_from=date(2026, 9, 20), aired_to=date(2026, 12, 6)), _media(20, 2),
         _media(30, 3, aired_to=date(2026, 9, 21)),
     ]
     cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3)], media)
@@ -578,6 +582,73 @@ def test_an_airing_or_undated_finale_is_no_reason():
     for i in (airing, undated):
         assert m.static["finale_fresh"][i] == 0 and m.due["finale_fresh"][i] == 0
     assert m.static["finale_fresh"][finished] != 0
+
+
+def test_a_finale_ahead_fades_the_finale_day_lift_and_names_no_timing():
+    """A finale k days ahead reads the finale-day lift × (1 − k/8), the same λ, since the clock
+    clamps at finale day; ×1 at 8 days, off the clock. Only a finale already aired reads its
+    dueness, and the line still names the real days ("ends in k days"). The picks before, all of
+    finales years back while anime 9's months-old one went unpicked, give the never-visited
+    finale window a dueness of its own."""
+    old = {"aired_to": date(2020, 1, 1)}
+    media = [*(_media(10 * a, a, **old) for a in range(1, 9)), _media(90, 9, aired_to=date(2026, 6, 1))]
+    ahead = range(9)  # anime 10 + k: airing, its finale k days after T0
+    media += [_media(100 + k, 10 + k, airing=True, aired_from=date(2026, 7, 1),
+                     aired_to=date(2026, 10, 1) + timedelta(days=k)) for k in ahead]
+    cat = _catalogue([_star(a, [float(a)]) for a in range(1, 10 + len(ahead))], media)
+    m = rc._replay(cat, _ledger(cat, _days(*((10 * a, 20 - a) for a in range(1, 9)))), T0)[0]
+    at = {k: m.M.C.tolist().index(cat.row_of[10 + k]) for k in ahead}
+    finale_day = m.static["finale_fresh"][at[0]]
+    assert finale_day != 0 and m.due["finale_fresh"][at[0]] != 0
+    for k in range(1, 8):
+        assert m.static["finale_fresh"][at[k]] == pytest.approx(finale_day * (1 - k / 8))
+        assert m.due["finale_fresh"][at[k]] == 0 and rc._timing(at[k], "finale", m, cat) is None
+        assert rc._facts(at[k], "finale", m, cat, 0.5)["days"] == -k
+    assert m.static["finale_fresh"][at[8]] == 0 and m.due["finale_fresh"][at[8]] == 0
+
+
+def test_a_sequel_finale_ahead_fades_alike():
+    """The sequel curve fades as the fresh one does: a continuation whose next season ends 4 days
+    ahead reads half the finale-day lift of one ending today. Anime 3's season, ended a year back,
+    keeps the curve from centring flat. Its dueness gate shares its condition with the fresh
+    curve's, but only the fresh facet's is tested: this curve learns only from continuation picks,
+    so making its dueness read anything would take a sequel history in two windows."""
+    ahead = {1: 0, 2: 4}  # anime → days its airing season ends after T0
+    media = [m for a, k in ahead.items() for m in (
+        _media(10 * a, a, aired_to=date(2025, 1, 1)),
+        _media(10 * a + 1, a, airing=True, aired_from=date(2026, 7, 1), aired_to=date(2026, 10, 1) + timedelta(days=k)),
+    )]
+    media += [_media(30, 3, aired_to=date(2024, 1, 1)), _media(31, 3, aired_to=date(2025, 10, 1))]
+    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3)], media)
+    m = rc._replay(cat, _ledger(cat, _days((10, 30), (20, 29), (30, 28))), T0)[0]
+    at = {a: m.M.C.tolist().index(cat.row_of[a]) for a in ahead}
+    assert m.cont[at[1]] and m.cont[at[2]]
+    finale_day = m.static["finale_sequel"][at[1]]
+    assert finale_day != 0
+    assert m.static["finale_sequel"][at[2]] == pytest.approx(finale_day * (1 - 4 / 8))
+
+
+def test_a_finale_within_the_week_ahead_is_a_finale_day_chance():
+    """A show ending within the week before MAL's end date is a finale-day chance and a pick of
+    one a finale-day pick (why: docs/features/recommender.md, "The ranking"): anime 9, ending on
+    the day the ranking is read and so ahead at every earlier pick, adds to the fresh finale
+    curve's chances at finale day while unpicked; picked 2 days before its end date, it counts
+    there."""
+    media = [_media(10 * a, a, aired_to=date(2026, 9, 20)) for a in range(1, 6)]
+    ending = _media(90, 9, airing=True, aired_from=date(2026, 7, 1), aired_to=date(2026, 10, 1))
+    picks = _days(*((10 * a, 7 - a) for a in range(1, 5)))  # 6 to 3 days before T0
+
+    def evidence(media, ratings):
+        cat = _catalogue([_star(m.anime_id, [float(m.anime_id)]) for m in media], media)
+        return rc._replay(cat, _ledger(cat, ratings), T0)[0].evidence["finale_fresh"]
+
+    alone, beside = evidence(media, picks), evidence([*media, ending], picks)
+    finale_day = int(np.argmin(np.abs(alone.at - math.log(8))))
+    assert beside.exp[finale_day] > alone.exp[finale_day]
+    np.testing.assert_allclose(beside.obs, alone.obs)
+    picked = evidence([*media, ending], [*picks, _rating(90, T0 - 2 * DAY)])
+    assert picked.obs.sum() == pytest.approx(alone.obs.sum() + 1)
+    assert int(np.argmax(picked.obs - alone.obs)) == finale_day
 
 
 def test_an_undated_start_is_no_reason():

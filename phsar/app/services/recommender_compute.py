@@ -32,7 +32,7 @@ STANDALONE_SECONDS = 20 * 3600
 MEDIAN_EPISODES = {"TV": 13, "ONA": 12, "Movie": 1, "Special": 1, "OVA": 1, "TVSpecial": 1}
 MEDIAN_DURATION = {"TV": 1420, "Movie": 5160, "ONA": 641, "Special": 660, "OVA": 1500, "TVSpecial": 1441}
 
-VERSION = 9
+VERSION = 10
 EPOCH = date(1970, 1, 1)
 DAY = 86400.0
 
@@ -135,13 +135,11 @@ def _start_day(m: MediaRow) -> float:
 
 
 def _finale_day(m: MediaRow) -> float:
-    """The day a media's last episode airs: its end date, else for an airing season a week
-    per episode after its start (inf when even that is unknown), else the day it aired."""
+    """The day a media's last episode airs: MAL's end date, past or ahead; for an airing season
+    without one, inf (why: docs/features/recommender.md, "The ranking"); else the day it aired."""
     if m.aired_to:
         return float((m.aired_to - EPOCH).days)
     if m.airing:
-        if m.aired_from and m.episodes:
-            return float((m.aired_from - EPOCH).days + 7 * (m.episodes - 1))
         return math.inf
     return float((m.aired_from - EPOCH).days) if m.aired_from else math.nan
 
@@ -169,7 +167,7 @@ class Catalogue(NamedTuple):
     raw_duration: np.ndarray
     standalone: np.ndarray
     start: np.ndarray  # day, NaN when unknown
-    finale: np.ndarray  # day its last episode airs, inf while airing with no end in sight
+    finale: np.ndarray  # day its last episode airs, inf while airing without MAL's end date
     aired_day: np.ndarray  # NaN when no air date
     unaired: np.ndarray
     ready: list["ReadyItem"]  # each media's readiness facts, its watch status left to the user
@@ -705,11 +703,12 @@ TASTE = ("release", "genre", "sector", "region", "length", "mal")  # counted in 
 FRESH_SIDE = frozenset({"release", "genre", "sector", "region", "mal", "finale_fresh"})
 DUE = ("genre", "sector", "region", "length", "list", "mal", "release", "finale_fresh", "finale_sequel", "continuation")
 # Each concept, in order, with the kind of reason it is: the tile's dot colours by its family,
-# and `_heading` reads it.
+# and `_heading` reads it. Continuing a franchise rather than starting a fresh one is a preference,
+# so taste; going straight on to the next part is a matter of when, so timing.
 FAMILY = {
-    "watchlist": "list", "continuation": "list", "finale": "timing", "release": "timing", "genre": "taste",
+    "watchlist": "list", "continuation": "taste", "finale": "timing", "release": "timing", "genre": "taste",
     "galaxy": "taste", "length": "length", "mal": "quality", "predicted_score": "quality", "favourite": "taste",
-    "hidden_gem": "quality", "next_part": "list",
+    "hidden_gem": "quality", "next_part": "timing",
 }
 CONCEPTS = tuple(FAMILY)
 CONCEPT = {
@@ -745,7 +744,9 @@ class _Grid:
 
 
 # Per factor, both finale curves on one grid. Lowercase: `version` hashes the constants, and a
-# grid's repr names its address.
+# grid's repr names its address. The finale grid starts at least a kernel's reach (`_Grid`'s
+# taps, four widths) below finale day (log 8), the lowest value, so a finale-day pick's whole
+# kernel stays on it: a wider finale bandwidth needs a lower start.
 _finale_grid = _Grid(0, 10.5, BANDWIDTH["finale"])
 _grid = {
     "entry_age": _Grid(0, 7, BANDWIDTH["entry_age"]), "momentum": _Grid(0, 7, BANDWIDTH["momentum"]),
@@ -788,9 +789,17 @@ def _release_u(start: np.ndarray | float, t: float) -> np.ndarray | float:
 
 
 def _finale_u(finale: np.ndarray | float, t: float) -> np.ndarray:
-    """log(days since the finale + 8), a finale within the week reading fresh; NaN off the clock
-    (`_dated`)."""
-    return np.where(_dated(finale, t), np.log(np.maximum(_day(t) - finale, -AIRING_AHEAD) + 8), np.nan)
+    """log(days since the finale + 8), a finale still ahead reading as finale day (why:
+    docs/features/recommender.md, "The ranking"); NaN off the clock (`_dated`). `_finale_fade`
+    weighs the days before it as they are read."""
+    return np.where(_dated(finale, t), np.log(np.maximum(_day(t) - finale, 0) + 8), np.nan)
+
+
+def _finale_fade(ahead: np.ndarray) -> np.ndarray:
+    """The share of the finale-day lift a finale `ahead` days away reads: whole on the day and once
+    aired, falling linearly to none at `AIRING_AHEAD` + 1 days out, where it leaves the clock. One
+    with no date at all (NaN) reads whole too, so the ×1 it reads off the clock never turns NaN."""
+    return np.where(ahead > 0, np.clip(1 - ahead / (AIRING_AHEAD + 1), 0, 1), 1.0)
 
 
 def finale_days(u: np.ndarray) -> np.ndarray:
@@ -1388,6 +1397,8 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
                 eligible[i] = True
                 momentum_runs[i] = n_before - np.searchsorted(run_t0, T, side="right")
         finale = _finale_u(M.s.finale[C], t)
+        ahead = M.s.finale[C] - _day(t)  # days to the finale, ≤ 0 once aired
+        fade = _finale_fade(ahead)
         enc: dict = {
             "priority": _onehot(prio, 4),
             "list": _onehot(np.where(listed, tag_c, -1), nT),
@@ -1426,7 +1437,11 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
                 continue
             prior = est[f].prior
             parent = scope.get(f) if f in _grid else None
-            if parent is not None and parent.any():  # a nested factor's prior shape averages ×1 over its parent
+            # A nested factor's prior shape averages ×1 over its parent. On the finale curves it is
+            # centred unfaded: the fade scales each candidate's log λ by its own share, so no one
+            # divisor of λ centres what is read, and while a finale is ahead the parent reads a
+            # little off ×1, by the weight of the shows ahead: small but for a season-end week.
+            if parent is not None and parent.any():
                 m_b = np.exp(_grid[f].at(np.log(prior), enc[f]))
                 prior = prior / float((w[parent] * m_b[parent]).sum() / w[parent].sum())
             lam = est[f].lam(level.get(f), prior)
@@ -1444,6 +1459,8 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
                 x = e @ ll
             if f in scope:
                 x = np.where(scope[f], x, 0.0)
+            if CONCEPT[f] == "finale":
+                x = x * fade
             static[f] = x
             logW = logW + x
         W_all = np.exp(logW - logW.max())
@@ -1499,6 +1516,8 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
             dueness[f] = np.where(den > 0, num / np.where(den > 0, den, 1), 0.0)
             if f in scope:
                 dueness[f] = np.where(scope[f], dueness[f], 0.0)
+            if CONCEPT[f] == "finale":  # no timing off a finale ahead (why: docs/features/recommender.md, "The ranking")
+                dueness[f] = np.where(ahead > 0, 0.0, dueness[f])
             if at_now and len(c):  # per candidate, the value dominating its dueness
                 o = np.lexsort((-np.abs(li) * w_, c))
                 top = o[np.r_[True, c[o][1:] != c[o][:-1]]]
