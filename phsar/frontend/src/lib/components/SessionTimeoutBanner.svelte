@@ -6,9 +6,10 @@
 	 * The JWT `exp` is the authoritative idle clock. A 1s tick re-evaluates it
 	 * (see lib/utils/sessionTimeout.ts): an active user gets a silent
 	 * POST /auth/refresh before the token lapses, an idle user gets a countdown
-	 * banner over the last few minutes, and at the deadline `onExpire` fires
-	 * (the layout shows its "Session Expired" dialog). Not a poll: it sends a
-	 * refresh only on activity, so it keeps its own timer rather than `poll`.
+	 * banner over the last few minutes, and at the deadline or a refused refresh
+	 * `onExpire` fires (the layout shows its "Session Expired" dialog). Not a poll:
+	 * it sends a refresh only on activity, so it keeps its own timer rather than
+	 * `poll`.
 	 */
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
@@ -58,9 +59,10 @@
 			});
 			if (get(token) === sentToken) token.set(res.access_token);
 		} catch (err) {
-			// 401 = the token died between the tick and the request landing →
-			// terminal. Network error or timeout → ignore; the next tick retries, and
-			// if the token genuinely expires the 'logout' branch catches it.
+			// Any 401 is terminal: the backend refuses to extend this session, and
+			// asking again won't change that. Network error or timeout → ignore; the
+			// next tick retries, and if the token genuinely expires the 'logout' branch
+			// catches it.
 			if (err instanceof ApiError && err.status === 401) latchExpired();
 		} finally {
 			refreshInFlight = false;

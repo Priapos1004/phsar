@@ -1,6 +1,7 @@
 # app/core/security.py
 import base64
 import json
+import time
 import zlib
 from datetime import UTC, datetime, timedelta
 
@@ -16,6 +17,10 @@ from app.models.users import RoleType
 # migration: `needs_rehash` then flags every older hash, and the next login rewrites it. At
 # these settings a hash is about 100 ms of CPU and 64 MiB, its lanes on parallel threads.
 _hasher = PasswordHasher()
+
+# How long after its login a session can still be refreshed, so it ends at most one token
+# lifetime later. It bounds a stolen token, which could otherwise be refreshed forever.
+SESSION_MAX_AGE = timedelta(hours=6)
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """False for a wrong password and for a stored hash argon2 cannot read, so neither 500s."""
@@ -57,9 +62,16 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
         expire = datetime.now(UTC) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     return create_token(data, secret_key=settings.SECRET_KEY, extra_info={"exp": expire})
 
-def create_user_access_token(username: str, role: RoleType) -> str:
-    """The access token every auth route hands a user, so its claims live in one place."""
-    return create_access_token({"sub": username, "role": role.value})
+def create_user_access_token(username: str, role: RoleType, auth_time: int | None = None) -> str:
+    """The access token every auth route hands a user, so its claims live in one place.
+
+    `auth_time` is when the user logged in. A refresh must pass the old token's: omitting it
+    starts a new session, which would lift the cap."""
+    return create_access_token({
+        "sub": username,
+        "role": role.value,
+        "auth_time": int(time.time()) if auth_time is None else auth_time,
+    })
 
 def create_url_token(data: dict) -> str:
     payload = {

@@ -40,7 +40,7 @@ rely on a specific claim — then correct it here, and narrow this note as secti
 
 ### 1.3 Logout
 - Clicking "Logout" in the NavBar dropdown clears the token immediately, shows a ~1.5s themed sakura-ring loading screen as a soft transition, then redirects to a **bare** `/login`, dropping the resume stash (1.3a)
-- Involuntary logouts (maintenance 503, account deletion) skip the animation and redirect instantly. The idle-timeout case (1.6) instead shows the "Session Expired" dialog first, then runs the same animated logout when the user clicks "Log in" — that one **does** carry `next` and a stash. Account deletion carries neither
+- Involuntary logouts (maintenance 503, account deletion) skip the animation and redirect instantly. A session that runs out (1.6) instead shows the "Session Expired" dialog first, then runs the same animated logout when the user clicks "Log in" — that one **does** carry `next` and a stash. Account deletion carries neither
 
 ### 1.3a Returning to where you were
 - Every involuntary exit captures the current URL as `?next=` and, where a user can be identified from the token, stashes the `/ratings` + `/watchlist` filter state under the sessionStorage key `phsar.resume`. The two "Sign in" empty-state buttons (8, 9) capture the route only
@@ -49,7 +49,7 @@ rely on a specific claim — then correct it here, and narrow this note as secti
 
 ### 1.4 Token Persistence
 - Token is stored in and loaded from localStorage
-- Closing and reopening the browser keeps the user logged in until the session idle-timeout lapses (1.6) or the token is invalidated
+- Closing and reopening the browser keeps the user logged in until the session runs out (1.6) or the token is invalidated
 
 ### 1.5 Maintenance Mode
 - **Sticky pre-warning banner.** A yellow `Notice` card sits in a sticky container at the top of every page (including `/login` and `/register`), pinned alongside the navbar so scrolling the page keeps both visible. Renders only when a maintenance window is upcoming or active.
@@ -62,9 +62,10 @@ rely on a specific claim — then correct it here, and narrow this note as secti
 - **/login during a maintenance window.** The form has no inline maintenance message — the global sticky banner above the navbar conveys the state. A 503 from `/auth/login` is silently swallowed by the form's catch (no error text, no submit-disable); the user can retry once the global banner clears.
 
 ### 1.6 Session idle timeout (sliding session)
-- The JWT lives 10 minutes and acts as an **idle clock**, not a hard ceiling. While you interact with the app (mouse / keyboard / scroll / touch), the token is silently refreshed in the background (`POST /auth/refresh`) — an **active** session is never logged out.
+- The JWT lives 10 minutes and acts as an **idle clock**. While you interact with the app (mouse / keyboard / scroll / touch), the token is silently refreshed in the background (`POST /auth/refresh`), up to the cap below.
 - After ~7 minutes of no interaction, a yellow countdown banner appears in the sticky header (above the maintenance banner): `"You'll be signed out in m:ss due to inactivity — click your mouse to stay signed in."`, ticking down over the final 3 minutes. Any activity refreshes the token and dismisses the banner.
 - If you stay idle to 0:00, the blocking "Session Expired" dialog appears; clicking "Log in" runs the sakura-ring transition back to `/login`.
+- **Cap:** the first refresh 6 hours or more after the login is refused, so an active user gets the same "Session Expired" dialog, without a countdown. Unsaved input on the page is lost.
 - **Multi-tab:** refreshing the token in one tab propagates to the others (a `storage` event), so a background tab won't log you out while another tab is active.
 - A backgrounded or slept tab re-checks when it becomes visible again — if the token already lapsed it shows the expired dialog immediately rather than waiting.
 
