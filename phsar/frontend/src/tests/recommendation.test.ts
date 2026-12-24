@@ -3,7 +3,15 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { Recommendation, RecommendationLine } from '#lib/types/api.ts';
-import { FAMILY_COLOUR, dotBackground, formatMultiplier, header, reasonRows, wedges } from '#lib/utils/recommendation.ts';
+import {
+	FAMILY_COLOUR,
+	dotBackground,
+	formatMultiplier,
+	header,
+	hotBadges,
+	reasonRows,
+	wedges,
+} from '#lib/utils/recommendation.ts';
 
 const L = {
 	watchlist: { concept: 'watchlist', family: 'list', multiplier: 3.87, timing: null, priority: 3, list_name: 'Isekai', listed_ago: 10 },
@@ -16,7 +24,8 @@ const L = {
 
 const rec = (lines: RecommendationLine[], over: Partial<Recommendation> = {}): Recommendation => ({
 	verdict: 'recommended',
-	hot: false,
+	held: false,
+	hot: [],
 	lines,
 	...over,
 });
@@ -41,8 +50,16 @@ describe('the dot', () => {
 	it('draws the pie clockwise from 12, and one colour for every other verdict', () => {
 		expect(dotBackground(tile)).toMatch(new RegExp(`^conic-gradient\\(${FAMILY_COLOUR.taste} 0\\.00% `));
 		const grey = dotBackground(rec(tile.lines, { verdict: 'ranked' }));
-		expect(dotBackground(rec(tile.lines, { hot: true }))).toBe(grey);
+		expect(dotBackground(rec(tile.lines, { held: true }))).toBe(grey);
 		expect(dotBackground(rec(tile.lines, { verdict: 'not_recommended' }))).not.toBe(grey);
+	});
+});
+
+describe('the hot badges', () => {
+	it('name why a tile reads hot, in the order the backend lists it', () => {
+		expect(hotBadges(rec([]))).toEqual([]);
+		expect(hotBadges(rec([], { hot: ['soon'] })).map((b) => b.label)).toEqual(['Due next season']);
+		expect(hotBadges(rec([], { hot: ['airing', 'soon'] })).map((b) => b.label)).toEqual(['Airing', 'Due next season']);
 	});
 });
 
@@ -51,7 +68,7 @@ describe('the tooltip', () => {
 		expect(header(tile)).toBe('Recommended because');
 		expect(header(rec([], { verdict: 'ranked' }))).toBe('Ranked by');
 		expect(header(rec([], { verdict: 'not_recommended' }))).toBe('Not recommended because');
-		expect(header(rec([], { hot: true }))).toBe('Hot: ranked after the rest, as your settings ask');
+		expect(header(rec([], { held: true }))).toBe('Hot: ranked after the rest, as your settings ask');
 	});
 
 	it('orders a recommended tile’s rows as its pie, then what pulls it down', () => {
@@ -88,7 +105,7 @@ describe('a line’s words', () => {
 	});
 
 	it('words a new franchise by the habit its multiplier measures', () => {
-		const fresh = { concept: 'continuation', family: 'list', timing: null, continues: false } as const;
+		const fresh = { concept: 'continuation', family: 'taste', timing: null, continues: false } as const;
 		expect(row({ ...fresh, multiplier: 0.62 }).text).toBe("you mostly go on with ones you've started");
 		expect(row({ ...fresh, multiplier: 1.4 }).text).toBe('you often start something new');
 		expect(row({ ...fresh, continues: true, last_watched_ago: 1, multiplier: 2.4 })).toMatchObject({ label: 'Continues', text: 'last watched 1 anime ago' });
@@ -122,12 +139,12 @@ describe('a line’s words', () => {
 		expect(row(release).timing).toBe('last 2022–2026 pick before your history start');
 		const genre: RecommendationLine = { ...L.genre, timing: { facet: 'genre', multiplier: 1.3, ago: 3, in_import: false, genre: 'Harem' } };
 		expect(row(genre).timing).toBe('last Harem pick 3 anime ago');
-		const start = { concept: 'continuation', family: 'list', multiplier: 1.3, continues: false, timing: { facet: 'continuation', multiplier: 1.3, ago: null, in_import: false, continuation: false } } as const;
+		const start = { concept: 'continuation', family: 'taste', multiplier: 1.3, continues: false, timing: { facet: 'continuation', multiplier: 1.3, ago: null, in_import: false, continuation: false } } as const;
 		expect(row(start).timing).toBe('no new start yet');
 	});
 
 	it('reads the binge rate beside its multiplier', () => {
-		expect(row({ concept: 'next_part', family: 'list', multiplier: 315, timing: null, rate: 0.7 })).toMatchObject({
+		expect(row({ concept: 'next_part', family: 'timing', multiplier: 315, timing: null, rate: 0.7 })).toMatchObject({
 			text: 'you go straight on 70% of the time',
 			multiplier: '×320',
 		});

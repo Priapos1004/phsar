@@ -262,9 +262,10 @@ def test_a_standalone_media_is_a_commitment_of_its_own():
 # --- Readiness ----------------------------------------------------------------------------------------
 
 def test_the_hot_setting_leaves_out_hot_anime_and_waiting_ones_never_show():
-    """Off, anything the watchlist would call Hot goes to the hot tier: an airing season even in
-    its finale week, or, read off the whole main story of an unlisted anime, a season due
-    next season. A listed rewatch whose sequel has not landed is Waiting, and never shown."""
+    """Under None, anything the watchlist would call Hot goes to the hot tier: an airing season
+    even in its finale week, or, read off the whole main story of an unlisted anime, a season due
+    next season. A listed rewatch whose sequel has not landed is Waiting, and never shown. What
+    reads hot, and why and when it ends, is the same whatever the level."""
     media = [
         _media(10, 1, airing=True, aired_from=date(2026, 7, 13), aired_to=date(2026, 10, 4)),
         _media(20, 2), _media(21, 2, unaired=True, year=2026, season="Fall"),
@@ -274,9 +275,11 @@ def test_the_hot_setting_leaves_out_hot_anime_and_waiting_ones_never_show():
     cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4)], media)
     rewatch = [rc.ListingRow(40, 1, T0 - DAY, None), rc.ListingRow(41, 1, T0 - DAY, None)]
     led = _ledger(cat, [_rating(40, T0 - 30 * DAY)], rewatch)
-    assert {t.anime_id for t in rc.rank(cat, led, T0, hot=False).tiles if not t.hot} == {3}
+    assert {t.anime_id for t in rc.rank(cat, led, T0, level="none").tiles if not t.held} == {3}
     assert {t.anime_id for t in rc.rank(cat, led, T0).tiles} == {1, 2, 3}
-    assert rc.rank(cat, led, T0).hot_anime == rc.rank(cat, led, T0, hot=False).hot_anime == {1, 2}
+    hot, none = rc.rank(cat, led, T0).hot_anime, rc.rank(cat, led, T0, level="none").hot_anime
+    assert {a: r for a, (r, _) in hot.items()} == {a: r for a, (r, _) in none.items()} == {1: ("airing",), 2: ("soon",)}
+    assert hot[1][1] == none[1][1] == rc._day(T0) + 3 and hot[2][1] == math.inf  # nothing of anime 2 airs
 
 
 def test_a_listed_unaired_sequel_leaves_the_aired_season_a_candidate():
@@ -287,6 +290,47 @@ def test_a_listed_unaired_sequel_leaves_the_aired_season_a_candidate():
     cat = _catalogue([_star(1, [0.0])], media)
     led = _ledger(cat, [_rating(10, T0 - 30 * DAY)], [rc.ListingRow(12, 1, T0 - DAY, None)])
     assert [t.anime_id for t in rc.rank(cat, led, T0).tiles] == [1]
+
+
+def test_each_hot_level_admits_a_subset_of_the_one_before():
+    """Over anime ending 1, 3, 7 and 8 days after T0, each on a window's edge, one whose end date
+    passed while it still reads airing, one airing undated, one with a season due next season and
+    one ready, each level ranks exactly its set with the rest and holds the others back."""
+    airing = {"airing": True, "aired_from": date(2026, 7, 1)}
+    ending = {1: 1, 2: 3, 7: 7, 8: 8}  # anime → days after T0
+    media = [
+        *(_media(10 * a, a, aired_to=date(2026, 10, 1) + timedelta(days=k), **airing) for a, k in ending.items()),
+        _media(30, 3, aired_to=date(2026, 9, 28), **airing), _media(40, 4, **airing),
+        _media(50, 5), _media(51, 5, unaired=True, year=2026, season="Fall"), _media(60, 6),
+    ]
+    cat = _catalogue([_star(a, [float(a)]) for a in range(1, 9)], media)
+    led = _ledger(cat, [])
+    admitted = {
+        "all": set(range(1, 9)), "airing": {1, 2, 3, 4, 6, 7, 8}, "finale_7_days": {1, 2, 3, 6, 7},
+        "finale_3_days": {1, 2, 3, 6}, "finale_1_day": {1, 3, 6}, "none": {6},
+    }
+    assert {level: {t.anime_id for t in rc.rank(cat, led, T0, level=level).tiles if not t.held} for level in admitted} == admitted
+
+
+def test_the_hold_names_what_holds_an_anime_hot():
+    """Readiness reads hot where `_hold` finds a blocker, and the blockers say why: a season
+    airing, one due next season, both, or the franchise's airing main story alone, which a
+    standalone selection is never held by."""
+    key = rc.next_season_key(T0)
+    aired, airing = rc.ReadyItem(True, "aired", None, None, 3600), rc.ReadyItem(True, "airing", None, None, 3600)
+    soon = rc.ReadyItem(True, "unaired", key, None, None)
+
+    def held(items, franchise_airing=False, upcoming=None):
+        blockers, _ = rc._hold(items, franchise_airing, upcoming, key)
+        return None if blockers is None else (blockers.reasons, blockers.airing, blockers.franchise)
+
+    assert held([aired]) is None
+    assert held([aired, airing]) == (("airing",), (1,), False)
+    assert held([aired, soon]) == (("soon",), (), False)
+    assert held([airing, soon]) == (("airing", "soon"), (0,), False)
+    assert held([aired], franchise_airing=True) == (("airing",), (), True)
+    assert held([aired], upcoming=key) == (("soon",), (), False)
+    assert held([rc.ReadyItem(True, "aired", None, None, rc.STANDALONE_SECONDS)], franchise_airing=True) is None
 
 
 def test_a_hot_anime_with_nothing_to_start_now_waits():
@@ -304,13 +348,23 @@ def test_a_hot_anime_with_nothing_to_start_now_waits():
 
 def test_the_franchise_signals_reach_the_verdict():
     """A listed season is Hot when the franchise has an unlisted season airing — the signal
-    the watchlist's own query computes, dropped seasons already excused."""
-    cat = _catalogue([_star(1, [0.0])], [_media(10, 1), _media(11, 1, year=2026, airing=True)])
+    the watchlist's own query computes, dropped seasons already excused — and that season's
+    finale is the one the finale levels read."""
+    airing_season = _media(11, 1, year=2026, airing=True, aired_from=date(2026, 7, 1), aired_to=date(2026, 10, 4))
+    cat = _catalogue([_star(1, [0.0])], [_media(10, 1), airing_season])
     listing = [rc.ListingRow(10, 1, T0 - DAY, None)]
     airing = _ledger(cat, [], listing, franchise={1: (True, None)})
     quiet = _ledger(cat, [], listing, franchise={1: (False, None)})
-    assert [t.hot for t in rc.rank(cat, airing, T0, hot=False).tiles] == [True]
-    assert [t.hot for t in rc.rank(cat, quiet, T0, hot=False).tiles] == [False]
+    assert [(t.held, t.hot) for t in rc.rank(cat, airing, T0, level="none").tiles] == [(True, ("airing",))]
+    assert [(t.held, t.hot) for t in rc.rank(cat, quiet, T0, level="none").tiles] == [(False, ())]
+    assert rc.rank(cat, airing, T0).hot_anime == {1: (("airing",), rc._day(T0) + 3)}
+    # A second airing season, undated: the latest finale is unknown, unless the user dropped it.
+    undated = _media(12, 1, year=2026, airing=True, aired_from=date(2026, 7, 1))
+    cat = _catalogue([_star(1, [0.0])], [_media(10, 1), airing_season, undated])
+    both = _ledger(cat, [], listing, franchise={1: (True, None)})
+    dropped = _ledger(cat, [_rating(12, T0 - DAY, "dropped")], listing, franchise={1: (True, None)})
+    assert rc.rank(cat, both, T0).hot_anime[1][1] == math.inf
+    assert rc.rank(cat, dropped, T0).hot_anime[1][1] == rc._day(T0) + 3
 
 
 _CASES = json.loads(
@@ -831,16 +885,16 @@ def _hot_catalogue(genres=()):
     return _catalogue([_star(a, [float(a)], genres=genres) for a in (1, 2, 3)], media)
 
 
-def test_hot_anime_follow_the_rest_when_the_setting_is_off():
-    """Listed high, airing anime 1 outscores the rest: first with the setting on, behind the
-    anime that isn't hot with it off, which is the only time a tile is in the hot tier."""
+def test_hot_anime_follow_the_rest_under_none():
+    """Listed high, airing anime 1 outscores the rest: first under All, behind the anime that
+    isn't hot under None, where every hot tile is held back."""
     cat = _hot_catalogue()
     led = _ledger(cat, [], [rc.ListingRow(10, 1, T0 - DAY, None)])
-    on, off = rc.rank(cat, led, T0).tiles, rc.rank(cat, led, T0, hot=False).tiles
+    on, off = rc.rank(cat, led, T0).tiles, rc.rank(cat, led, T0, level="none").tiles
     assert on[0].anime_id == 1
     assert off[0].anime_id == 3
-    assert {t.anime_id for t in off if t.hot} == {1, 2}
-    assert not any(t.hot for t in on)
+    assert {t.anime_id for t in off if t.held} == {1, 2}
+    assert not any(t.held for t in on)
 
 
 # --- A kept past ----------------------------------------------------------------------------------

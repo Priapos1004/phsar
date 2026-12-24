@@ -26,11 +26,14 @@ async def _chosen(client, headers) -> str | None:
     return resp.json()["chosen"]
 
 
-async def test_hot_anime_are_recommended_unless_turned_off(client, user_auth_headers):
-    assert (await client.get("/users/settings", headers=user_auth_headers)).json()["recommend_hot"] is True
-    resp = await client.put("/users/settings", json={"recommend_hot": False}, headers=user_auth_headers)
+async def test_the_hot_level_is_all_until_another_is_chosen(client, user_auth_headers):
+    """A new user recommends every hot anime; a level round-trips, and one that isn't is refused."""
+    assert (await client.get("/users/settings", headers=user_auth_headers)).json()["recommend_hot"] == "all"
+    resp = await client.put("/users/settings", json={"recommend_hot": "finale_7_days"}, headers=user_auth_headers)
     assert resp.status_code == 200, resp.text
-    assert resp.json()["recommend_hot"] is False
+    assert resp.json()["recommend_hot"] == "finale_7_days"
+    assert (await client.put("/users/settings", json={"recommend_hot": "finale_2_days"}, headers=user_auth_headers)).status_code == 422
+    assert (await client.put("/users/settings", json={"recommend_hot": False}, headers=user_auth_headers)).status_code == 422
 
 
 async def test_the_history_start_detects_until_a_rating_is_chosen(client, user_auth_headers, db_session):

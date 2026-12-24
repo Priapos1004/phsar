@@ -981,6 +981,8 @@ erDiagram
         integer user_id FK
         integer anime_id FK
         timestamp_with_time_zone closed_at
+        hot_reason[] reasons
+        date finale
     }
     recommendation_resume {
         integer id PK
@@ -999,7 +1001,8 @@ erDiagram
         integer anime_id FK
         integer rank
         recommendation_verdict verdict
-        boolean hot
+        boolean held
+        hot_reason[] hot
         recommendation_concept heading
         jsonb lines
     }
@@ -1040,7 +1043,7 @@ erDiagram
         ratingstep rating_step
         spoilerlevel spoiler_level
         integer history_start_rating_id FK
-        boolean recommend_hot
+        hotsetting recommend_hot
     }
     user_settings_events {
         integer id PK

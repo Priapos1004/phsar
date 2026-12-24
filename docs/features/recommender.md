@@ -69,8 +69,8 @@ A list holding only an unannounced sequel commits to nothing yet, so the season 
 left can read ready here where the watchlist reads Waiting. A `waiting` anime — nothing to
 watch until a sequel lands — is never a candidate, nor is a `hot` one with nothing to start
 now: its rewatch belongs to when the sequel lands, though the watchlist shows it Hot. Any other
-`hot` one goes to the [hot tier](#verdicts-the-hot-tier-and-reasons) when the user turns
-`recommend_hot` off: ratings land at the finale,
+`hot` one goes to the [hot tier](#verdicts-the-hot-tier-and-reasons) unless the user's hot level
+admits it: ratings land at the finale,
 so a weekly watcher and a finale-week binge look the same in the data, and only the user can
 say which they are.
 
@@ -187,9 +187,15 @@ apart since its fixed chance would deflate every other:
 - **not recommended**: `NOT_RECOMMENDED` times less likely or more;
 - **ranked**: the rest.
 
-**The hot tier.** With `recommend_hot` off, the hot candidates rank by score after all the
-rest (`Tile.hot`) and never reach the Home row or the `recommended` filter; with it on, every
-candidate ranks by score together.
+**The hot tier.** A hot candidate reads hot for its reasons (`HOT_REASONS`): a season airing, or
+one due next season, as [readiness](readiness.md)'s walk finds them (`_hold`). The user's level
+(`recommend_hot`) admits some of them, each level a subset of the one before (`admits`): all of
+them; those airing with nothing due next season; those whose latest airing finale is within 7, 3
+or 1 days (`FINALE_WITHIN`), an undated one never and a passed one always; none. What it holds
+back ranks by score after all the rest (`Tile.held`) and never reaches the Home row or the
+`recommended` filter. The latest airing finale is over the airing media holding it hot:
+[readiness](readiness.md#the-verdict)'s B1 over the selection and, when the franchise holds it,
+B2's.
 
 **Nothing caps the order**: a user who picks mostly from their list gets a row mostly of their
 list. Exploring is the priors' and the `never` classes' work.
@@ -246,7 +252,7 @@ is back where it was, so trying themes on leaves the one kept.
 ## Serving
 
 Each user's ranking is stored whole (`recommendations`) — every candidate's rank, verdict,
-tier, heading and lines — beside the key of everything it was computed from
+tier, reasons it reads hot, heading and lines — beside the key of everything it was computed from
 (`recommendation_state`): the user's ratings', watch-status and watchlist log events' count,
 latest change and the sum of their media's anime ids (a merge or split moves media between anime
 without touching those rows; a rewatch moves only the watch-status log), the map's stars — a
@@ -296,9 +302,10 @@ was.
 ## The hot log
 
 **What each stored ranking read hot is logged as stretches** (`recommendation_hot`), whatever
-the user's hot setting: every ranking stored, on a read or by the nightly refresh, opens one for an
-anime that turns hot and closes those it no longer reads hot, so it keeps what the app believed at
-each moment, which air dates cannot give back.
+the user's hot level, each with its reasons and its latest airing finale: every ranking stored, on
+a read or by the nightly refresh, opens one for an anime that turns hot, closes those it no longer
+reads hot, and closes and reopens one whose reasons or finale changed, so it keeps what the app
+believed at each moment, which air dates cannot give back.
 
 ## The nightly refresh
 
@@ -337,10 +344,11 @@ in. The pick counts as the row's when one of its anime's stretches reaches into 
 best place among them and under that stretch's heading. A run made only of shows finished there and
 started before it resumes them and is no pick. One made only of rewatches is a pick only when the
 row could have offered it: its anime listed then, or with story left (`offerable`). A pick the row
-didn't show is no pick either when its anime read hot then and the user had hot off: the row left
-it out. Picks count from when the exposure log and the settings' history both run, the later start,
-so every pick is judged by the same rule. The summary counts the picks and the ones offered, by
-place on the row (`POSITIONS`) and by heading family.
+didn't show is no pick either when its anime read hot then for reasons and a finale the user's
+level at the time didn't admit (`admits`): the row left it out. Picks count from when the exposure
+log and the settings' history both run, the later start, so every pick is judged by the same rule.
+The summary counts the picks and the ones offered, by place on the row (`POSITIONS`) and by
+heading family.
 
 ---
 

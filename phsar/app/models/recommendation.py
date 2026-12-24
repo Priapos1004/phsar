@@ -2,11 +2,12 @@
 each pick spent in the row — docs/features/recommender.md."""
 
 import enum
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
@@ -17,7 +18,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -48,7 +49,17 @@ class RecommendationVerdict(str, enum.Enum):
     NOT_RECOMMENDED = "not_recommended"
 
 
+class HotReason(str, enum.Enum):
+    """Why an anime reads hot (`recommender_compute.HOT_REASONS`): a season airing, or one due next
+    season or earlier."""
+    AIRING = "airing"
+    SOON = "soon"
+
+
 _CONCEPT = Enum(RecommendationConcept, name="recommendation_concept", values_callable=enum_values)
+# Why an anime reads hot, as a list wherever it is stored, so a new reason extends the type rather
+# than the rows' shape.
+_HOT = ARRAY(Enum(HotReason, name="hot_reason", values_callable=enum_values))
 
 
 class Recommendation(Base):
@@ -67,7 +78,8 @@ class Recommendation(Base):
     verdict: Mapped[RecommendationVerdict] = mapped_column(
         Enum(RecommendationVerdict, name="recommendation_verdict", values_callable=enum_values), nullable=False,
     )
-    hot: Mapped[bool] = mapped_column(Boolean, nullable=False)  # `Tile.hot`: in the hot tier
+    held: Mapped[bool] = mapped_column(Boolean, nullable=False)  # `Tile.held`: in the hot tier
+    hot: Mapped[list[HotReason]] = mapped_column(_HOT, nullable=False, server_default=text("'{}'"))  # `Tile.hot`
     heading: Mapped[RecommendationConcept | None] = mapped_column(_CONCEPT, nullable=True)
     # `Tile.lines` as `RecommendationDAO._stored` writes them; `reasons` reads their ids into names.
     lines: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
@@ -124,14 +136,18 @@ Index(
 
 
 class RecommendationHot(BaseModel):
-    """One stretch an anime read hot in a user's stored rankings, whatever their hot setting: opened
-    at `created_at`, closed at `closed_at` by the first ranking it read otherwise, NULL while open."""
+    """One stretch an anime read hot in a user's stored rankings, whatever their hot setting, for
+    the same reasons and finale: opened at `created_at`, closed at `closed_at` by the first ranking
+    that read it otherwise, NULL while open."""
 
     __tablename__ = "recommendation_hot"
 
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     anime_id: Mapped[int] = mapped_column(Integer, ForeignKey("anime.id", ondelete="CASCADE"), nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reasons: Mapped[list[HotReason]] = mapped_column(_HOT, nullable=False, server_default=text("'{}'"))
+    # Its airing blockers' latest finale; NULL when one is undated or none airs (then it is `soon`).
+    finale: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
 Index("ix_recommendation_hot_user_anime", RecommendationHot.user_id, RecommendationHot.anime_id)

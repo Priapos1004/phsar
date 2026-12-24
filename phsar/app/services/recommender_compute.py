@@ -519,33 +519,79 @@ def something_to_watch(items: list[ReadyItem], next_key: int) -> bool:
     )
 
 
+# Why an anime reads hot, in the order every list of them takes.
+HOT_REASONS = ("airing", "soon")
+
+
+class Blockers(NamedTuple):
+    """What holds a selection hot (`_hold`)."""
+    soon: bool  # an entry due next season or earlier
+    airing: tuple[int, ...]  # the selection's airing items that hold it, as indices into it
+    franchise: bool  # the franchise's airing main story holds it
+
+    @property
+    def reasons(self) -> tuple[str, ...]:
+        return tuple(r for r, on in zip(HOT_REASONS, (bool(self.airing) or self.franchise, self.soon), strict=True) if on)
+
+
+def _hold(
+    items: list[ReadyItem], franchise_airing: bool, franchise_upcoming_key: int | None, next_key: int,
+) -> tuple[Blockers | None, bool]:
+    """Tests B1 and B2 and the standalone rule: what holds the selection hot, None when nothing
+    does, and whether it is standalone. `readiness` reads the verdict off it, the hot levels
+    the blockers."""
+    classes = [media_class(i, next_key) for i in items]
+    governing = [k for k, i in enumerate(items) if i.main] or list(range(len(items)))
+    pending = [k for k in governing if classes[k] in ("airing", "soon")]
+    upcoming = franchise_upcoming_key is not None and franchise_upcoming_key <= next_key
+    franchise_blocks = franchise_airing or upcoming
+    standalone = franchise_blocks and any((i.total_watch_time or 0) >= STANDALONE_SECONDS for i in items)
+    by_franchise = franchise_blocks and not standalone
+    if not pending and not by_franchise:
+        return None, standalone
+    soon = any(classes[k] == "soon" for k in pending) or (by_franchise and upcoming)
+    airing = tuple(k for k in pending if classes[k] == "airing")
+    return Blockers(soon, airing, by_franchise and franchise_airing), standalone
+
+
+def _judge(
+    items: list[ReadyItem], franchise_airing: bool, franchise_upcoming_key: int | None, next_key: int,
+) -> tuple[str, Blockers | None]:
+    """The readiness verdict and, when hot, what holds it: `readiness` reads it for the shared case
+    table and `_verdicts` for the recommender, so the recommender's verdicts are the ones that table
+    checks."""
+    blockers, standalone = _hold(items, franchise_airing, franchise_upcoming_key, next_key)
+    if blockers is not None:
+        return "hot", blockers
+    if not something_to_watch(items, next_key):
+        return "waiting", None
+    return ("standalone" if standalone else "ready"), None
+
+
 def readiness(items: list[ReadyItem], franchise_airing: bool, franchise_upcoming_key: int | None, next_key: int) -> str:
     """ready, standalone, hot or waiting: tests A, B1 and B2 and the standalone rule."""
-    classes = [media_class(i, next_key) for i in items]
-    governing = [c for i, c in zip(items, classes, strict=True) if i.main] or classes
-    nothing_listed_pending = not any(c in ("airing", "soon") for c in governing)
-    franchise_blocks = franchise_airing or (franchise_upcoming_key is not None and franchise_upcoming_key <= next_key)
-    standalone = franchise_blocks and any((i.total_watch_time or 0) >= STANDALONE_SECONDS for i in items)
-    if not nothing_listed_pending or (franchise_blocks and not standalone):
-        return "hot"
-    if not something_to_watch(items, next_key):
-        return "waiting"
-    return "standalone" if standalone else "ready"
+    return _judge(items, franchise_airing, franchise_upcoming_key, next_key)[0]
 
 
 def _verdicts(
     cat: Catalogue, C: np.ndarray, led: Ledger, listed: np.ndarray, s: "State", status_of: dict[int, str], t: float,
     *, full: bool = True,
-) -> np.ndarray:
-    """Each candidate's verdict, as docs/features/recommender.md, "Candidates", gives it. Without
-    `full`, only whether it is waiting ("" otherwise): all a past moment's candidates need. One
-    neither listed nor continuing is, by the candidate rule, one nobody touched, and reads its
-    answer off `Catalogue.waits`."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each candidate's verdict, as docs/features/recommender.md, "Candidates", gives it, and for
+    a hot one its reasons (`HOT_REASONS`) and the latest finale of what airs among its blockers
+    (which media: "The hot tier" there), inf if one is undated or none airs. Without `full`, only
+    whether it is waiting ("" otherwise), and no reasons or finales: all a past moment's candidates
+    need. One neither listed nor continuing is, by the candidate rule, one nobody touched, and
+    reads its answer off `Catalogue.waits`."""
     selection: dict[int, list[int]] = defaultdict(list)
     for p in listed.tolist():
         selection[int(cat.media_row[p])].append(p)
     next_key = next_season_key(t)
     out = np.full(len(C), "", dtype="U10")
+    judged_whole = len(C) if full else 0
+    hot = np.empty(judged_whole, dtype=object)
+    hot.fill(())  # np.full reads a tuple as an array to broadcast
+    finale = np.full(judged_whole, math.inf)
     judged = np.ones(len(C), dtype=bool)
     if not full:
         untouched = ~s.planned[C] & ~s.continuation[C]
@@ -553,15 +599,23 @@ def _verdicts(
         judged = ~untouched
     for i in np.flatnonzero(judged).tolist():
         r = int(C[i])
-        items = [
-            cat.ready[p]._replace(watch_status=status_of[p]) if p in status_of else cat.ready[p]
-            for p in (selection[r] if s.planned[r] else cat.main_of[r])
-        ]
+        ps = selection[r] if s.planned[r] else cat.main_of[r]
+        items = [cat.ready[p]._replace(watch_status=status_of[p]) if p in status_of else cat.ready[p] for p in ps]
         if not something_to_watch(items, next_key):
             out[i] = "waiting"
-        elif full:
-            out[i] = readiness(items, *led.franchise.get(r, (False, None)), next_key)
-    return out
+            continue
+        if not full:
+            continue
+        out[i], blockers = _judge(items, *led.franchise.get(r, (False, None)), next_key)
+        if blockers is None:
+            continue
+        hot[i] = blockers.reasons
+        airs = [ps[k] for k in blockers.airing]
+        if blockers.franchise:  # the media `watchlist_dao.franchise_signals` reads as the franchise airing
+            airs += [p for p in cat.main_of[r] if cat.ready[p].phase == "airing" and status_of.get(p) != "dropped"]
+        if airs:
+            finale[i] = float(np.max(cat.finale[airs]))
+    return out, hot, finale
 
 
 # --- What can be picked at a moment ---------------------------------------------------------------
@@ -932,6 +986,8 @@ class _Moment(NamedTuple):
     t: float
     C: np.ndarray  # the candidates' star rows
     verdict: np.ndarray  # judged only at now: before it, "" for every candidate
+    hot: np.ndarray  # per candidate, at now, its `HOT_REASONS`: () when not hot; empty before now
+    hot_finale: np.ndarray  # per candidate, at now, its airing blockers' latest finale (`_verdicts`); empty before now
     s: State
     priority: np.ndarray  # per star, 0 unlisted
     age_from: np.ndarray  # per star, where its entry age starts (`listing`)
@@ -952,11 +1008,16 @@ def _moment(cat: Catalogue, led: Ledger, t: float, exclude: int | None, tag_ix: 
     lp = np.array([x.position for x in active], dtype=np.int64)
     s = state(cat, t, rated, status, lp)
     C = np.flatnonzero(s.candidate)
-    v = _verdicts(cat, C, led, lp, s, dict(zip(rated.tolist(), status.tolist(), strict=True)), t, full=now)
+    v, hot, finale = _verdicts(cat, C, led, lp, s, dict(zip(rated.tolist(), status.tolist(), strict=True)), t, full=now)
     keep = v != "waiting"
     if exclude is not None:
         keep &= exclude != C
-    return _Moment(t, C[keep], v[keep], s, priority, age_from, {r: tag_ix[x] for r, x in tag_of.items()}, rated, status, before, seen)
+    if now:
+        hot, finale = hot[keep], finale[keep]
+    return _Moment(
+        t, C[keep], v[keep], hot, finale, s, priority, age_from, {r: tag_ix[x] for r, x in tag_of.items()},
+        rated, status, before, seen,
+    )
 
 
 def _import_level(cat: Catalogue, rows: np.ndarray, days: np.ndarray) -> dict[str, tuple[np.ndarray, np.ndarray]]:
@@ -1594,9 +1655,10 @@ class Tile(NamedTuple):
     anime_id: int
     rank: int
     verdict: str  # "recommended", "ranked" or "not_recommended"
-    hot: bool  # in the hot tier: hot, with `rank`'s `hot` off, so ranked after the rest
+    held: bool  # in the hot tier: hot and not admitted by the user's level (`admits`), so ranked after the rest
     heading: str | None  # `_heading`; None when no line lifts it
     lines: tuple[Line, ...]
+    hot: tuple[str, ...] = ()  # why it reads hot (`HOT_REASONS`), whatever the level
 
 
 def _band(top_percent: float) -> int:
@@ -1717,17 +1779,34 @@ class Ranking(NamedTuple):
     kept: Resume  # the past to resume the next ranking from
     evidence: dict[str, Evidence]  # per factor with a population prior, empty with no candidate
     binge: tuple[int, int, float]  # `binge_rate`
-    hot_anime: frozenset[int] = frozenset()  # the candidates whose readiness reads hot, whatever the setting
+    # The candidates whose readiness reads hot, whatever the level, each with its reasons and its
+    # airing blockers' latest finale day (`_verdicts`): what the hot log keeps.
+    hot_anime: dict[int, tuple[tuple[str, ...], float]]
 
 
-def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True, kept: Resume | None = None) -> Ranking:
-    """The user's whole ranking at `now`: every candidate with its verdict and its reasons. With
-    `hot` on, all of them by score; off, the anime that aren't hot by score, then the hot ones.
-    `kept` is a past an earlier ranking kept, replayed only from where the history changed."""
+# The finale levels: how many days ahead the latest finale of what airs may be.
+FINALE_WITHIN = {"finale_7_days": 7, "finale_3_days": 3, "finale_1_day": 1}
+
+
+def admits(level: str, hot: tuple[str, ...], finale: float, t: float) -> bool:
+    """Whether the hot level lets an anime that reads hot for `hot`'s reasons, the latest finale
+    of what airs among its blockers on day `finale` (inf undated), rank with the rest at `t`:
+    each level admits a subset of the one before (docs/features/recommender.md, "The hot tier")."""
+    if level == "all":
+        return True
+    if level == "none" or "soon" in hot:
+        return False
+    return level == "airing" or finale - _day(t) <= FINALE_WITHIN[level]
+
+
+def rank(cat: Catalogue, led: Ledger, now: float, *, level: str = "all", kept: Resume | None = None) -> Ranking:
+    """The user's whole ranking at `now`: every candidate with its verdict and its reasons, by
+    score, the hot ones the hot `level` doesn't admit (`admits`) after all the rest. `kept` is a
+    past an earlier ranking kept, replayed only from where the history changed."""
     m, past = _replay(cat, led, now, kept)
     straight_on = binge_rate(cat, led)
     if m is None:
-        return Ranking([], past, {}, straight_on)
+        return Ranking([], past, {}, straight_on, {})
     n = len(m.M.C)
     conc = {c: np.zeros(n) for c in CONCEPTS}
     for parts in (m.static, m.due):
@@ -1764,14 +1843,18 @@ def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True, kept: Res
     if binge is not None:
         verdict[binge] = "recommended"
 
-    is_hot = m.M.verdict == "hot"
+    held = np.zeros(n, dtype=bool)
+    hot_anime: dict[int, tuple[tuple[str, ...], float]] = {}
+    for i in np.flatnonzero(m.M.verdict == "hot").tolist():
+        held[i] = not admits(level, m.M.hot[i], m.M.hot_finale[i], now)
+        hot_anime[int(cat.anime_id[m.M.C[i]])] = (m.M.hot[i], float(m.M.hot_finale[i]))
     by_score = np.argsort(-total, kind="stable")
-    order = by_score if hot else np.r_[by_score[~is_hot[by_score]], by_score[is_hot[by_score]]]
+    order = np.r_[by_score[~held[by_score]], by_score[held[by_score]]]
     tiles = []
     for position, i in enumerate(order.tolist(), start=1):
         lines = _lines(i, {c: float(conc[c][i]) for c in shown}, m, cat, rate)
         tiles.append(Tile(
-            anime_id=int(cat.anime_id[m.M.C[i]]), rank=position, verdict=str(verdict[i]), hot=bool(is_hot[i]) and not hot,
-            heading=_heading(lines), lines=lines,
+            anime_id=int(cat.anime_id[m.M.C[i]]), rank=position, verdict=str(verdict[i]), held=bool(held[i]),
+            heading=_heading(lines), lines=lines, hot=m.M.hot[i],
         ))
-    return Ranking(tiles, past, m.evidence, straight_on, frozenset(cat.anime_id[m.M.C[is_hot]].tolist()))
+    return Ranking(tiles, past, m.evidence, straight_on, hot_anime)

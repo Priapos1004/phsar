@@ -87,6 +87,15 @@ export const airingBadge = {
 	finished: 'bg-muted text-muted-foreground border-transparent',
 };
 
+// The reasons tooltip's badges for why an anime reads hot (`HOT_BADGE`): `airingBadge`'s hues as
+// solid fills under white text. The tooltip's surface takes a tint of the theme's primary
+// (`--tooltip-surface`), so a pale badge of the same hue — the green theme's airing, the blue
+// theme's upcoming — would vanish into it; a 700 fill reads on every theme.
+export const hotBadge = {
+	airing: 'bg-green-700 text-white',
+	soon: 'bg-blue-700 text-white',
+};
+
 // Watchlist readiness, on the anime cards and the Status filter chips. Distinct HUES
 // rather than shades of one: green for "go", orange for "there's a wait ahead", blue for
 // "announced, not out" (the reading `airingBadge.upcoming` above already gives blue). Grey is
@@ -183,6 +192,10 @@ export const stretchOnPhone = 'max-sm:flex-1 max-sm:min-w-0 max-sm:*:flex-1 max-
 // A label beside its control, stacked over it on a phone — the control then spans the width,
 // a fixed-width one included (`*:w-full` beats its own `w-*`).
 export const stackOnPhone = 'max-sm:w-full max-sm:flex-col max-sm:gap-1 max-sm:*:w-full';
+
+// A settings row: its label on the left, its control on the right, stacked on a phone. Every
+// settings card's rows share it, so they stay aligned.
+export const settingRow = `flex items-center justify-between gap-4 ${stackOnPhone}`;
 
 // A list inside a card that stops growing and scrolls, so a long one can't push what
 // sits below it off the screen. `pr-1` keeps rows clear of the scrollbar.

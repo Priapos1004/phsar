@@ -1,5 +1,5 @@
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -72,7 +72,7 @@ def _recommended(user_id: int) -> tuple:
     row."""
     return (
         Recommendation.user_id == user_id, Recommendation.verdict == RecommendationVerdict.RECOMMENDED,
-        Recommendation.hot.is_(False),
+        Recommendation.held.is_(False),
     )
 
 
@@ -229,7 +229,7 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
         """Everything a user's ranking is computed from, short of the date and the model's own
         version: docs/features/recommender.md, "Serving". Carries the recommender settings
         by name: `history_start`, the media whose rating the user's own order starts at (one
-        rating per media), and `recommend_hot`."""
+        rating per media), and `recommend_hot`, the hot level."""
         ratings, log = _changes(Ratings, user_id, "ratings"), _changes(WatchlistEvent, user_id, "log")
         watched = _changes(WatchEvent, user_id, "watched")  # a rewatch moves only this
         stars = select(func.count().label("stars_n"), func.max(GalaxyStar.id).label("stars_newest")).subquery()
@@ -264,8 +264,8 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
         if tiles:
             # executemany: one statement per row would cost a round-trip each.
             await db.execute(insert(Recommendation), [
-                {"user_id": user_id, "anime_id": t.anime_id, "rank": t.rank, "verdict": t.verdict, "hot": t.hot,
-                 "heading": t.heading, "lines": [_stored(line) for line in t.lines]}
+                {"user_id": user_id, "anime_id": t.anime_id, "rank": t.rank, "verdict": t.verdict, "held": t.held,
+                 "hot": list(t.hot), "heading": t.heading, "lines": [_stored(line) for line in t.lines]}
                 for t in tiles
             ])
         await db.execute(update(RecommendationState).where(RecommendationState.user_id == user_id).values(
@@ -296,29 +296,36 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
             await db.execute(insert(stretch), entered)
         await db.execute(update(RecommendationState).where(RecommendationState.user_id == user_id).values(exposed=True))
 
-    async def log_hot(self, db: AsyncSession, user_id: int, anime: frozenset[int], now: datetime) -> None:
-        """Log the anime a stored ranking read hot, against the stretches open:
-        docs/features/recommender.md, "The hot log"."""
+    async def log_hot(
+        self, db: AsyncSession, user_id: int, anime: Mapping[int, tuple[tuple[str, ...], date | None]], now: datetime,
+    ) -> None:
+        """Log the anime a stored ranking read hot, each with its reasons and finale, against the
+        stretches open: docs/features/recommender.md, "The hot log"."""
         stretch = RecommendationHot
-        open_ = dict((await db.execute(
-            select(stretch.anime_id, stretch.id).where(stretch.user_id == user_id, stretch.closed_at.is_(None))
-        )).tuples().all())
-        if gone := [id_ for a, id_ in open_.items() if a not in anime]:
-            await db.execute(update(stretch).where(stretch.id.in_(gone)).values(closed_at=now))
-        if new := [{"user_id": user_id, "anime_id": a, "created_at": now} for a in anime if a not in open_]:
+        open_ = {a: (id_, (tuple(reasons), finale)) for a, id_, reasons, finale in (await db.execute(
+            select(stretch.anime_id, stretch.id, stretch.reasons, stretch.finale)
+            .where(stretch.user_id == user_id, stretch.closed_at.is_(None))
+        )).tuples().all()}
+        kept = {a for a, (_, facts) in open_.items() if anime.get(a) == facts}
+        # Closed before the new ones open, so the unique open index never holds two.
+        if ended := [id_ for a, (id_, _) in open_.items() if a not in kept]:
+            await db.execute(update(stretch).where(stretch.id.in_(ended)).values(closed_at=now))
+        if new := [{"user_id": user_id, "anime_id": a, "created_at": now, "reasons": list(reasons), "finale": finale}
+                   for a, (reasons, finale) in anime.items() if a not in kept]:
             await db.execute(insert(stretch), new)
 
     async def hot_log(self, db: AsyncSession, user_id: int) -> Sequence[Row]:
-        """The user's hot log: `anime_id`, `created_at`, `closed_at`."""
+        """The user's hot log: `anime_id`, `created_at`, `closed_at`, `reasons`, `finale`."""
         stretch = RecommendationHot
         return (await db.execute(
-            select(stretch.anime_id, stretch.created_at, stretch.closed_at).where(stretch.user_id == user_id)
+            select(stretch.anime_id, stretch.created_at, stretch.closed_at, stretch.reasons, stretch.finale)
+            .where(stretch.user_id == user_id)
         )).all()
 
     async def ranking(self, db: AsyncSession, user_id: int) -> list[tuple[int, str, bool]]:
-        """The stored ranking in order: anime id, verdict, hot."""
+        """The stored ranking in order: anime id, verdict, held."""
         rows = await db.execute(
-            select(Recommendation.anime_id, Recommendation.verdict, Recommendation.hot)
+            select(Recommendation.anime_id, Recommendation.verdict, Recommendation.held)
             .where(Recommendation.user_id == user_id).order_by(Recommendation.rank)
         )
         return list(rows.tuples())
@@ -369,7 +376,7 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
         reads them, each line's ids `named` in the caller's title language."""
         owner = Recommendation.anime_id if per_anime else Media.id
         stmt = (
-            select(owner, Recommendation.verdict, Recommendation.hot, Recommendation.lines)
+            select(owner, Recommendation.verdict, Recommendation.held, Recommendation.hot, Recommendation.lines)
             .where(Recommendation.user_id == user_id)
         )
         if not per_anime:
@@ -394,8 +401,8 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
             )).tuples().all()
         } if anime_ids else {}
         return {
-            id_: {"verdict": verdict, "hot": hot, "lines": [named(line, lists, groups, anime) for line in lines]}
-            for id_, verdict, hot, lines in rows
+            id_: {"verdict": verdict, "held": held, "hot": hot, "lines": [named(line, lists, groups, anime) for line in lines]}
+            for id_, verdict, held, hot, lines in rows
         }
 
     async def standing(self, db: AsyncSession, user_id: int, anime_uuid: UUID) -> Row | None:

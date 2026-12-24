@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.models.recommendation import RecommendationVerdict
+from app.models.recommendation import HotReason, RecommendationVerdict
 
 
 class Timing(BaseModel):
@@ -110,7 +110,8 @@ ReasonLine = Annotated[
 
 class RecommendationOut(BaseModel):
     verdict: RecommendationVerdict
-    hot: bool  # in the hot tier: ranked after the rest, the user having turned hot anime off
+    held: bool  # in the hot tier: ranked after the rest, the user's hot level holding it back
+    hot: list[HotReason]  # why it reads hot, whatever the level, in `HOT_REASONS`' order; empty when it doesn't
     lines: list[ReasonLine]
 
 

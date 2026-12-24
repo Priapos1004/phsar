@@ -1,7 +1,7 @@
 import enum
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Enum, ForeignKey, Integer, text
+from sqlalchemy import Enum, ForeignKey, Integer, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import BaseModel
@@ -34,6 +34,16 @@ class SpoilerLevel(str, enum.Enum):
     hide = "hide"
 
 
+class HotSetting(str, enum.Enum):
+    """The hot level: docs/features/recommender.md, "The hot tier"."""
+    all = "all"
+    airing = "airing"
+    finale_7_days = "finale_7_days"
+    finale_3_days = "finale_3_days"
+    finale_1_day = "finale_1_day"
+    none = "none"
+
+
 class Theme(str, enum.Enum):
     default = "default"
     red = "red"
@@ -56,11 +66,13 @@ class UserSettings(BaseModel):
     rating_step: Mapped[RatingStep] = mapped_column(Enum(RatingStep), nullable=False, default=RatingStep.half)
     spoiler_level: Mapped[SpoilerLevel] = mapped_column(Enum(SpoilerLevel), nullable=False, default=SpoilerLevel.off)
     # The recommender's: the rating the user's own watching order starts at (None detects it),
-    # and whether hot anime may be recommended (docs/features/recommender.md).
+    # and how much of what reads hot may be recommended (docs/features/recommender.md).
     history_start_rating_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("ratings.id", ondelete="SET NULL"), nullable=True,
     )
-    recommend_hot: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
+    recommend_hot: Mapped[HotSetting] = mapped_column(
+        Enum(HotSetting), nullable=False, default=HotSetting.all, server_default=text("'all'"),
+    )
 
     # Relationships
     users: Mapped["Users"] = relationship("Users", back_populates="settings", lazy="raise")

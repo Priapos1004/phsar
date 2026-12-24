@@ -27,16 +27,17 @@ from app.models.media import AIRING_STATUS_NOT_YET_AIRED, Media, SeasonType
 from app.models.media_genre import MediaGenre
 from app.models.ratings import Ratings, WatchStatus
 from app.models.recommendation import (
+    HotReason,
     Recommendation,
     RecommendationConcept,
     RecommendationExposure,
-    RecommendationHot,
     RecommendationResume,
     RecommendationState,
     RecommendationVerdict,
 )
 from app.models.tag import Tag
-from app.models.user_settings import NameLanguage, UserSettings
+from app.models.user_settings import HotSetting, NameLanguage, UserSettings
+from app.models.user_settings_event import UserSettingsEvent
 from app.models.users import Users
 from app.models.watchlist import Watchlist
 from app.models.watchlist_event import WatchlistEvent
@@ -60,14 +61,16 @@ class Ranking:
         self.calls = 0
         self.delay = delay
         self.tiles: list[rc.Tile] = []
-        self.hot: frozenset[int] = frozenset()  # the anime it reads hot
+        self.hot: dict[int, tuple[tuple[str, ...], float]] = {}  # the anime it reads hot, with their facts
         self.handed: list[str | None] = []
+        self.levels: list[str] = []  # the hot level each call was handed
         self.unchanged = False
         monkeypatch.setattr(rc, "rank", self)
 
-    def __call__(self, *args, kept=None, **kwargs):
+    def __call__(self, *args, kept=None, level="all", **kwargs):
         self.calls += 1
         self.handed.append(kept and kept.shape)
+        self.levels.append(level)
         time.sleep(self.delay)
         if self.unchanged and kept is not None:
             return rc.Ranking(self.tiles, kept, {}, (0, 0, 0.6), self.hot)
@@ -118,8 +121,8 @@ async def test_the_ranking_recomputes_once_per_change_of_its_inputs(world, monke
     db.add(Watchlist(user_id=user.id, media_id=media[1].id, tag_id=tag.id, priority=2))
     await db.flush()
     assert await fresh() == 4 and moved()
-    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=False))
-    assert await fresh() == 5 and moved()
+    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=HotSetting.none))
+    assert await fresh() == 5 and moved() and ranking.levels[-1] == "none"
     await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(history_start_rating_id=rated.id))
     assert await fresh() == 6 and moved()
     # A merge moves a rated and a listed media to another anime without touching their rows.
@@ -133,35 +136,61 @@ async def test_the_ranking_recomputes_once_per_change_of_its_inputs(world, monke
 
 
 async def test_the_audit_reads_the_hot_setting_over_time(world):
-    """The settings' history as `watch_through` takes it: on from the settings row's creation, off
-    from the switch."""
+    """The settings' history as `watch_through` takes it: all from the settings row's creation,
+    then the level chosen."""
     db, user, *_ = world
-    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=False))
-    assert [on for _, on in await recommender_service.load_hot_setting(db, user.id)] == [True, False]
+    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=HotSetting.finale_3_days))
+    assert [level for _, level in await recommender_service.load_hot_setting(db, user.id)] == ["all", "finale_3_days"]
 
 
 async def test_each_stored_ranking_logs_what_read_hot(world):
     """Anime 0 and 1 read hot, then anime 1 alone: 0's stretch closes at the second ranking, 1's
-    stays open, and the audit reads them so."""
+    stays open, its facts unchanged. A third ranking moves 1's finale: its stretch closes and one
+    with the new facts opens. The audit reads them so, an undated finale as inf."""
     db, user, _, anime, _, ranking = world
-    ranking.hot = frozenset({anime[0].id, anime[1].id})
+    finale = float((date(2027, 1, 5) - rc.EPOCH).days)
+    ranking.hot = {anime[0].id: (("soon",), math.inf), anime[1].id: (("airing",), finale)}
     await recommender_service.ensure_fresh(db, user.id)
-    ranking.hot = frozenset({anime[1].id})
-    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=False))
+    ranking.hot = {anime[1].id: (("airing",), finale)}
+    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=HotSetting.none))
     await recommender_service.ensure_fresh(db, user.id)
     read = {h.anime: h for h in await recommender_service.load_hot_log(db, user.id)}
     assert set(read) == {anime[0].id, anime[1].id}
-    assert read[anime[0].id].closed < math.inf and read[anime[1].id].closed == math.inf
-
-
-async def test_the_migration_seeds_the_hot_tier_stored(world):
-    """The stored ranking's hot tier, hot under hot off, opens a stretch each; the rest none."""
-    db, user, _, anime, _, ranking = world
-    ranking.tiles = [rc.Tile(anime[0].id, 1, "ranked", True, None, ()), rc.Tile(anime[1].id, 2, "ranked", False, None, ())]
+    assert read[anime[0].id].closed < math.inf and read[anime[0].id].finale == math.inf
+    assert read[anime[1].id].closed == math.inf
+    assert (read[anime[1].id].reasons, read[anime[1].id].finale) == (("airing",), finale)
+    ranking.hot = {anime[1].id: (("airing",), math.inf)}
+    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=HotSetting.airing))
     await recommender_service.ensure_fresh(db, user.id)
-    await db.execute(delete(RecommendationHot))
-    await db.execute(text(migration_module("e2b9c7d4a1f8").SEED))
-    assert [h.anime for h in await recommender_service.load_hot_log(db, user.id)] == [anime[0].id]
+    one = sorted((h for h in await recommender_service.load_hot_log(db, user.id) if h.anime == anime[1].id), key=lambda h: h.opened)
+    assert [(h.finale, h.closed == math.inf) for h in one] == [(finale, False), (math.inf, True)]
+
+
+async def test_the_migration_rewrites_the_hot_settings_history(world):
+    """On becomes all, off none, and back again on the way down, each safe to run twice; no other
+    setting's history moves."""
+    db, user, *_ = world
+    await db.execute(delete(UserSettingsEvent).where(UserSettingsEvent.user_id == user.id))
+    now = datetime.now(UTC)
+    db.add_all([UserSettingsEvent(user_id=user.id, setting="recommend_hot", value=v, at=now) for v in (True, False)])
+    db.add(UserSettingsEvent(user_id=user.id, setting="theme", value="green", at=now))
+    await db.flush()
+
+    async def values():
+        return sorted((await db.execute(
+            select(UserSettingsEvent.value).where(UserSettingsEvent.user_id == user.id, UserSettingsEvent.setting == "recommend_hot")
+        )).scalars(), key=str)
+
+    migration = migration_module("84a71e1f3042")
+    for _ in range(2):
+        await db.execute(text(migration.EVENTS))
+    assert await values() == ["all", "none"]
+    for _ in range(2):
+        await db.execute(text(migration.EVENTS_BACK))
+    assert await values() == [False, True]
+    assert await db.scalar(select(UserSettingsEvent.value).where(
+        UserSettingsEvent.user_id == user.id, UserSettingsEvent.setting == "theme",
+    )) == "green"
 
 
 async def test_the_next_ranking_resumes_from_the_past_the_last_one_kept(world):
@@ -607,6 +636,8 @@ def test_the_stored_concepts_are_the_rankings():
     timing's facets all agree, so a concept added to the ranking has to reach every one."""
     lines = typing.get_args(typing.get_args(ReasonLine)[0])
     assert [c.value for c in RecommendationConcept] == list(rc.CONCEPTS)
+    assert [r.value for r in HotReason] == list(rc.HOT_REASONS)  # in order: every list of reasons takes it
+    assert {s.value for s in HotSetting} == {"all", "airing", "none", *rc.FINALE_WITHIN}
     assert [typing.get_args(line.model_fields["concept"].annotation)[0] for line in lines] == list(rc.CONCEPTS)
     assert set(typing.get_args(Timing.model_fields["facet"].annotation)) == set(rc.DUE)
 

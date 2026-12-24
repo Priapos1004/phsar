@@ -15,12 +15,12 @@ from app.services import recommender_compute as rc
 pytestmark = pytest.mark.nodb
 
 
-def _tile(anime, verdict="recommended", hot=False):
-    return rc.Tile(anime, 0, verdict, hot, None, ())
+def _tile(anime, verdict="recommended", held=False):
+    return rc.Tile(anime, 0, verdict, held, None, ())
 
 
 def _ranking(tiles=(), evidence=None, binge=(0, 0)):
-    return rc.Ranking(list(tiles), None, evidence or {}, (*binge, 0.6))  # type: ignore[arg-type]  # no past kept
+    return rc.Ranking(list(tiles), None, evidence or {}, (*binge, 0.6), {})  # type: ignore[arg-type]  # no past kept
 
 
 def _user(group="quiet", turnover=0, rbo=1.0, priors=None, binge=(0, 0), picks=()):
@@ -43,7 +43,7 @@ def test_turnover_counts_anime_new_to_the_row_and_verdicts_change_only_where_bot
     tier and anime 2 turning ranked leave it, so the one past the old row's end and the new one enter
     it. The hot move is no verdict change, and the new anime has none to change."""
     before = [(a, "recommended", False) for a in range(1, ROW + 2)]
-    after = [_tile(1, hot=True), _tile(2, "ranked"), *(_tile(a) for a in range(3, ROW + 2)), _tile(ROW + 5)]
+    after = [_tile(1, held=True), _tile(2, "ranked"), *(_tile(a) for a in range(3, ROW + 2)), _tile(ROW + 5)]
     audit = ra.audit("active", before, _ranking(after), [])
     assert (audit.group, audit.turnover, audit.verdict_changes) == ("active", 2, 1)
 
@@ -113,7 +113,7 @@ def test_drift_splits_quiet_from_active_users_and_counts_the_unknown():
     assert ra.summarize([])["drift"]["quiet"] == {"users": 0, "turnover": None, "verdict_changes": None, "rbo": None}
 
 
-HOT_ON = [(0.0, True)]  # the settings' history: hot on since before any pick
+HOT_ON = [(0.0, "all")]  # the settings' history: every hot anime admitted since before any pick
 
 
 def _picks(*runs):
@@ -163,17 +163,31 @@ def test_a_hot_pick_the_row_could_not_show_is_no_pick():
     no longer read hot when picked at 130."""
     led, cat = _picks((1, 60), (2, 100), (3, 120), (4, 130))
     stretches = [ra.Stretch(3, 2, "genre", 50, 110)]
-    hot = [(0.0, True), (90.0, False)]
+    hot = [(0.0, "all"), (90.0, "none")]
     tier = [ra.HotStretch(a, 0.0, math.inf) for a in (1, 2, 3)] + [ra.HotStretch(4, 0.0, 95.0)]
     assert ra.watch_through(led, cat, stretches, hot, tier) == [None, (2, "genre"), None]
     assert ra.watch_through(led, cat, stretches, hot, []) == [None, None, (2, "genre"), None]
+
+
+def test_a_finale_level_holds_back_a_pick_by_its_stretchs_facts():
+    """Picked on day 10 (and 20), off the row: its stretch's finale 3 days later, on the window's
+    edge, is within Finale within 3 days, so the row could have offered it and it counts as the
+    row's miss, while Finale within 1 day held it back, so it is no pick. One due next season is
+    held back by every level but All, an undated finale by every finale level."""
+    led, cat = _picks((1, 10 * rc.DAY), (2, 20 * rc.DAY))
+    tier = [ra.HotStretch(1, 0.0, math.inf, ("airing",), 13.0), ra.HotStretch(2, 0.0, math.inf, ("airing", "soon"), 22.0)]
+    picks = {level: ra.watch_through(led, cat, [ra.Stretch(9, 1, "genre", 0.0, math.inf)], [(0.0, level)], tier)
+             for level in ("all", "airing", "finale_3_days", "finale_1_day")}
+    assert picks == {"all": [None, None], "airing": [None], "finale_3_days": [None], "finale_1_day": []}
+    undated = [ra.HotStretch(1, 0.0, math.inf, ("airing",))]
+    assert ra.watch_through(led, cat, [ra.Stretch(9, 1, "genre", 0.0, math.inf)], [(0.0, "finale_7_days")], undated) == [None]
 
 
 def test_picks_count_from_when_both_logs_exist():
     """The row's log from 50, the settings' history from 80: the pick at 60 has no setting to read."""
     led, cat = _picks((1, 60), (2, 100))
     stretches = [ra.Stretch(2, 1, "genre", 50, 100)]
-    assert ra.watch_through(led, cat, stretches, [(80.0, True)], []) == [(1, "genre")]
+    assert ra.watch_through(led, cat, stretches, [(80.0, "all")], []) == [(1, "genre")]
 
 
 def test_watch_through_counts_the_picks_offered_by_place_and_family():

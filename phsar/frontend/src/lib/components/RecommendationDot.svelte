@@ -5,7 +5,8 @@
 	import type { ComponentProps } from 'svelte';
 	import Tooltip from '#lib/components/Tooltip.svelte';
 	import type { NotRanked, Recommendation } from '#lib/types/api.ts';
-	import { FAMILY_COLOUR, NOT_RANKED, TONE_CLASS, dotBackground, header, reasonRows } from '#lib/utils/recommendation.ts';
+	import * as cls from '#lib/styles/classes.ts';
+	import { FAMILY_COLOUR, NOT_RANKED, TONE_CLASS, dotBackground, header, hotBadges, reasonRows } from '#lib/utils/recommendation.ts';
 
 	interface Props {
 		recommendation: Recommendation | null;
@@ -22,7 +23,14 @@
 	let { recommendation, notRanked = null, side, insideLink = false, class: className, dotClass = '' }: Props = $props();
 
 	let reason = $derived(
-		recommendation ? { dot: dotBackground(recommendation), header: header(recommendation), rows: reasonRows(recommendation) } : null,
+		recommendation
+			? {
+					dot: dotBackground(recommendation),
+					header: header(recommendation),
+					badges: hotBadges(recommendation),
+					rows: reasonRows(recommendation),
+				}
+			: null,
 	);
 	let why = $derived(notRanked ? NOT_RANKED[notRanked] : null);
 </script>
@@ -33,7 +41,18 @@
 	<Tooltip {side} {insideLink} class={className}>
 		{#snippet content()}
 			<div class="space-y-1">
-				<p class="font-semibold">{reason?.header ?? 'Not ranked'}</p>
+				<!-- Why it reads hot, after the header. The badges are one group, so where the line runs
+				     out they move under it together rather than splitting across two lines. -->
+				<p class="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-semibold">
+					<span>{reason?.header ?? 'Not ranked'}</span>
+					{#if reason?.badges.length}
+						<span class="inline-flex flex-wrap gap-1.5">
+							{#each reason.badges as badge (badge.label)}
+								<span class="{cls.readyPill} {badge.class}">{badge.label}</span>
+							{/each}
+						</span>
+					{/if}
+				</p>
 				{#if reason}
 					<div class="grid grid-cols-[auto_auto_1fr_auto] gap-x-1.5 gap-y-1">
 						{#each reason.rows as row, i (i)}
@@ -55,7 +74,10 @@
 		{/snippet}
 		{#if reason}
 			<span class="block rounded-full {dotClass}" style:background={reason.dot}></span>
-			<span class="sr-only">{reason.header}: {reason.rows.map((r) => r.label).join(', ')}</span>
+			<span class="sr-only">
+				{reason.header}{reason.badges.length ? ` (${reason.badges.map((b) => b.label).join(', ')})` : ''}:
+				{reason.rows.map((r) => r.label).join(', ')}
+			</span>
 		{:else}
 			<span class="block rounded-full border-2 border-dashed border-muted-foreground/70 {dotClass}"></span>
 			<span class="sr-only">Not ranked: {why}</span>

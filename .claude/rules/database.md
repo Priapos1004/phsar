@@ -102,8 +102,9 @@ The Python enum and the Postgres type must hold the same labels. Adding a member
 hand-written `ALTER TYPE … ADD VALUE` migration, which autogenerate never writes:
 without it every write of the member fails, and a label the Python enum lacks makes
 every read of its rows raise `LookupError`. A comparator in `alembic/env.py` makes
-`alembic check` and `--autogenerate` raise while the labels differ. It raises rather than writing the op
-because Alembic cannot reverse an `ExecuteSQLOp` into a downgrade.
+`alembic check` and `--autogenerate` raise while the labels differ, for an enum held in an
+array too. It raises rather than writing the op because Alembic cannot reverse an
+`ExecuteSQLOp` into a downgrade.
 
 A downgrade that recreates the type to drop a label must drop and rebuild every partial
 index whose predicate compares the column to a label (`jobs.kind` has them): the re-cast

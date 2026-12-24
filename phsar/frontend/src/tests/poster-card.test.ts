@@ -19,7 +19,7 @@ const tile = (row: AnimeSearchResult | MediaSearchResult, sort: SortKey | null =
 	render(PosterCard, { props: { row, href: '/x', sort } });
 
 beforeEach(() => {
-	userSettings.set({ theme: 'default', name_language: 'english', default_search_view: 'anime', rating_step: '0.5', spoiler_level: 'blur', recommend_hot: true });
+	userSettings.set({ theme: 'default', name_language: 'english', default_search_view: 'anime', rating_step: '0.5', spoiler_level: 'blur', recommend_hot: 'all' });
 	spoilerVisibility.set({ visible_media_uuids: [] });
 	ratedStates.set(new Map());
 });
@@ -39,7 +39,8 @@ describe('PosterCard', () => {
 	it("reads a ranked anime's header and lines, and nothing for an unranked one", () => {
 		const recommendation: Recommendation = {
 			verdict: 'recommended',
-			hot: false,
+			held: false,
+			hot: [],
 			lines: [
 				{ concept: 'watchlist', family: 'list', multiplier: 3.9, timing: null, priority: 3, list_name: 'Isekai', listed_ago: 10 },
 				{ concept: 'genre', family: 'taste', multiplier: 2.2, timing: null, genres: ['Isekai'] },

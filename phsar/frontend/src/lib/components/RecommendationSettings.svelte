@@ -9,16 +9,17 @@
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Label } from '#lib/components/ui/label/index.ts';
+	import * as Select from '#lib/components/ui/select/index.ts';
 	import { Separator } from '#lib/components/ui/separator/index.ts';
-	import { Switch } from '#lib/components/ui/switch/index.ts';
 	import InfoTip from '#lib/components/InfoTip.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import * as cls from '#lib/styles/classes.ts';
 	import { dropPersonalRows } from '#lib/stores/browseRows.ts';
 	import { pushToast } from '#lib/stores/toast.ts';
-	import type { HistoryStart, HistoryStartRating, UserSettings, UserSettingsUpdate } from '#lib/types/api.ts';
+	import type { HistoryStart, HistoryStartRating, HotSetting, UserSettings, UserSettingsUpdate } from '#lib/types/api.ts';
 	import { formatShortDate, resolveTitle } from '#lib/utils/formatString.ts';
+	import { HOT_LEVELS } from '#lib/utils/recommendation.ts';
 
 	interface Props {
 		settings: UserSettings;
@@ -211,25 +212,34 @@
 
 		<Separator />
 
-		<div class="flex items-center justify-between gap-4">
+		<div class={cls.settingRow}>
 			<div>
 				<div class="flex items-center gap-1.5">
 					<Label for="recommend-hot">Recommend hot anime</Label>
 					<InfoTip
 						label="What counts as hot"
-						text="Hot is the watchlist's word for an anime airing now, or with a new season due next season. Turned off, your recommendations leave those out."
+						text="Hot is the watchlist's word for an anime airing now, or with a new season due next season. Each option recommends less of it than the one above, and ranks the rest after everything else. A finale is MyAnimeList's end date."
 					/>
 				</div>
 				<p class="text-xs text-muted-foreground mt-0.5">
-					{isRestricted ? 'Off for guest accounts' : 'Airing now, or a new season due next season'}
+					{isRestricted ? 'Off for guest accounts' : HOT_LEVELS[settings.recommend_hot].hint}
 				</p>
 			</div>
-			<Switch
-				id="recommend-hot"
-				checked={settings.recommend_hot}
+			<Select.Root
+				type="single"
+				value={settings.recommend_hot}
 				disabled={isRestricted}
-				onCheckedChange={(v) => onSave({ recommend_hot: v })}
-			/>
+				onValueChange={(v) => { if (v) onSave({ recommend_hot: v as HotSetting }); }}
+			>
+				<Select.Trigger id="recommend-hot" class="w-48 shrink-0">
+					{HOT_LEVELS[settings.recommend_hot].label}
+				</Select.Trigger>
+				<Select.Content>
+					{#each Object.entries(HOT_LEVELS) as [value, level] (value)}
+						<Select.Item {value}>{level.label}</Select.Item>
+					{/each}
+				</Select.Content>
+			</Select.Root>
 		</div>
 	</Card.Content>
 </Card.Root>

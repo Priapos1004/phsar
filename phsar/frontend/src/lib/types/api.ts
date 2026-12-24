@@ -78,9 +78,15 @@ export interface SortValues {
  *  docs/features/recommender.md, "Verdicts, the hot tier and reasons". */
 export interface Recommendation {
 	verdict: 'recommended' | 'ranked' | 'not_recommended';
-	hot: boolean;
+	/** In the hot tier: ranked after the rest, the user's hot level holding it back. */
+	held: boolean;
+	/** Why it reads hot, whatever the level, in the backend's `HOT_REASONS` order; empty when it doesn't. */
+	hot: HotReason[];
 	lines: RecommendationLine[];
 }
+
+/** Why an anime reads hot (`recommendation.HotReason`): a season airing, or one due next season. */
+export type HotReason = 'airing' | 'soon';
 
 /** Why an anime is not in the caller's ranking (`recommendation_schema.NotRanked`). */
 export type NotRanked = 'off_map' | 'unaired' | 'waiting' | 'finished' | 'dropped';
@@ -484,13 +490,16 @@ export interface SearchTokenResponse {
 /** Preferred title language — the input to `resolveTitle`/`resolveSubtitles`. */
 export type NameLanguage = 'english' | 'japanese' | 'romaji';
 
+/** The hot level (`user_settings.HotSetting`): docs/features/recommender.md, "The hot tier". */
+export type HotSetting = 'all' | 'airing' | 'finale_7_days' | 'finale_3_days' | 'finale_1_day' | 'none';
+
 export interface UserSettings {
 	theme: ThemeKey;
 	name_language: NameLanguage;
 	default_search_view: 'anime' | 'media';
 	rating_step: '0.5' | '0.25' | '0.1' | '0.01';
 	spoiler_level: 'off' | 'blur' | 'hide';
-	recommend_hot: boolean;
+	recommend_hot: HotSetting;
 }
 
 export type UserSettingsUpdate = Partial<UserSettings>;

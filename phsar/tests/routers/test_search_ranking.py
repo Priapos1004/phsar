@@ -61,7 +61,7 @@ from app.models.media_search import MediaSearch
 from app.models.media_studio import MediaStudio
 from app.models.rating_search import RatingSearch
 from app.models.ratings import Ratings
-from app.models.recommendation import Recommendation, RecommendationVerdict
+from app.models.recommendation import HotReason, Recommendation, RecommendationVerdict
 from app.models.studio import Studio
 from app.models.tag import Tag
 from app.routers.search import MAX_SEARCH_LIMIT
@@ -1861,7 +1861,7 @@ async def ranked(db_session, user_auth_headers, monkeypatch):
     region = GalaxyGroup(fit_id=fit.id, number=1, name="Fy region", auto_name="Fy unnamed", x=0.0, y=0.0)
     db_session.add_all([sector, region])
     await db_session.flush()
-    recommended = {"verdict": RecommendationVerdict.RECOMMENDED, "hot": False}
+    recommended = {"verdict": RecommendationVerdict.RECOMMENDED, "held": False}
     db_session.add_all([
         Recommendation(
             user_id=user_id, anime_id=ids["Fy First"], rank=1, **recommended,
@@ -1875,7 +1875,8 @@ async def ranked(db_session, user_auth_headers, monkeypatch):
             ],
         ),
         Recommendation(
-            user_id=user_id, anime_id=ids["Fy Third"], rank=3, verdict=RecommendationVerdict.RECOMMENDED, hot=True,
+            user_id=user_id, anime_id=ids["Fy Third"], rank=3, verdict=RecommendationVerdict.RECOMMENDED, held=True,
+            hot=[HotReason.AIRING, HotReason.SOON],
             lines=[{"concept": "watchlist", "multiplier": 20.0, "timing": None, "priority": 1, "list_id": tag.id, "listed_ago": 2}],
         ),
     ])
@@ -1928,13 +1929,13 @@ async def test_for_you_rows_carry_their_reasons(client, user_auth_headers, ranke
     )
     rec = {row["title"]: row["recommendation"] for row in rows}
     assert rec["Fy Unranked"] is None
-    assert (rec["Fy First"]["verdict"], rec["Fy First"]["hot"]) == ("recommended", False)
+    assert (rec["Fy First"]["verdict"], rec["Fy First"]["held"], rec["Fy First"]["hot"]) == ("recommended", False, [])
     assert rec["Fy First"]["lines"][0]["continues"] is True
     favourite, galaxy = rec["Fy Second"]["lines"]
     third = await db_session.scalar(select(Anime.uuid).where(Anime.id == ranked["Fy Third"]))
     assert (favourite["anime"], favourite["title"]) == (str(third), "Fy Third")
     assert (galaxy["sector"], galaxy["region"]) == ("Fy sector", "Fy region")
-    assert rec["Fy Third"]["hot"] is True
+    assert (rec["Fy Third"]["held"], rec["Fy Third"]["hot"]) == (True, ["airing", "soon"])
     assert rec["Fy Third"]["lines"][0] | {"multiplier": None} == {
         "concept": "watchlist", "family": "list", "multiplier": None, "timing": None, "priority": 1,
         "list_name": "Fy renamed", "listed_ago": 2,

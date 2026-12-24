@@ -1,4 +1,13 @@
-import type { NotRanked, Recommendation, RecommendationFamily, RecommendationLine, RecommendationTiming } from '#lib/types/api.ts';
+import * as cls from '#lib/styles/classes.ts';
+import type {
+	HotReason,
+	HotSetting,
+	NotRanked,
+	Recommendation,
+	RecommendationFamily,
+	RecommendationLine,
+	RecommendationTiming,
+} from '#lib/types/api.ts';
 import { formatCompactNumber } from '#lib/utils/formatString.ts';
 import { priorityLabel } from '#lib/utils/watchlist.ts';
 
@@ -17,7 +26,7 @@ export const FAMILY_COLOUR: Record<RecommendationFamily, string> = {
 	quality: '#f59e0b',
 	length: '#3b82f6',
 };
-// A hot tile is grey whatever its verdict: the Recommended filter leaves it out, and the dot
+// A held tile is grey whatever its verdict: the Recommended filter leaves it out, and the dot
 // never claims more than the filter does.
 const RANKED = '#a1a1aa';
 const NOT_RECOMMENDED = '#ef4444';
@@ -57,7 +66,7 @@ export function wedges(rec: Recommendation): { family: RecommendationFamily; sha
 
 /** The dot's CSS background: the pie clockwise from 12 o'clock, or one verdict colour. */
 export function dotBackground(rec: Recommendation): string {
-	if (rec.hot || rec.verdict === 'ranked') return RANKED;
+	if (rec.held || rec.verdict === 'ranked') return RANKED;
 	if (rec.verdict === 'not_recommended') return NOT_RECOMMENDED;
 	const pie = wedges(rec);
 	if (!pie.length) return RANKED;
@@ -67,6 +76,27 @@ export function dotBackground(rec: Recommendation): string {
 }
 
 const pct = (share: number) => `${(share * 100).toFixed(2)}%`;
+
+/** Each reason an anime reads hot as the tooltip badges it (`cls.hotBadge`). A record, so a new
+ *  reason fails the type check until it has a badge. */
+const HOT_BADGE: Record<HotReason, { label: string; class: string }> = {
+	airing: { label: 'Airing', class: cls.hotBadge.airing },
+	soon: { label: 'Due next season', class: cls.hotBadge.soon },
+};
+
+/** The badges after a tile's header, in the order the backend lists the reasons. */
+export const hotBadges = (rec: Recommendation) => rec.hot.map((reason) => HOT_BADGE[reason]);
+
+/** The hot level's options in the settings card, widest first, each with the line under the label
+ *  while it is chosen: docs/features/recommender.md, "The hot tier". */
+export const HOT_LEVELS: Record<HotSetting, { label: string; hint: string }> = {
+	all: { label: 'All', hint: 'Airing now, or a new season due next season' },
+	airing: { label: 'Airing only', hint: 'Airing now, nothing due next season' },
+	finale_7_days: { label: 'Finale within 7 days', hint: 'Airing, its finale at most 7 days away' },
+	finale_3_days: { label: 'Finale within 3 days', hint: 'Airing, its finale at most 3 days away' },
+	finale_1_day: { label: 'Finale within 1 day', hint: 'Airing, its finale at most 1 day away' },
+	none: { label: 'None', hint: 'Nothing airing or due next season' },
+};
 
 /** The words for why the ranking leaves an anime out (`NotRanked`): docs/features/recommender.md, "Serving". */
 export const NOT_RANKED: Record<NotRanked, string> = {
@@ -78,7 +108,7 @@ export const NOT_RANKED: Record<NotRanked, string> = {
 };
 
 export function header(rec: Recommendation): string {
-	if (rec.hot) return 'Hot: ranked after the rest, as your settings ask';
+	if (rec.held) return 'Hot: ranked after the rest, as your settings ask';
 	return { recommended: 'Recommended because', ranked: 'Ranked by', not_recommended: 'Not recommended because' }[rec.verdict];
 }
 

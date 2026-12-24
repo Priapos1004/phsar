@@ -65,7 +65,7 @@ read timeout, argued at `READ_TIMEOUT_MS`.
 | Formatting | `utils/formatString.ts`, where the score rounding and step-awareness rules live, and the airing status's tone, "until" and finale estimate, which `AiringStatusBadge` draws on both heroes |
 | Polling | `utils/poll.svelte.ts` — the one helper every repeating request goes through, and `POLL_MS`, where every cadence is chosen beside the others |
 | Ratings + watchlist maths | `utils/ratingStats.ts`, `utils/watchlistStats.ts` — pure, unit-tested, and the reason there is no per-user stats endpoint. `buildWatchlistView` is the list tab's filter→verdict→rows pipeline; its header states why the order is load-bearing |
-| Tier → style lookups | `utils/ratingCoverage.ts` (rated coverage), `utils/watchlist.ts` (readiness, watchtime), `utils/recommendation.ts` (a recommendation's dot and the wording of its reasons) — a row carries a raw state and a record in the util renders it, so the mapping is testable without a DOM |
+| Tier → style lookups | `utils/ratingCoverage.ts` (rated coverage), `utils/watchlist.ts` (readiness, watchtime), `utils/recommendation.ts` (how a recommendation and the hot levels render: the dot, the reasons' words, the hot badges, the levels' labels) — a row carries a raw state and a record in the util renders it, so the mapping is testable without a DOM |
 | Charts | `utils/chartTheme.ts`, `utils/chartColors.ts`, `echarts.ts` |
 | Share | `utils/shareContent.ts`, `utils/shareImage.ts` |
 | Navigation | `utils/navigation.ts` — `buildDetailHref` and the closed `DetailOrigin` set; `utils/scrollFocus.ts` for the `?focus=` scroll anchor. How the carriers fit together is [navigation](../../docs/features/navigation.md) |
