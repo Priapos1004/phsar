@@ -1,6 +1,6 @@
 ---
 name: remeasure-embeddings
-description: Re-measure every constant calibrated on the search embedding model after a change to what a stored vector is built from — the model or the commit it is pinned to (`MODEL_REVISION`), its query/passage prefixes, the case fold, the encode length, or the text `encode_description` joins. Covers the description and notes margins, merge detection's DESC_THRESHOLD, the ranking-test fixtures, Discover's description rows and the encode cost.
+description: Check whether a bump of transformers, tokenizers, sentence-transformers or torch moves the stored vectors, and re-measure every constant calibrated on the search embedding model after a change to what a stored vector is built from — the model or the commit it is pinned to (`MODEL_REVISION`), its query/passage prefixes, the case fold, the encode length, or the text `encode_description` joins. Covers the description and notes margins, merge detection's DESC_THRESHOLD, the ranking-test fixtures, Discover's description rows and the encode cost.
 ---
 
 # Re-measure after an embedding change
@@ -14,6 +14,15 @@ Run everything on a **restore of a prod backup** — the procedures read real ca
 note distributions, which a dev database does not have. The scripts beside this file run
 from `phsar/` with `PYTHONPATH=. ../.venv/bin/python <script>`.
 
+## First, for a library bump: did anything move?
+
+With the new versions installed and the backend not yet started on them, run
+`vectors_moved.py`. If nothing moved, no step below applies; if anything did, they all do. When
+only a few moved, run it on the old versions too: a row that was already stale shows there as
+well. It reads the anime alone, which stand in for the media and notes the same encoder writes.
+The answer holds for the device it prints. Production encodes on the CPU on linux/amd64, so
+repeat the run in such a container for a torch bump.
+
 ## Steps
 
 1. **Export the old vectors first**, before anything re-embeds:
@@ -21,9 +30,8 @@ from `phsar/` with `PYTHONPATH=. ../.venv/bin/python <script>`.
    overwrites them.
 2. **Make the change and re-embed.** Restart the backend on the new code: the boot probe
    (`embeddings_are_stale`) sees the mismatch and re-embeds the catalogue; wait for the
-   "Re-embed complete" log line. If the change is to the encode length or to
-   `encode_description`, check the probe really fires — it compares one stored anime, whose
-   text may sit under a new cap. If it doesn't, spoil that one row and restart:
+   "Re-embed complete" log line. Check the probe really fires: it compares one stored anime,
+   which the change may not have moved. If it doesn't, spoil that one row and restart:
 
    ```sql
    UPDATE anime_search SET description_embedding = array_fill(1, ARRAY[384])::vector
@@ -71,4 +79,5 @@ from `phsar/` with `PYTHONPATH=. ../.venv/bin/python <script>`.
    since the constants hold for the length they were measured at.
 9. **Record** the tables in the release's compound doc and point the constants' comments
    at it. Deploy in the daytime: the first boot re-embeds for minutes of poor semantic
-   results.
+   results. If step 2 had to spoil the probe's row, spoil production's right before the deploy,
+   or the old vectors stay. A dump from before it needs the same once restored, then a restart.

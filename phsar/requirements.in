@@ -27,6 +27,7 @@ sentence-transformers==5.6.0
 # edit of its own, never a side effect of recompiling or of bumping sentence-transformers.
 # A bump to them, sentence-transformers or torch that moves the vectors re-embeds the
 # catalogue on the next boot (`embeddings_are_stale`): minutes of poor semantic results.
+# The `remeasure-embeddings` skill tells whether a bump does, and covers a move that boot misses.
 transformers==5.27.1
 tokenizers==0.23.3
 PyJWT==2.15.1

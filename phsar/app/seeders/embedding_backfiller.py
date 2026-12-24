@@ -32,6 +32,10 @@ logger = logging.getLogger(__name__)
 # a commit per row.
 _REEMBED_COMMIT_BATCH = 50
 
+# Two encodes of one text are the same vector from this cosine up: the gap to 1 only absorbs
+# the float noise between them.
+SAME_VECTOR = 0.9999
+
 
 async def _backfill_anime_embeddings(db: AsyncSession):
     stmt = (
@@ -152,8 +156,10 @@ async def embeddings_are_stale(db: AsyncSession) -> bool:
 
     `reembed_all_embeddings` writes that row last, so it reads stale for the whole pass: a
     pass cut short leaves it stale for the next boot to retry, and
-    `galaxy_rebuild_dispatcher` refuses while it does. The floor only absorbs float noise
-    between two encodes of the same text.
+    `galaxy_rebuild_dispatcher` refuses while it does.
+
+    It sees only a change that moves this row. One that moves others alone (a shorter encode
+    length cuts only long texts) passes unseen, at a boot and after a restore alike.
 
     It assumes the pass is that row's only writer under a new encoder. Anything else that
     re-encodes the row breaks that, rarely and silently: a pre-yield backfill, or a live write
@@ -169,7 +175,7 @@ async def embeddings_are_stale(db: AsyncSession) -> bool:
         return False
     anime, stored = row
     fresh = await encode_description(anime_title_texts(anime), anime.description or "")
-    return cosine_similarity(stored, fresh) < 0.9999
+    return cosine_similarity(stored, fresh) < SAME_VECTOR
 
 
 async def reembed_all_embeddings(db: AsyncSession) -> dict[str, int]:
