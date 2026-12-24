@@ -651,7 +651,7 @@ length target.
 
 Parked, unscheduled: personalisation (per-carousel refinement toggles; pinning a search to Browse as a custom carousel) and streaming availability (a country and the user's services in settings; an "available for me" refinement).
 
-Planned, unscheduled: Python 3.14 with the ML stack (every pin whose bump re-embeds the catalogue or refits the galaxy map), as a version of its own followed by the `remeasure-embeddings` skill.
+Planned, unscheduled, after 15 January 2027: Python 3.14 with the ML stack (every pin whose bump re-embeds the catalogue or refits the galaxy map), SQLAlchemy 2.1, pgvector 0.5, `StrEnum` and the deprecated names, as a version of its own followed by the `remeasure-embeddings` skill ([what each needs](../compound-docs/2026-12-22-v0.16.9-small-fixes.md)).
 
 ### Key Dependencies
 - v0.10.0 (media pages) depends on v0.9.0 (ratings backend)
