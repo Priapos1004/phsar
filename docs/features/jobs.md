@@ -109,7 +109,7 @@ test on the media row plus its freshness sidecar:
 |---|---|
 | airing now | `airing_status = 'Currently Airing'`, minus media awaiting a delete decision |
 | stabilizing | `stable_check_count < SWEEP_STABILIZE_THRESHOLD` (3) |
-| weekly | a main entry premiered within `SWEEP_RECENT_MAIN_YEARS` (3), or a media still unaired past its premiere date, weekly |
+| weekly | dated no earlier than `SWEEP_WEEKLY_YEARS` (3) back: a main entry, or a media still unaired past its premiere date |
 | long tail | everything else, on a per-row window |
 
 The airing tier carries an exclusion the others do not need: it has no staleness term
@@ -119,6 +119,10 @@ stabilizing tier, which is equally clockless, at least drains as its counter ris
 exclusion is scoped to that tier, so such a media falls through to the long-tail window
 rather than out of the sweep. Only a `pending` decision gates — dismissing one rules on
 deletion, not on scheduling, so it returns the media here ([curation](curation.md)).
+
+An unaired media past its premiere date checks weekly, so a slipped date or a release MAL
+hasn't caught up on shows within a week rather than within months. Past the window it is a
+stub nobody updates, which the long tail covers.
 
 The long tail uses a **per-row window rather than a fifth tier**: one `CASE`
 compares `last_checked` against `SWEEP_ARCHIVAL_DAYS` (180) for media premiered over
@@ -141,6 +145,14 @@ advances that media's freshness counter, and rewrites its relation edges.
 Reclassification and airing detection still run over the anime's **full** media
 set, so umbrella drift sees the whole franchise even when only some members were
 refreshed.
+
+**A date MAL withdraws clears ours.** The refresh keeps a stored value MAL leaves out, since
+a transient omission would null a premiere. The exception is a media MAL still lists as not
+yet aired: an entry delayed without a new date loses its start date and season on MAL, and
+keeping ours would leave it reading as a premiere that passed, in the weekly tier and the
+release sort alike. Both have to be gone; one alone may be such an omission. Undated, it
+waits on the long tail with the other undated announcements, so a new date shows within
+`SWEEP_LONG_TAIL_DAYS` rather than a week.
 
 **Step 2** probes relations for anime that are settled (not airing, stable count
 past `SWEEP_STABILIZE_THRESHOLD`, last probe ≥ 7 days ago) and attaches whatever

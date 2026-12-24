@@ -49,13 +49,12 @@ from app.services.vector_embedding_service import generate_query_embedding
 
 logger = logging.getLogger(__name__)
 
-# Tier 3 of the nightly sweep: only weekly-probe franchises whose latest
-# main media aired within this window. Older main-only franchises fall
-# back to the long-tail safety nets (tier 4, or tier 5 once aged out).
-# Longer than a year: MAL's data settles within the first, but this
-# window also paces the relations probe (docs/features/jobs.md, "Step 2"),
-# and sequels still get announced for franchises two to three years old.
-SWEEP_RECENT_MAIN_YEARS = 3
+# Tier 3 of the nightly sweep, the weekly cycle: media dated within this window back from
+# today, over the whole predicate (`_on_weekly_cycle`); older ones fall back to the long-tail
+# safety nets. Longer than a year: MAL's data settles within the first, but this window also
+# paces the relations probe (docs/features/jobs.md, "Step 2"), and sequels still get
+# announced for franchises two to three years old.
+SWEEP_WEEKLY_YEARS = 3
 # ...and refreshes them on this cadence.
 SWEEP_WEEKLY_DAYS = 7
 
@@ -119,23 +118,20 @@ class _MediaSweepAtoms(NamedTuple):
 
 
 def _on_weekly_cycle():
-    """The tier-3 membership predicate: a Main that aired within the recent-main window, or
-    a media still "Not yet aired" after its premiere date — a date that slipped or a release
-    MAL hasn't caught up on, which the weekly cycle shows within a week rather than the long
-    tail within months. It stays weekly until MAL moves its status, so a project shelved
-    past its date checks weekly for good; a year-only premiere pads to January 1st, so its
-    media checks weekly from then on.
+    """The tier-3 membership predicate, over media dated within `SWEEP_WEEKLY_YEARS`: a Main,
+    or a media still "Not yet aired" after its premiere date (docs/features/jobs.md, "What
+    counts as due"). A year-only premiere pads to January 1st, so its media joins on that day.
 
     Shared verbatim by the media atoms and the anime roll-up (`_anime_sweep_cte` wraps it in
     `bool_or`), because the two grains have to agree on it by definition: an anime is in the
     weekly cycle exactly when one of its media is."""
     now = func.now()
-    return or_(
-        and_(
+    return and_(
+        Media.aired_from >= now - text(f"interval '{SWEEP_WEEKLY_YEARS} years'"),
+        or_(
             Media.relation_type == RelationType.Main,
-            Media.aired_from >= now - text(f"interval '{SWEEP_RECENT_MAIN_YEARS} years'"),
+            and_(Media.airing_status == AIRING_STATUS_NOT_YET_AIRED, Media.aired_from <= now),
         ),
-        and_(Media.airing_status == AIRING_STATUS_NOT_YET_AIRED, Media.aired_from <= now),
     )
 
 

@@ -9,7 +9,7 @@ import type { AnimeSearchResult, BrowseCarousel as Carousel } from '#lib/types/a
 const continuations: Carousel = {
 	key: 'announced-continuations',
 	title: 'Announced continuations',
-	params: { upcoming_main: true, rated: ['in_progress', 'on_hold'], sort: 'release' },
+	params: { rated: ['in_progress', 'on_hold'], sort: 'release' },
 	see_all_limit: 1000,
 	sortable: false,
 	filter_sets: [],

@@ -137,16 +137,17 @@ and the ordering derived from it are filter-independent — pinned by
 unfiltered, so only the SQL side could ever drift.
 
 Some filters must mirror the card's own derivation rather than testing per-media:
-`age_rating` filters against `MAX(age_rating_numeric)`, `airing_status` against the
-priority-collapsed value (Currently → Finished → Not yet aired). Otherwise an anime
-with one finished side story surfaces under "Finished" while its card reads
-"Currently Airing".
+`age_rating` filters against `MAX(age_rating_numeric)`, `airing_status` against what
+the card shows: Currently Airing when any media airs, Finished when none airs and one
+finished, Not yet aired when any is still to air (the card's own Not yet aired or its
+upcoming flag). The chosen statuses are ORed, so an airing anime with a sequel announced
+passes either. Otherwise an anime with one finished side story surfaces under
+"Finished" while its card reads "Currently Airing".
 
-**Main story or all.** `airing_scope` (default all) runs that collapse over the main
+**Main story or all.** `airing_scope` (default all) reads those statuses off the main
 story alone under main, so a side story still airing keeps no finished season out of
-"Finished Airing"; Fresh out of the oven asks this way. Not yet aired is the same set
-under either, since an unaired entry can't anchor a franchise
-([relations](relations.md)). The media grain has one status and ignores it.
+"Finished Airing", and an announced OVA puts no anime under Not yet aired; Fresh out of
+the oven asks this way. The media grain has one status and ignores it.
 
 **Genres are groups.** `genres` holds groups joined by any (the default) or all. A
 group needs any or all of its included genres, and not any of its excluded ones — or,
@@ -171,11 +172,15 @@ categorical filters match, coupled as above.
 `top_percent_ranking`, so N keeps exactly the rows whose badge reads N% or better;
 its docstring gives the population, `top_percent_of`'s the rounding.
 
-**`upcoming_main` reads the main story** (`upcoming_main_media`), as the [release
-sort](#sorting) does. It departs from
-the card's `has_upcoming`, which counts any announced media, so that "upcoming +
-release ascending" lists the next seasons — an anime announcing only an OVA would
-sort at its last aired season.
+**With sequels counts main-story entries.** `with_sequels` keeps the anime with more than
+one [main-story](#anime-score-is-main-story-only) entry, a second cour MAL lists on its own
+included, or those with at most one; a media goes with its anime. It reads no status, so it
+combines with the airing status. With Not yet aired under main it keeps the continuations
+(`CONTINUATIONS`), which Browse's continuation rows ask for, and with one
+entry the new announcements. An unaired entry can't anchor a franchise
+([relations](relations.md)), so an anime holding a continuation has aired, unless it was
+announced as two main entries at once. A token carrying `upcoming_main` reads as
+`CONTINUATIONS`.
 
 **Every match, by uuid.** `GET /search/anime/uuids` runs the anime search's own filter phase
 (`anime_dao._filtered_anime`, scoped by `_personal_anime_scope`), so its set is the one
@@ -239,8 +244,8 @@ can't pull an anime below a later finish. A tie at a date goes to `sort_order`'s
 tiebreak. An announcement whose
 season has begun sits below the rows airing at today. A media sits at its own place by the same
 steps, side stories included. Release stays beside it: holding a
-continuation at its last finish, latest aired can't give
-[`upcoming_main`](#anime-view-filters) its soonest-first order. Latest aired descends by
+continuation at its last finish, latest aired can't give the continuations
+([with sequels](#anime-view-filters)) their soonest-first order. Latest aired descends by
 default.
 
 **Title sorts in the user's name language**, through `display_title`. **Random is

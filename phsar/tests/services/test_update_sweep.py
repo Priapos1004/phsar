@@ -37,6 +37,7 @@ from app.models.media_studio import MediaStudio
 from app.models.media_unwanted import MediaUnwanted
 from app.models.studio import Studio
 from app.services import galaxy_service
+from app.services.delete_candidate_service import raise_sweep_404_candidate
 from app.services.scrape_dispatcher import (
     HentaiRemoval,
     _advance_anime_freshness,
@@ -175,6 +176,33 @@ def test_diff_no_change_returns_false():
 
     assert _apply_media_diff(media, _payload(aired_from="2020-04-01"), diff_sink=sink) is False
     assert sink == []
+
+
+def test_a_premiere_date_mal_withdrew_clears_ours_only_while_unaired():
+    """MAL removes the start date and season of an entry delayed without a new date. While MAL
+    still lists it as not yet aired with neither, the empty date clears ours, so it stops
+    reading as a premiere that passed. A date missing beside a season, or on an aired media,
+    is kept: what the None-guard is for."""
+    unaired = Media(**media_kwargs(
+        anime_id=1, mal_id=1, score=7.5, scored_by=1000, episodes=12,
+        airing_status="Not yet aired", aired_from=date(2026, 10, 6),
+    ))
+    sink: list[dict] = []
+    payload = _payload(airing_status="Not yet aired", aired_to=None)
+    # MAL still seasons it, so the missing date alone may be a transient omission: kept.
+    assert _apply_media_diff(unaired, {**payload, "anime_season_name": "Fall"}, diff_sink=sink) is False
+    assert unaired.aired_from == date(2026, 10, 6)
+    # Date and season both gone: withdrawn.
+    assert _apply_media_diff(unaired, payload, diff_sink=sink) is False
+    assert unaired.aired_from is None
+    assert sink == [{"field": "aired_from", "old": "2026-10-06", "new": None}]
+
+    aired = Media(**media_kwargs(
+        anime_id=1, mal_id=2, score=7.5, scored_by=1000, episodes=12,
+        aired_from=date(2020, 4, 1), aired_to=date(2020, 6, 30),
+    ))
+    assert _apply_media_diff(aired, _payload(), diff_sink=sink) is False
+    assert aired.aired_from == date(2020, 4, 1)
 
 
 def test_diff_sink_captures_dynamic_field_changes():
@@ -533,6 +561,25 @@ async def test_metadata_diff_season_name_self_heal_writes_enum_member(monkeypatc
     ) is True
     assert media.anime_season_name is SeasonType.Spring
     assert media.anime_season_name.value == "Spring"
+
+
+@pytest.mark.asyncio
+async def test_a_season_mal_withdrew_clears_ours_only_while_unaired(monkeypatch):
+    """The season goes with a withdrawn premiere date: MAL leaves both out for an entry
+    delayed without a new date. An aired media keeps its season through the omission."""
+    _patch_regen(monkeypatch)
+    withdrawn = {"anime_season_name": None, "anime_season_year": None}
+    unaired = _aligned_media(mal_id=1, anime_season_name=SeasonType.Fall, anime_season_year=2026)
+    assert await _apply_metadata_diff(
+        None, unaired, _metadata_payload(airing_status="Not yet aired", **withdrawn),
+    ) is True
+    assert (unaired.anime_season_name, unaired.anime_season_year) == (None, None)
+
+    aired = _aligned_media(mal_id=2, anime_season_name=SeasonType.Fall, anime_season_year=2026)
+    assert await _apply_metadata_diff(
+        None, aired, _metadata_payload(airing_status="Finished Airing", **withdrawn),
+    ) is False
+    assert (aired.anime_season_name, aired.anime_season_year) == (SeasonType.Fall, 2026)
 
 
 # ---------------------------------------------------------------------------
@@ -1193,6 +1240,12 @@ async def _seed_anime(
     return anime
 
 
+async def _due_anime_order(db_session) -> list[int]:
+    """The due list's anime ids in the order the cap reads them."""
+    rows = await AnimeDAO().select_due_media_for_sweep(db_session, limit=1_000_000)
+    return [m.anime_id for m in rows]
+
+
 async def _select_due_ids(db_session) -> set[int]:
     # Large limit: after the v0.14.8 migration every pre-existing media
     # defaults to stable_check_count=0 (so all are "stabilizing"/due), and
@@ -1370,7 +1423,8 @@ async def test_tier_undated_media_stays_on_ninety_day_net(db_session):
 async def test_an_unaired_media_past_its_premiere_checks_weekly(db_session):
     """A side story MAL still lists as not yet aired after its premiere date — a slipped
     date, or a release MAL hasn't caught up on — joins the weekly cycle instead of waiting
-    out the 90-day net. One premiering ahead stays off it."""
+    out the 90-day net. One premiering ahead stays off it, and so does one past the weekly
+    window, a stub nobody updates."""
     now = datetime.now(UTC)
     passed = date.today() - timedelta(days=10)
 
@@ -1383,10 +1437,12 @@ async def test_an_unaired_media_past_its_premiere_checks_weekly(db_session):
     due = await unaired(-7023, checked_days_ago=8, premiere=passed)
     checked = await unaired(-7024, checked_days_ago=2, premiere=passed)
     ahead = await unaired(-7025, checked_days_ago=8, premiere=date.today() + timedelta(days=10))
+    shelved = await unaired(-7026, checked_days_ago=8, premiere=date.today() - timedelta(days=365 * 4))
     ids = await _select_due_ids(db_session)
     assert due.id in ids
     assert checked.id not in ids
     assert ahead.id not in ids
+    assert shelved.id not in ids
 
 
 @pytest.mark.asyncio
@@ -1403,8 +1459,29 @@ async def test_the_airing_tier_leads_the_due_list(db_session):
         db_session, mal_id=-7031, stable_check_count=10, last_checked_at=now - timedelta(days=100),
         aired_from=date.today() - timedelta(days=730),
     )
-    due = [m.anime_id for m in await AnimeDAO().select_due_media_for_sweep(db_session, limit=1_000_000)]
+    due = await _due_anime_order(db_session)
     assert due.index(airing.id) < due.index(stale.id)
+
+
+@pytest.mark.asyncio
+async def test_an_airing_media_awaiting_deletion_gets_no_head_start(db_session):
+    """The lead is the airing tier itself, curation gate included: an airing media awaiting
+    a delete decision is due only through the long tail, so it waits behind a staler
+    long-tail media rather than jumping the cap as airing."""
+    now = datetime.now(UTC)
+    gated = await _seed_anime(
+        db_session, mal_id=-7032, stable_check_count=10, airing_status="Currently Airing",
+        last_checked_at=now - timedelta(days=100),
+    )
+    stale = await _seed_anime(
+        db_session, mal_id=-7033, stable_check_count=10, last_checked_at=now - timedelta(days=120),
+        aired_from=date.today() - timedelta(days=730),
+    )
+    media = (await db_session.execute(select(Media).where(Media.anime_id == gated.id))).scalars().one()
+    assert await raise_sweep_404_candidate(db_session, media)
+    await db_session.flush()
+    due = await _due_anime_order(db_session)
+    assert due.index(stale.id) < due.index(gated.id)
 
 
 # Tier-count cards now return the 4 int totals + a nested `stabilizing_by_check`

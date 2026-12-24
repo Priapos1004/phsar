@@ -67,6 +67,7 @@ from app.models.tag import Tag
 from app.routers.search import MAX_SEARCH_LIMIT
 from app.schemas.media_filter_schema import (
     ASCENDING_SORTS,
+    CONTINUATIONS,
     MAX_GENRE_GROUPS,
     UNDIRECTED_SORTS,
 )
@@ -1228,44 +1229,53 @@ async def test_announced_sort_at_the_media_grain_is_each_announcement(client, us
 
 
 # ---------------------------------------------------------------------------
-# Upcoming main story, top N%, and any/all genres and studios
+# With sequels, top N%, and any/all genres and studios
 # ---------------------------------------------------------------------------
 
 
 # Anime → its media (title, columns); Main and finished unless the columns say otherwise.
-_UPCOMING_FIXTURE = {
+_SEQUELS_FIXTURE = {
     "Upm Continued": [("Upm Continued", {}), ("Upm Continued 2", _UNAIRED)],
     "Upm Airing": [
         ("Upm Airing", _AIRING),
         ("Upm Airing Alt", {**_UNAIRED, "relation_type": RelationType.AlternativeVersion}),
     ],
     "Upm Side": [("Upm Side", {}), ("Upm Side OVA", {**_UNAIRED, **_SIDE})],
+    "Upm Seasons": [("Upm Seasons", {}), ("Upm Seasons 2", {}), ("Upm Seasons OVA", {**_UNAIRED, **_SIDE})],
     "Upm New": [("Upm New", _UNAIRED)],
+    "Upm First": [("Upm First", _AIRING)],
     "Upm Done": [("Upm Done", {})],
 }
 
 
 @pytest.fixture
-async def upcoming_set(db_session):
-    await _make_franchises(db_session, _UPCOMING_FIXTURE, mal_id=87701)
+async def sequels_set(db_session):
+    await _make_franchises(db_session, _SEQUELS_FIXTURE, mal_id=87701)
 
 
-@pytest.mark.parametrize(("url", "upcoming_main", "expected"), [
-    (ANIME_SEARCH_URL, True, {"Upm Continued", "Upm Airing"}),
-    (MEDIA_SEARCH_URL, True, {"Upm Continued 2", "Upm Airing Alt"}),
-    (ANIME_SEARCH_URL, False, set(_UPCOMING_FIXTURE)),
-    (MEDIA_SEARCH_URL, False, {title for media in _UPCOMING_FIXTURE.values() for title, _ in media}),
-], ids=["anime", "media", "anime_off", "media_off"])
-async def test_upcoming_main_keeps_announced_main_story_of_aired_anime(
-    client, user_auth_headers, upcoming_set, url, upcoming_main, expected,
-):
-    """Continued (finished, then a season announced) and Airing (airing, then an
-    alternative version announced — main story too) qualify. Side announces only a side
-    story, New has aired nothing, Done announces nothing. The media grain keeps just the
-    two announcements. Off, it filters nothing."""
-    await _ordered_fixture_titles(
-        client, user_auth_headers, url=url, expect=expected, upcoming_main=upcoming_main,
-    )
+@pytest.mark.parametrize(("url", "params", "expected"), [
+    (ANIME_SEARCH_URL, {"with_sequels": True}, {"Upm Continued", "Upm Airing", "Upm Seasons"}),
+    (ANIME_SEARCH_URL, {"with_sequels": False}, {"Upm Side", "Upm New", "Upm First", "Upm Done"}),
+    (ANIME_SEARCH_URL, CONTINUATIONS, {"Upm Continued", "Upm Airing"}),
+    (ANIME_SEARCH_URL, {**CONTINUATIONS, "with_sequels": False}, {"Upm New"}),
+    (ANIME_SEARCH_URL, {"with_sequels": False, "airing_status": AIRING_STATUS_NOT_YET_AIRED}, {"Upm New", "Upm Side"}),
+    (ANIME_SEARCH_URL, {"with_sequels": False, "airing_status": AIRING_STATUS_CURRENTLY_AIRING}, {"Upm First"}),
+    (MEDIA_SEARCH_URL, {"with_sequels": True}, {
+        "Upm Continued", "Upm Continued 2", "Upm Airing", "Upm Airing Alt",
+        "Upm Seasons", "Upm Seasons 2", "Upm Seasons OVA",
+    }),
+    (ANIME_SEARCH_URL, {}, set(_SEQUELS_FIXTURE)),
+], ids=["only", "none", "continuations", "new_announcements", "none_any_announced", "first_season_airing",
+        "media", "any"])
+async def test_with_sequels_counts_main_story_entries(client, user_auth_headers, sequels_set, url, params, expected):
+    """Continued (finished, then a season announced) and Airing (airing, then an alternative
+    version announced — main story too) have more than one main-story entry, and so does
+    Seasons, whose only announcement is a side story. Side's second entry is a side story,
+    and New, First and Done hold one. It reads no status, so it
+    composes with the airing status filter: with Not yet aired under Main it keeps the
+    continuations or the new announcements, and None with Currently Airing keeps a first
+    season airing. The media grain keeps every media of an anime with sequels."""
+    await _ordered_fixture_titles(client, user_auth_headers, url=url, expect=expected, **params)
 
 
 _TOP_ANCHOR, _TOP_HIGH, _TOP_MID, _TOP_UNSCORED = "Topp Anchor", "Topp High", "Topp Mid", "Topp Unscored"
@@ -1743,7 +1753,7 @@ def _announced(name: SeasonType, year: int) -> dict:
 
 # Inserted latest announcement first; Dropped and Unrated announce earliest, so either
 # would lead if it slipped in, and Finished is all done but announces nothing.
-_CONTINUATIONS = {
+_ANC_FIXTURE = {
     "Anc Later": [("Anc Later", {}, _DONE), ("Anc Later 2", _announced(SeasonType.Fall, 2031), None)],
     "Anc Hold": [("Anc Hold", {}, _HOLD), ("Anc Hold 2", _announced(SeasonType.Spring, 2031), None)],
     "Anc Main": [
@@ -1756,10 +1766,12 @@ _CONTINUATIONS = {
     ],
     "Anc Dropped": [("Anc Dropped", {}, _DROP), ("Anc Dropped 2", _announced(SeasonType.Winter, 2029), None)],
     "Anc Unrated": [("Anc Unrated", {}, None), ("Anc Unrated 2", _announced(SeasonType.Winter, 2029), None)],
-    "Anc Finished": [("Anc Finished", {}, _DONE)],
+    # Sequels and nothing announced: what the rows' Not yet aired keeps out.
+    "Anc Finished": [("Anc Finished", {}, _DONE), ("Anc Finished 2", {}, _DONE)],
 }
+# The row's own params, so the test follows the seeder.
 _CONTINUATIONS_QUERY = {
-    "sort": "release", "upcoming_main": True, "rated": ["in_progress", "on_hold", "main", "all"], "limit": 25,
+    **next(c.params for c in CAROUSELS if c.key == "announced-continuations"), "limit": 25,
 }
 
 
@@ -1768,7 +1780,7 @@ async def test_announced_continuations_carousel(
 ):
     """The anime you have rated, short of dropping them, with a main story announced —
     the next season first."""
-    await _make_rated(db_session, client, user_auth_headers, _CONTINUATIONS, mal_id=87841)
+    await _make_rated(db_session, client, user_auth_headers, _ANC_FIXTURE, mal_id=87841)
     expected = ["Anc Progress", "Anc Main", "Anc Hold", "Anc Later"]
     ordered = await _ordered_fixture_titles(
         client, user_auth_headers, url=ANIME_SEARCH_URL, expect=set(expected), **_CONTINUATIONS_QUERY,

@@ -131,7 +131,7 @@ def get_media_filters(
     ),
     airing_scope: AiringScope = Query(
         default=AiringScope.ALL,
-        description="Which media an anime's `airing_status` collapses over: all, as its card shows, or "
+        description="Which media an anime's `airing_status` is read from: all, as its card shows, or "
         "the main story's alone. The media grain ignores it.",
     ),
 ) -> MediaSearchFilters:
@@ -162,10 +162,10 @@ def get_media_filters(
 
 async def get_catalogue_filters(
     media_filters: MediaSearchFilters = Depends(get_media_filters),
-    upcoming_main: bool = Query(
-        default=False,
-        description="Keep the anime that have aired content and an announced main-story entry; "
-        "at the media grain, those announced main-story entries.",
+    with_sequels: bool | None = Query(
+        default=None,
+        description="Keep the anime with more than one main-story entry, or those with at most one; "
+        "a media is kept by its anime's.",
     ),
     rated: list[RatedState] | None = Query(
         default=None,
@@ -192,7 +192,7 @@ async def get_catalogue_filters(
     current_user: Users = Depends(get_current_user),
 ) -> CatalogueSearchFilters:
     filters = CatalogueSearchFilters(
-        **media_filters.model_dump(), upcoming_main=upcoming_main, rated=rated, watchlisted=watchlisted,
+        **media_filters.model_dump(), with_sequels=with_sequels, rated=rated, watchlisted=watchlisted,
         recommended=recommended,
         your_score_min=your_score_min, your_score_max=your_score_max, your_top_percent=your_top_percent,
     )

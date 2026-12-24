@@ -84,7 +84,7 @@ describe('filterChips', () => {
 	it('is empty for a verified token whose fields are all unset', () => {
 		const verified = {
 			...BASE, genres: null, studio_mode: 'any', airing_scope: 'all', score_min: null,
-			top_percent: null, upcoming_main: false, rated: null, watchlisted: null,
+			top_percent: null, with_sequels: null, rated: null, watchlisted: null,
 		} as MediaSearchFilters;
 		expect(filterChips(verified, 'anime')).toEqual([]);
 	});
@@ -115,6 +115,13 @@ describe('filterChips', () => {
 			['Recommended', ['recommended']],
 		]);
 		expect(filterChips({ ...BASE, recommended: false }, 'media').map((c) => c.label)).toEqual(['Not recommended']);
+	});
+
+	it('names With sequels either way, as Only or None', () => {
+		expect(filterChips({ ...BASE, with_sequels: true }, 'anime').map((c) => [c.label, c.keys])).toEqual([
+			['With sequels: Only', ['with_sequels']],
+		]);
+		expect(filterChips({ ...BASE, with_sequels: false }, 'media').map((c) => c.label)).toEqual(['With sequels: None']);
 	});
 
 	it('names the main airing scope in the anime view alone, where it is read', () => {
@@ -187,7 +194,7 @@ describe('carryAcrossView', () => {
 		studio_mode: 'all', airing_scope: 'main', genres: genres('any', group(['Fantasy'])),
 		score_min: 8, score_max: 10, scored_by_min: 1, scored_by_max: 2, episodes_min: 1, episodes_max: 2,
 		duration_per_episode_min: 1, duration_per_episode_max: 2, total_watch_time_min: 1, total_watch_time_max: 2,
-		top_percent: 10, upcoming_main: true, rated: ['in_progress', 'on_hold', 'dropped'], watchlisted: true,
+		top_percent: 10, with_sequels: true, rated: ['in_progress', 'on_hold', 'dropped'], watchlisted: true,
 		recommended: true, your_score_min: 7, your_score_max: 9.5, your_top_percent: 20,
 		sort: 'release', sort_dir: 'desc',
 	};
@@ -198,7 +205,7 @@ describe('carryAcrossView', () => {
 			media_type: ['TV'], age_rating: ['PG-13'], airing_status: ['Finished Airing'],
 			anime_season: ['Fall 2023'], studio_name: ['Madhouse'], original_source: ['Manga'],
 			studio_mode: 'all', genres: genres('any', group(['Fantasy'])), score_min: 8, score_max: 10,
-			top_percent: 10, upcoming_main: true, rated: ['on_hold', 'dropped'], watchlisted: true,
+			top_percent: 10, with_sequels: true, rated: ['on_hold', 'dropped'], watchlisted: true,
 			recommended: true, your_score_min: 7, your_score_max: 9.5, your_top_percent: 20,
 			sort: 'release', sort_dir: 'desc',
 		});
@@ -423,6 +430,8 @@ describe('sortLine', () => {
 		['finished on a 1st', { finale_on: '2019-03-01', airing_now: false }, 'Finished Mar 2019', false],
 		['finished this year', { finale_on: '2026-12-18', airing_now: false }, 'Finished Dec 18', false],
 		['coming finale', { finale_on: '2026-12-25', airing_now: true }, 'Finale Dec 25', true],
+		// A coming 1st keeps its day, padded or not: an airing end date may still move.
+		['coming finale on a 1st', { finale_on: '2027-01-01', airing_now: true }, 'Finale Jan 1, 2027', true],
 		['finale passed while MAL still lists it airing', { finale_on: '2026-12-01', airing_now: true }, 'Finale Dec 2026', true],
 		['airing', { airing_now: true }, 'Airing', true],
 		['announced', { airing_now: false }, 'Winter 2030', false],

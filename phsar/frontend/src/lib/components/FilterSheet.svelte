@@ -21,13 +21,14 @@
 		RANGE_FILTERS,
 		RATED_STATES,
 		TOP_PRESETS,
-		UPCOMING_LABEL,
+		WITH_SEQUELS,
 		filterChips,
 		normalizeFilters,
 		offeredMode,
 		omitKeys,
 		rangeParams,
 		type ListFilterKey,
+		type ListMode,
 		type MediaSearchFilters,
 		type RangeKey,
 		type RatedState,
@@ -84,16 +85,6 @@
 		stage({ rated: rated.includes(state) ? rated.filter((s) => s !== state) : [...rated, state] });
 	}
 
-	const WATCHLIST = [
-		{ value: 'any', label: 'Any' },
-		{ value: 'in', label: 'In list' },
-		{ value: 'out', label: 'Not in list' },
-	] as const;
-	type WatchlistChoice = (typeof WATCHLIST)[number]['value'];
-	let watchlistChoice = $derived<WatchlistChoice>(
-		staged.watchlisted == null ? 'any' : staged.watchlisted ? 'in' : 'out',
-	);
-
 	// `TOP_PRESETS`, 75 among them for "everything but the weak ones". A shared link may
 	// carry another value, which joins the list rather than reading as "Any".
 	function topOptions(current: number | null | undefined) {
@@ -117,7 +108,10 @@
 	{#if !field.mediaOnly || viewType === 'media'}
 		<div class="space-y-1.5">
 			<div class="flex h-6 items-center justify-between">
-				<span class={cls.fieldLabel}>{field.label}</span>
+				<span class="flex items-center gap-1.5">
+					<span class={cls.fieldLabel}>{field.label}</span>
+					{#if offered?.mode.hint}<InfoTip label="What {field.label} keeps" {...offered.mode.hint} />{/if}
+				</span>
 				{#if offered}
 					<SegmentedControl
 						ariaLabel="{field.label} {offered.mode.name}"
@@ -137,6 +131,25 @@
 			/>
 		</div>
 	{/if}
+{/snippet}
+
+<!-- A filter over a `bool | null` param. -->
+{#snippet boolField(key: 'watchlisted' | 'with_sequels', label: string, yes: string, no: string, hint?: ListMode['hint'])}
+	{@const value = staged[key]}
+	<div class="flex items-center justify-between gap-2">
+		<span class="flex items-center gap-1.5">
+			<span class={cls.fieldLabel}>{label}</span>
+			{#if hint}<InfoTip label="What {label} keeps" {...hint} />{/if}
+		</span>
+		<SegmentedControl
+			ariaLabel={label}
+			size="md"
+			stretchOnPhone
+			options={[{ value: 'any', label: 'Any' }, { value: 'yes', label: yes }, { value: 'no', label: no }]}
+			value={value == null ? 'any' : value ? 'yes' : 'no'}
+			onSelect={(v) => stage({ [key]: v === 'any' ? undefined : v === 'yes' })}
+		/>
+	</div>
 {/snippet}
 
 {#snippet topField(key: 'top_percent' | 'your_top_percent', label: string)}
@@ -212,17 +225,7 @@
 							onCommit={([from, to]) => stage({ your_score_min: from, your_score_max: to })}
 						/>
 						{@render topField('your_top_percent', 'Your top')}
-						<div class="flex items-center justify-between gap-2">
-							<span class={cls.fieldLabel}>Watchlist</span>
-							<SegmentedControl
-								ariaLabel="Watchlist"
-								size="md"
-								stretchOnPhone
-								options={[...WATCHLIST]}
-								value={watchlistChoice}
-								onSelect={(v) => stage({ watchlisted: v === 'any' ? undefined : v === 'in' })}
-							/>
-						</div>
+						{@render boolField('watchlisted', 'Watchlist', 'In list', 'Not in list')}
 						<div class="flex items-center gap-2">
 							<Checkbox
 								id="recommended-only"
@@ -243,16 +246,7 @@
 				<section class={sectionCls}>
 					<h3 class={headingCls}>Release</h3>
 					{#each RELEASE_LISTS as key (key)}{@render listField(key, options)}{/each}
-					<div class="flex items-center gap-2">
-						<Checkbox
-							id="upcoming-main"
-							checked={staged.upcoming_main ?? false}
-							onCheckedChange={(v) => stage({ upcoming_main: v || undefined })}
-						/>
-						<Label for="upcoming-main" class="text-sm text-card-foreground cursor-pointer select-none">
-							{UPCOMING_LABEL}
-						</Label>
-					</div>
+					{@render boolField('with_sequels', WITH_SEQUELS.label, WITH_SEQUELS.yes, WITH_SEQUELS.no, WITH_SEQUELS.hint)}
 				</section>
 
 				<section class={sectionCls}>

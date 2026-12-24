@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/svelte';
 import PosterCard from '#lib/components/PosterCard.svelte';
+import { ratedStates } from '#lib/stores/ratingCoverage.ts';
 import { spoilerVisibility } from '#lib/stores/spoilerVisibility.ts';
 import { userSettings } from '#lib/stores/userSettings.ts';
 import * as cls from '#lib/styles/classes.ts';
@@ -20,6 +21,7 @@ const tile = (row: AnimeSearchResult | MediaSearchResult, sort: SortKey | null =
 beforeEach(() => {
 	userSettings.set({ theme: 'default', name_language: 'english', default_search_view: 'anime', rating_step: '0.5', spoiler_level: 'blur', recommend_hot: true });
 	spoilerVisibility.set({ visible_media_uuids: [] });
+	ratedStates.set(new Map());
 });
 
 describe('PosterCard', () => {
@@ -63,5 +65,18 @@ describe('PosterCard', () => {
 		cleanup();
 		aired({ finale_on: '2019-03-28', airing_now: false });
 		expect(screen.getByText('Finished Mar 28, 2019').parentElement).not.toHaveClass(cls.airingBadge.airing);
+	});
+
+	it('leaves the band off under a metal coverage tier, and keeps it under the base tier', () => {
+		const airing = (state: 'main' | 'all' | 'in_progress') => {
+			ratedStates.set(new Map([['m1', state]]));
+			tile({ ...anime, airing_now: true } as AnimeSearchResult, 'aired');
+			const footer = screen.getByText('Airing').parentElement;
+			cleanup();
+			return footer;
+		};
+		expect(airing('main')).not.toHaveClass(cls.airingBadge.airing);
+		expect(airing('all')).not.toHaveClass(cls.airingBadge.airing);
+		expect(airing('in_progress')).toHaveClass(cls.airingBadge.airing);
 	});
 });

@@ -77,7 +77,8 @@ export interface MediaSearchFilters {
 	total_watch_time_max?: number | null;
 
 	top_percent?: number | null;
-	upcoming_main?: boolean;
+	/** More than one main-story entry, or at most one. */
+	with_sequels?: boolean | null;
 	// The caller's own: a union of states, listed or not, and their own score for the row with
 	// its rank among theirs — the twins of the score range and `top_percent`.
 	rated?: RatedState[] | null;
@@ -91,11 +92,6 @@ export interface MediaSearchFilters {
 	sort?: SortKey | null;
 	sort_dir?: SortDir | null;
 }
-
-/** `upcoming_main` in the sheet and its chip. "Continuation", since it keeps anime that have
- * aired, with a main-story entry announced: a show whose main story hasn't aired is Not yet
- * aired instead. */
-export const UPCOMING_LABEL = 'Upcoming continuation';
 
 /** The top-N% steps the filter sheet offers. One line, because
  * `test_the_top_steps_are_the_search_sheets` reads it. */
@@ -158,7 +154,21 @@ export interface ListMode {
 	animeOnly?: boolean;
 	/** The list's values as its chip reads them under the mode's `value`. */
 	terms: (names: readonly string[], value: string) => Term[];
+	/** What the list reads under the mode, as an `InfoTip` beside its name wherever the toggle shows. */
+	hint?: { text?: string; terms?: { label: string; title: string }[] };
 }
+
+/** The With sequels filter's words and its tip, which the sheet's toggle and the chip share. */
+export const WITH_SEQUELS: { label: string; yes: string; no: string; hint: NonNullable<ListMode['hint']> } = {
+	label: 'With sequels', yes: 'Only', no: 'None',
+	hint: {
+		text: "Counts an anime's main-story entries: its seasons, movies and remakes.",
+		terms: [
+			{ label: 'Only', title: 'two or more entries' },
+			{ label: 'None', title: 'a single entry' },
+		],
+	},
+};
 
 export interface ListFilter {
 	label: string;
@@ -183,6 +193,16 @@ export const LIST_FILTERS: Record<ListFilterKey, ListFilter> = {
 			terms: (names, scope) => scope === 'main'
 				? [...nameTerms(names, 'any'), { text: ', ' }, { text: 'main story', whole: true }]
 				: nameTerms(names, 'any'),
+			// Each status on its own line, since an anime can match several: one airing with a
+			// sequel announced is Currently Airing and Not yet aired both.
+			hint: {
+				terms: [
+					{ label: 'Currently Airing', title: 'an entry airing now' },
+					{ label: 'Finished Airing', title: 'nothing airing, something finished' },
+					{ label: 'Not yet aired', title: 'an entry still to air' },
+					{ label: 'Main', title: 'reads only the main story' },
+				],
+			},
 		},
 	},
 	anime_season: { label: 'Season' },
@@ -630,8 +650,7 @@ const chip = (
 	return { id, name, parts, label: name ? `${name} ${text}` : text, keys };
 };
 
-/** One chip per applied filter group. A group set to its default (a mode alone,
- * `upcoming_main=false`) is no chip. */
+/** One chip per applied filter group. A group set to its default (a mode alone) is no chip. */
 export function filterChips(params: MediaSearchFilters, view: ViewType): FilterChip[] {
 	const chips: FilterChip[] = [];
 
@@ -653,7 +672,10 @@ export function filterChips(params: MediaSearchFilters, view: ViewType): FilterC
 	if (params.recommended != null) {
 		chips.push(chip('recommended', undefined, params.recommended ? 'Recommended' : 'Not recommended', ['recommended']));
 	}
-	if (params.upcoming_main) chips.push(chip('upcoming_main', undefined, UPCOMING_LABEL, ['upcoming_main']));
+	if (params.with_sequels != null) {
+		const { label, yes, no } = WITH_SEQUELS;
+		chips.push(chip('with_sequels', `${label}:`, params.with_sequels ? yes : no, ['with_sequels']));
+	}
 	if (params.top_percent != null) {
 		chips.push(chip('top_percent', undefined, `Top ${params.top_percent}%`, ['top_percent']));
 	}
@@ -710,7 +732,7 @@ const ACROSS_VIEWS = {
 	scored_by_min: 'drop', scored_by_max: 'drop', episodes_min: 'drop', episodes_max: 'drop',
 	duration_per_episode_min: 'drop', duration_per_episode_max: 'drop',
 	total_watch_time_min: 'drop', total_watch_time_max: 'drop',
-	top_percent: 'carry', upcoming_main: 'carry', rated: 'common', watchlisted: 'carry', recommended: 'carry',
+	top_percent: 'carry', with_sequels: 'carry', rated: 'common', watchlisted: 'carry', recommended: 'carry',
 	your_score_min: 'carry', your_score_max: 'carry', your_top_percent: 'carry',
 	sort: 'carry', sort_dir: 'carry',
 } as const satisfies Record<keyof Required<MediaSearchFilters>, 'carry' | 'drop' | 'common'>;

@@ -80,8 +80,8 @@
 			color: 'bg-sky-500',
 			tooltip: (m) =>
 				m === 'anime'
-					? 'Has a main media aired within the recent-main window, or a media still unaired past its premiere date — on the weekly refresh cadence.'
-					: 'A main media aired within the recent-main window, or one still unaired past its premiere date — on the weekly refresh cadence.',
+					? 'Has a media dated no earlier than 3 years back that is a main entry, or still unaired past its premiere date — on the weekly refresh cadence.'
+					: 'Dated no earlier than 3 years back, and a main entry or still unaired past its premiere date — on the weekly refresh cadence.',
 		},
 		{
 			key: 'long_cycle',

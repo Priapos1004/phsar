@@ -5,7 +5,13 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.core.config import settings
-from app.models.media import AgeRating, MediaType, OriginalSource, RelationType
+from app.models.media import (
+    AIRING_STATUS_NOT_YET_AIRED,
+    AgeRating,
+    MediaType,
+    OriginalSource,
+    RelationType,
+)
 from app.models.ratings import WatchStatus
 from app.schemas.recommendation_schema import RecommendationOut
 
@@ -83,10 +89,16 @@ class MatchMode(str, Enum):
 
 
 class AiringScope(str, Enum):
-    """Which media an anime's airing status collapses over: every one, as its card shows, or
-    the main story's alone — docs/features/search.md#anime-view-filters."""
+    """Which media the airing status filter reads an anime's statuses from: every one, as its
+    card shows, or the main story's alone — docs/features/search.md#anime-view-filters."""
     ALL = "all"
     MAIN = "main"
+
+
+# The continuations: docs/features/search.md#anime-view-filters.
+CONTINUATIONS: dict[str, Any] = {
+    "with_sequels": True, "airing_status": [AIRING_STATUS_NOT_YET_AIRED], "airing_scope": AiringScope.MAIN.value,
+}
 
 
 class GenreGroup(BaseModel):
@@ -172,7 +184,8 @@ class MediaSearchFilters(BaseModel):
 class CatalogueSearchFilters(MediaSearchFilters):
     """The filters only the catalogue searches take, beyond the `MediaSearchFilters`
     every filtered search shares."""
-    upcoming_main: bool = False
+    # More than one main-story entry, or at most one (None filters nothing).
+    with_sequels: bool | None = None
     # The caller's own: a union of states, listed or not, and their own score for the row
     # with its rank among theirs (None filters nothing).
     rated: list[RatedState] | None = None
@@ -198,17 +211,24 @@ class ExtendedMediaSearchFilters(CatalogueSearchFilters):
 
     @model_validator(mode="before")
     @classmethod
-    def _fold_flat_genres(cls, data: Any) -> Any:
-        """A search token never expires, so a shared link may carry the flat
-        `genre_name` + `genre_mode` pair: it reads as one group. Left to `extra`, the pair
-        would be ignored and the link would lose its genre filter without a word. Here and
-        not on the search filters, so a carousel's strict params still reject the pair."""
-        if not isinstance(data, dict) or not ({"genre_name", "genre_mode"} & data.keys()):
+    def _fold_retired_params(cls, data: Any) -> Any:
+        """A search token never expires, so a shared link may carry a retired param. Left to
+        `extra`, it would be ignored and the link would lose its filter without a word. Here and
+        not on the search filters, so a carousel's strict params still reject it.
+
+        - The flat `genre_name` + `genre_mode` pair reads as one group.
+        - `upcoming_main` reads as `CONTINUATIONS`, taking the place of the link's statuses,
+          which the search ORs where the param narrowed them, so such a link widens to every
+          continuation; in the media view, which reads no scope, to every entry still to air
+          of an anime with sequels, side stories included."""
+        if not isinstance(data, dict):
             return data
         data = dict(data)
         names, mode = data.pop("genre_name", None), data.pop("genre_mode", None)
         if names and not data.get("genres"):
             data["genres"] = {"groups": [{"mode": mode or MatchMode.ALL, "include": names}]}
+        if data.pop("upcoming_main", None):
+            data |= CONTINUATIONS
         return data
 
 class MediaFilterValues(BaseModel):

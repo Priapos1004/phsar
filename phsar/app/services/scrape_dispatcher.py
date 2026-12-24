@@ -45,6 +45,7 @@ from app.models.genre import Genre
 from app.models.job import Job
 from app.models.media import (
     AIRING_STATUS_CURRENTLY_AIRING,
+    AIRING_STATUS_NOT_YET_AIRED,
     Media,
     MediaType,
     RelationType,
@@ -1192,7 +1193,8 @@ _EMBEDDING_TEXT_FIELDS = ("title", "name_eng", "name_jap", "other_names", "descr
 # Handled in the metadata bucket (NOT the volatile one) so a late correction
 # lands WITHOUT resetting the stability counter — a settled anime shouldn't drop
 # back to weekly polling over a duration typo. All None-guarded in the loop below
-# so a MAL omission never nulls a populated value. media_type, anime_season_name
+# so a MAL omission never nulls a populated value, save a season MAL withdrew
+# (`_withdrawn_on_mal`), cleared after the loop. media_type, anime_season_name
 # and aired_from are self-healed too but need special handling (enum coercion /
 # date parse) so they live outside this tuple. The translated enum columns need
 # none — extract_information already emits members — so they join it as listed.
@@ -1207,6 +1209,17 @@ _METADATA_NONTEXT_FIELDS = (
 # crash the savepoint on an existing row.
 _VALID_MEDIA_TYPES = frozenset(mt.value for mt in MediaType)
 _VALID_SEASON_NAMES = frozenset(s.value for s in SeasonType)
+
+
+def _withdrawn_on_mal(payload: dict) -> bool:
+    """MAL lists the media as not yet aired with neither a premiere date nor a season; while it
+    does, both clear ours past the None-guards (docs/features/jobs.md, "A date MAL withdraws
+    clears ours")."""
+    return (
+        payload.get("airing_status") == AIRING_STATUS_NOT_YET_AIRED
+        and payload.get("aired_from") is None
+        and payload.get("anime_season_name") is None
+    )
 
 
 def _jsonable(value: object) -> object:
@@ -1307,6 +1320,15 @@ async def _apply_metadata_diff(
     # (see _heal_enum). Feeds the reclassify step the sweep runs after the diffs.
     other_changed |= _heal_enum("media_type", MediaType, _VALID_MEDIA_TYPES)
     other_changed |= _heal_enum("anime_season_name", SeasonType, _VALID_SEASON_NAMES)
+
+    # The season goes with a withdrawn premiere date (`_withdrawn_on_mal`).
+    if _withdrawn_on_mal(payload):
+        for field in ("anime_season_name", "anime_season_year"):
+            current = getattr(media, field)
+            if current is not None:
+                _capture(field, current, None)
+                setattr(media, field, None)
+                other_changed = True
 
     if text_changed:
         # Same DELETE-then-INSERT discipline as anime-side regen: a new
@@ -1537,9 +1559,10 @@ def _apply_media_diff(
     # aired_to; aired_from was asymmetric and never corrected. Write it too —
     # but do NOT flip `changed`: a premiere-date correction is a rare
     # structural fix, not the volatile churn the stability counter tracks.
-    # None-guarded so a MAL omission never nulls a populated premiere date.
+    # None-guarded so a MAL omission never nulls a populated premiere date,
+    # except a date MAL withdrew from a media still unaired (`_withdrawn_on_mal`).
     new_aired_from = parse_mal_date(payload.get("aired_from"))
-    if new_aired_from is not None and media.aired_from != new_aired_from:
+    if (new_aired_from is not None or _withdrawn_on_mal(payload)) and media.aired_from != new_aired_from:
         _capture("aired_from", media.aired_from, new_aired_from)
         media.aired_from = new_aired_from
 

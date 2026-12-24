@@ -23,7 +23,6 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by, array
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from app.models.anime import Anime
 from app.models.genre import Genre
@@ -224,7 +223,7 @@ def _build_categorical_conditions(
     `for_anime=True` excludes `age_rating` and `airing_status` — those move
     to HAVING-clause aggregations in `apply_anime_having_filters` so the
     filter matches the card's derived display value (max age across media,
-    priority-collapsed airing status) instead of the any-media WHERE
+    the airing status and its upcoming flag) instead of the any-media WHERE
     semantics that media-view search uses.
     """
     conditions = []
@@ -393,28 +392,17 @@ def _genre_match(key, carried, genres: GenreFilter):
 
 MAIN_STORY = Media.relation_type.in_(MAIN_STORY_RELATIONS)
 
-# A main-story media not aired yet: what `_announced_keys` counts as an announcement and
-# what `upcoming_main` keeps, which "closest to release" needs to agree.
+# A main-story media not aired yet: what `_announced_keys` counts as an announcement.
 ANNOUNCED_MAIN_STORY = MAIN_STORY & (Media.airing_status == AIRING_STATUS_NOT_YET_AIRED)
 
 
-def upcoming_main_media():
-    """The media is an announced main-story entry of an anime that has aired content:
-    `upcoming_main` at the media grain, and the anime grain keeps the anime holding
-    one. Why main story only, unlike the card's `has_upcoming`
-    (`anime_search_service._compute_airing_status`): docs/features/search.md.
-
-    Aired content is the card's Currently/Finished pair, not `Media.is_rateable`, so
-    the two agree on any other status."""
-    aired = aliased(Media)
-    return and_(
-        ANNOUNCED_MAIN_STORY,
-        Media.anime_id.in_(
-            select(aired.anime_id).where(
-                aired.airing_status.in_((AIRING_STATUS_CURRENTLY_AIRING, AIRING_STATUS_FINISHED_AIRING))
-            )
-        ),
-    )
+def with_sequels(key, value: bool) -> ColumnElement[bool]:
+    """`key` (an anime id, or a media's `anime_id`) belongs to an anime with more than one
+    main-story entry, or, with `value` false, to one with at most one
+    (docs/features/search.md#anime-view-filters). One non-correlated pass, so both grains
+    share it."""
+    several = select(Media.anime_id).where(MAIN_STORY).group_by(Media.anime_id).having(func.count() > 1)
+    return key.in_(several) if value else key.not_in(several)
 
 
 def apply_anime_pre_filters(stmt, filters: CatalogueSearchFilters):
@@ -456,8 +444,8 @@ def apply_anime_pre_filters(stmt, filters: CatalogueSearchFilters):
     if filters.top_percent is not None:
         stmt = stmt.where(Anime.id.in_(_top_percent_ids(filters.top_percent, per_anime=True)))
 
-    if filters.upcoming_main:
-        stmt = stmt.where(Anime.id.in_(select(Media.anime_id).where(upcoming_main_media())))
+    if filters.with_sequels is not None:
+        stmt = stmt.where(with_sequels(Anime.id, filters.with_sequels))
 
     return stmt
 
@@ -495,8 +483,9 @@ def apply_anime_having_filters(stmt, filters: MediaSearchFilters, agg_columns: d
         tiers = [AGE_RATING_TIERS[rating] for rating in filters.age_rating]
         conditions.append(func.max(Media.age_rating_numeric).in_(tiers))
 
-    # Airing-status filter: `_compute_airing_status`'s ladder in SQL
-    # (docs/features/search.md#anime-view-filters).
+    # Airing-status filter: the card's status and its upcoming flag in SQL
+    # (`_compute_airing_status`, docs/features/search.md#anime-view-filters). An unknown
+    # status matches nothing.
     if filters.airing_status:
         main = filters.airing_scope == AiringScope.MAIN
 
@@ -504,13 +493,13 @@ def apply_anime_having_filters(stmt, filters: MediaSearchFilters, agg_columns: d
             held = Media.airing_status == status
             return func.bool_or(held & MAIN_STORY if main else held)
 
-        status = case(
-            (has(AIRING_STATUS_CURRENTLY_AIRING), AIRING_STATUS_CURRENTLY_AIRING),
-            (has(AIRING_STATUS_FINISHED_AIRING), AIRING_STATUS_FINISHED_AIRING),
-            (has(AIRING_STATUS_NOT_YET_AIRED), AIRING_STATUS_NOT_YET_AIRED),
-            else_=None,
-        )
-        conditions.append(status.in_(filters.airing_status))
+        airing = has(AIRING_STATUS_CURRENTLY_AIRING)
+        reads = {
+            AIRING_STATUS_CURRENTLY_AIRING: airing,
+            AIRING_STATUS_FINISHED_AIRING: ~airing & has(AIRING_STATUS_FINISHED_AIRING),
+            AIRING_STATUS_NOT_YET_AIRED: has(AIRING_STATUS_NOT_YET_AIRED),
+        }
+        conditions.append(or_(*(reads.get(s, false()) for s in filters.airing_status)))
 
     if conditions:
         stmt = stmt.having(and_(*conditions))

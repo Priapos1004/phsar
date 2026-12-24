@@ -16,7 +16,7 @@ VALID_FILTER_PAYLOAD = {
 
 # Optional, so a token minted without them verifies to their defaults.
 OPTIONAL_FILTERS = {
-    "top_percent": 20, "studio_mode": "all", "airing_scope": "main", "upcoming_main": True,
+    "top_percent": 20, "studio_mode": "all", "airing_scope": "main", "with_sequels": True,
     "rated": ["in_progress", "main"], "watchlisted": False, "sort": "your_rating", "sort_dir": "asc",
 }
 
@@ -170,7 +170,7 @@ async def test_token_without_the_optional_filters_reads_their_defaults(client, u
     """An earlier link still opens, and searches as it did."""
     data = await _round_trip(client, user_auth_headers, VALID_FILTER_PAYLOAD)
     assert {key: data[key] for key in OPTIONAL_FILTERS} == {
-        "top_percent": None, "studio_mode": "any", "airing_scope": "all", "upcoming_main": False,
+        "top_percent": None, "studio_mode": "any", "airing_scope": "all", "with_sequels": None,
         "rated": None, "watchlisted": None, "sort": None, "sort_dir": None,
     }
 
@@ -190,6 +190,23 @@ async def test_a_flat_genre_token_reads_as_one_group(client, user_auth_headers, 
     data = resp.json()
     assert data["genres"] == genres
     assert "genre_name" not in data and "genre_mode" not in data
+
+
+@pytest.mark.parametrize(("legacy", "read"), [
+    ({"upcoming_main": True, "airing_status": ["Finished Airing"]},
+     {"with_sequels": True, "airing_status": ["Not yet aired"], "airing_scope": "main"}),
+    ({"upcoming_main": False, "airing_status": ["Finished Airing"]},
+     {"with_sequels": None, "airing_status": ["Finished Airing"], "airing_scope": "all"}),
+], ids=["on", "off"])
+async def test_an_upcoming_main_token_reads_as_the_continuations(client, user_auth_headers, legacy, read):
+    """A link carrying the retired param still keeps the continuations, widened past the
+    statuses it carries, rather than dropping the filter without a word."""
+    token = create_url_token({"query": "spy", **legacy})
+    resp = await client.get("/filters/verify-token", params={"token": token}, headers=user_auth_headers)
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert {key: data[key] for key in read} == read
+    assert "upcoming_main" not in data
 
 
 async def test_token_rejects_a_genre_list_over_the_cap(client, user_auth_headers):

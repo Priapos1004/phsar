@@ -55,10 +55,10 @@ def _compute_airing_status(statuses: list[str]) -> tuple[str, bool]:
     """Compute a single airing status from a list of per-media statuses.
     Returns (primary_status, has_upcoming).
 
-    The priority Currently → Finished → Not yet aired is also reproduced in
-    SQL by `apply_anime_having_filters` so anime-view search filtering
-    matches the card the user sees under the default `all` `AiringScope`.
-    Keep these two sites in sync."""
+    `apply_anime_having_filters` reads the same in SQL
+    (docs/features/search.md#anime-view-filters), so under the default `all`
+    `AiringScope` the anime-view filter matches the card. Keep these two sites
+    in sync."""
     has_current = AIRING_STATUS_CURRENTLY_AIRING in statuses
     has_finished = AIRING_STATUS_FINISHED_AIRING in statuses
     has_upcoming = AIRING_STATUS_NOT_YET_AIRED in statuses
