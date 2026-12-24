@@ -6,6 +6,9 @@
 	//
 	// A tile's ring, outline or hover scale draws outside it and the scroller clips every side,
 	// so the track pads it and the scroller cancels that sideways (`-mx-1`, `scroll-px-1` for snapping).
+	//
+	// The scroller is `relative` so it clips a tile's absolute parts too: an `sr-only` label with
+	// no positioned ancestor in its tile would otherwise escape it and widen the whole page.
 	import type { Snippet } from 'svelte';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -50,7 +53,7 @@
 </script>
 
 <div class="relative">
-	<div bind:this={scroller} onscroll={updateArrows} class="-mx-1 overflow-x-auto snap-x snap-mandatory scroll-px-1 no-scrollbar">
+	<div bind:this={scroller} onscroll={updateArrows} class="relative -mx-1 overflow-x-auto snap-x snap-mandatory scroll-px-1 no-scrollbar">
 		<div bind:this={track} class={cn('flex w-max px-1 pt-1 pb-2', trackClass)}>
 			{@render children()}
 		</div>
