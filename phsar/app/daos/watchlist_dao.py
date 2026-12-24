@@ -14,12 +14,11 @@ from app.daos.media_projections import (
     media_studio_names,
 )
 from app.daos.rating_dao import rating_of
-from app.daos.search_filters import SEASON_KEY
+from app.daos.search_filters import AWAITED_STORY, MAIN_STORY, SEASON_KEY
 from app.models.anime import Anime
 from app.models.media import (
     AIRING_STATUS_CURRENTLY_AIRING,
     AIRING_STATUS_NOT_YET_AIRED,
-    MAIN_STORY_RELATIONS,
     Media,
 )
 from app.models.ratings import Ratings, WatchStatus
@@ -50,8 +49,10 @@ def franchise_signals(anime_id_scope, user_id: int):
 
     The scopes are deliberate:
 
-    - **Main story only** (`MAIN_STORY_RELATIONS`) — an upcoming OVA, movie or recap
-      is not a season you wait for, so it must not park the whole franchise.
+    - **Main story only** (`AWAITED_STORY`) — an upcoming OVA, movie or recap is not a
+      season you wait for, so it must not park the whole franchise. Nor does an unstarted
+      retelling (docs/features/readiness.md, "The verdict"), unless the user listed it, on
+      any list: the client sees only the lists shown.
     - **Airing ignores media the user dropped.** If they bailed on the season that is
       airing, they are not waiting for it. `IS DISTINCT FROM` rather than `!=` so an
       unrated media (NULL) still counts as blocking. The upcoming half needs no such
@@ -79,7 +80,8 @@ def franchise_signals(anime_id_scope, user_id: int):
         .outerjoin(Ratings, rating_of(user_id))
         .where(
             Media.anime_id.in_(anime_id_scope),
-            Media.relation_type.in_(MAIN_STORY_RELATIONS),
+            MAIN_STORY,
+            AWAITED_STORY | Media.id.in_(select(Watchlist.media_id).where(Watchlist.user_id == user_id)),
         )
         .group_by(Media.anime_id)
         .subquery()

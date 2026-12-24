@@ -15,6 +15,7 @@ from sqlalchemy import (
     cast,
     desc,
     distinct,
+    exists,
     false,
     func,
     or_,
@@ -23,6 +24,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by, array
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.models.anime import Anime
 from app.models.genre import Genre
@@ -37,9 +39,11 @@ from app.models.media import (
     SEASONS_IN_ORDER,
     Media,
     MediaType,
+    RelationType,
     SeasonType,
 )
 from app.models.media_genre import MediaGenre
+from app.models.media_relation_edges import MediaRelationEdges
 from app.models.media_search import MediaSearch
 from app.models.media_studio import MediaStudio
 from app.models.studio import Studio
@@ -394,6 +398,37 @@ MAIN_STORY = Media.relation_type.in_(MAIN_STORY_RELATIONS)
 
 # A main-story media not aired yet: what `_announced_keys` counts as an announcement.
 ANNOUNCED_MAIN_STORY = MAIN_STORY & (Media.airing_status == AIRING_STATUS_NOT_YET_AIRED)
+
+
+def _unstarted_retelling() -> ColumnElement[bool]:
+    """The unstarted retellings of docs/features/readiness.md, "The verdict", their links read off
+    both ends (docs/features/relations.md, "Pass 1 — capture").
+
+    An uncorrelated `IN` finds the few there are once per query. As an `EXISTS` on each row, the
+    planner prices it over every media, enough to JIT-compile a catalogue-wide query for longer
+    than it runs."""
+    retelling, prequel = aliased(Media), aliased(Media)
+
+    def link(mal_id, relation: str):
+        return func.jsonb_build_array(func.jsonb_build_array(mal_id, relation))
+
+    premiered = exists().where(
+        prequel.anime_id == retelling.anime_id,
+        prequel.airing_status != AIRING_STATUS_NOT_YET_AIRED,
+        MediaRelationEdges.media_id.in_((retelling.id, prequel.id)),
+        MediaRelationEdges.edges.contains(link(prequel.mal_id, "prequel"))
+        | MediaRelationEdges.edges.contains(link(retelling.mal_id, "sequel")),
+    )
+    return Media.id.in_(select(retelling.id).where(
+        retelling.relation_type == RelationType.AlternativeVersion,
+        retelling.airing_status == AIRING_STATUS_NOT_YET_AIRED,
+        ~premiered,
+    ))
+
+
+# F of docs/features/readiness.md, "The verdict", less any unstarted retelling the user listed, which
+# each reader adds back. Derived rather than stored, since the rows it reads each change on their own.
+AWAITED_STORY = MAIN_STORY & ~_unstarted_retelling()
 
 
 def with_sequels(key, value: bool) -> ColumnElement[bool]:

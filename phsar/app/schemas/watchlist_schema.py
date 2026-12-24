@@ -100,8 +100,8 @@ class WatchlistItem(BaseModel):
     airing_status: str
     watch_status: str | None
     # Per-anime, not per-entry: is anything airing now, and the earliest announced
-    # season as a sortable `year * 10 + season rank` (None when nothing upcoming is
-    # dated). The client compares that key against the one it builds for next season.
+    # season the franchise waits for, as a sortable `year * 10 + season rank` (None when
+    # none is dated). The client compares that key against the one it builds for next season.
     franchise_airing: bool
     franchise_upcoming_key: int | None
     # Per-media genres, studios and source so the Statistics subtab can tally its

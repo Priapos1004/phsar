@@ -9,17 +9,20 @@ import { ratedStates } from '#lib/stores/ratingCoverage.ts';
 import { spoilerVisibility } from '#lib/stores/spoilerVisibility.ts';
 import { userSettings } from '#lib/stores/userSettings.ts';
 import * as cls from '#lib/styles/classes.ts';
-import type { AnimeSearchResult, MediaSearchResult, Recommendation } from '#lib/types/api.ts';
+import type { AnimeSearchResult, MediaSearchResult } from '#lib/types/api.ts';
 import type { SortKey } from '#lib/utils/search.ts';
+import { recommendation } from './fixtures/recommendation.ts';
+import { animeHit, mediaHit } from './fixtures/searchResults.ts';
+import { settings } from './fixtures/userSettings.ts';
 
-const base = { uuid: 'm1', title: 'Sequel', name_eng: null, name_jap: null, cover_image: 'https://x.test/c.jpg' };
-const media = { ...base, score: 8, scored_by: 10, is_rated: false } as unknown as MediaSearchResult;
-const anime = { ...base, avg_score: 8, avg_scored_by: 10, media_types: [] } as unknown as AnimeSearchResult;
+const base = { uuid: 'm1', title: 'Sequel', cover_image: 'https://x.test/c.jpg' };
+const media = mediaHit({ ...base, score: 8, scored_by: 10 });
+const anime = animeHit({ ...base, avg_score: 8, avg_scored_by: 10 });
 const tile = (row: AnimeSearchResult | MediaSearchResult, sort: SortKey | null = null) =>
 	render(PosterCard, { props: { row, href: '/x', sort } });
 
 beforeEach(() => {
-	userSettings.set({ theme: 'default', name_language: 'english', default_search_view: 'anime', rating_step: '0.5', spoiler_level: 'blur', recommend_hot: 'all' });
+	userSettings.set(settings({ spoiler_level: 'blur' }));
 	spoilerVisibility.set({ visible_media_uuids: [] });
 	ratedStates.set(new Map());
 });
@@ -37,20 +40,17 @@ describe('PosterCard', () => {
 	});
 
 	it("reads a ranked anime's header and lines, and nothing for an unranked one", () => {
-		const recommendation: Recommendation = {
-			verdict: 'recommended',
-			held: false,
-			hot: [],
+		const ranked = recommendation({
 			lines: [
 				{ concept: 'watchlist', family: 'list', multiplier: 3.9, timing: null, priority: 3, list_name: 'Isekai', listed_ago: 10 },
 				{ concept: 'genre', family: 'taste', multiplier: 2.2, timing: null, genres: ['Isekai'] },
 				{ concept: 'galaxy', family: 'taste', multiplier: 1.95, timing: null, sector: 'Fantasy', region: 'Reborn' },
 			],
-		};
-		tile({ ...anime, recommendation } as AnimeSearchResult);
+		});
+		tile({ ...anime, recommendation: ranked });
 		expect(screen.getByText('Recommended because: Genre, Galaxy, Watchlist')).toBeInTheDocument();
 		cleanup();
-		tile({ ...anime, recommendation: null } as AnimeSearchResult);
+		tile({ ...anime, recommendation: null });
 		expect(screen.queryByText(/Recommended because/)).not.toBeInTheDocument();
 	});
 
@@ -60,7 +60,7 @@ describe('PosterCard', () => {
 	});
 
 	it('bands the footer of a tile whose latest-aired line is about a season airing now, and no other', () => {
-		const aired = (place: object) => tile({ ...anime, ...place } as AnimeSearchResult, 'aired');
+		const aired = (place: Partial<AnimeSearchResult>) => tile({ ...anime, ...place }, 'aired');
 		aired({ airing_now: true });
 		expect(screen.getByText('Airing').parentElement).toHaveClass(cls.airingBadge.airing);
 		cleanup();
@@ -71,7 +71,7 @@ describe('PosterCard', () => {
 	it('leaves the band off under a metal coverage tier, and keeps it under the base tier', () => {
 		const airing = (state: 'main' | 'all' | 'in_progress') => {
 			ratedStates.set(new Map([['m1', state]]));
-			tile({ ...anime, airing_now: true } as AnimeSearchResult, 'aired');
+			tile({ ...anime, airing_now: true }, 'aired');
 			const footer = screen.getByText('Airing').parentElement;
 			cleanup();
 			return footer;

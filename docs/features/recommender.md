@@ -56,6 +56,8 @@ and is one of:
 - listed with an aired media, whatever its state: the list is explicit intent, a planned
   rewatch included.
 
+A media has aired once MAL's status says so and its air date, when it has one, has come.
+
 **A past moment reads each media as it stood then**: its latest status in the log before that
 moment, so a show paused then and finished since was a continuation then.
 
@@ -63,8 +65,9 @@ Finished, unlisted anime are not ranked: complete rewatches are too hard to pred
 of one is still a run, weighed nowhere, so every clock of runs since a value was picked sees it.
 
 **Readiness gates them.** A candidate takes the [readiness](readiness.md) verdict: over what
-the user listed of it, on every list, once some of that has aired; otherwise over its whole
-main story as though it were listed — so an airing season or one due next season makes it hot.
+the user listed of it, on every list, once some of that has aired; otherwise over readiness's
+[F](readiness.md#the-verdict) as though it were listed — so an airing season or one due next
+season makes it hot.
 A list holding only an unannounced sequel commits to nothing yet, so the season the user has
 left can read ready here where the watchlist reads Waiting. A `waiting` anime — nothing to
 watch until a sequel lands — is never a candidate, nor is a `hot` one with nothing to start

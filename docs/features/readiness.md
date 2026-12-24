@@ -52,13 +52,14 @@ slot; treating it as imminent is the safe read.
 
 **Only main-story media can block** — an upcoming OVA, movie or recap is not a season
 you wait for. Two hand-kept twins carry the set: `MAIN_RELATIONS` on the client and
-`MAIN_STORY_RELATIONS` in the backend, which filters the franchise columns. It is the
-same set the spoiler frontier anchors on, see [spoilers](spoilers.md).
+`MAIN_STORY_RELATIONS` in the backend, which the franchise columns narrow to
+[F](#the-verdict). The whole set is what the spoiler frontier anchors on, see
+[spoilers](spoilers.md).
 
 **Unless W holds no main story at all**, in which case the side content you did list
 governs it — otherwise an anime whose single listed entry is an airing OVA passes on a
-technicality and reads ready while that entry is still going out. W only: F is the whole
-franchise and always has a main story, so the franchise columns never fall back.
+technicality and reads ready while that entry is still going out. W only: F always has a
+main story, so the franchise columns never fall back.
 
 The main-story rule carries further than it first looks, because the classifier files a
 franchise's separate continuities as side stories too (see [relations](relations.md)). An
@@ -69,8 +70,15 @@ and there is nothing to wait for.
 ## The verdict
 
 Let **W** be the user's watchlisted media for one anime **on the lists shown** (USER_FLOWS
-§9.2), **F** the anime's whole main story — including media they never listed. W narrows
-with the Lists chips and F never does, which is what the scoping rule below turns on.
+§9.2), **F** the anime's main story — including media they never listed, but no unstarted
+retelling among those. W narrows with the Lists chips and F never does, which is what the
+scoping rule below turns on.
+
+**An unstarted retelling** is an announced alternative version with no prequel in the same
+anime that has premiered, such as a remake's first season. The original doesn't lead into it,
+so there is nothing to wait for. It counts like any season once MAL's status says it has
+premiered, or once the user lists it, on whichever list; a later season counts once the one
+before it has premiered.
 
 **A — is there something to watch?**
 
@@ -122,7 +130,7 @@ Two limits worth knowing:
 - An open-ended show has no episode count, so `total_watch_time` is null and it never
   clears the threshold. Harmless — it is airing, so it is blocked anyway.
 - An anime here is the **whole franchise**, so B2 is aggressive on the large ones: any
-  new entry blocks every selection, and this exemption is what rescues them.
+  new entry in F blocks every selection, and this exemption is what rescues them.
 
 ## What the two grains show
 
@@ -172,7 +180,7 @@ The franchise pair is the only part of the projection that reads media **outside
 user's watchlist, which is what makes B2 possible — no entry row can carry the status
 of a sequel that was never listed.
 
-`franchise_upcoming_key` is the franchise's earliest announced season as a sortable
+`franchise_upcoming_key` is F's earliest announced season as a sortable
 `year * 10 + rank` integer. The client builds the same key for next season and
 compares, which keeps the moving boundary in one place instead of pushing a cutoff
 into SQL. No import spans Python and TypeScript, so the encoding is held together only

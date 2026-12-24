@@ -4,7 +4,8 @@ import BrowseCarousel from '#lib/components/BrowseCarousel.svelte';
 import { api } from '#lib/api.ts';
 import { carouselResults, clearBrowseRows, clearSectionRows } from '#lib/stores/browseRows.ts';
 import { NO_REFINEMENT } from '#lib/stores/browseRefinements.ts';
-import type { AnimeSearchResult, BrowseCarousel as Carousel } from '#lib/types/api.ts';
+import type { BrowseCarousel as Carousel } from '#lib/types/api.ts';
+import { animeHit } from './fixtures/searchResults.ts';
 
 const continuations: Carousel = {
 	key: 'announced-continuations',
@@ -15,6 +16,8 @@ const continuations: Carousel = {
 	filter_sets: [],
 	page: 'news',
 };
+
+const hit = animeHit({ uuid: 'abc-123', title: 'Hit' });
 
 // The row cache outlives a test, so a later test of the same row would read it, not fetch.
 afterEach(() => {
@@ -69,8 +72,7 @@ describe('BrowseCarousel', () => {
 	});
 
 	it("links a home row's tiles back to home", async () => {
-		const hit = { uuid: 'abc-123', title: 'Hit', name_eng: null, name_jap: null, media_types: [] };
-		vi.spyOn(api, 'get').mockResolvedValue([hit as unknown as AnimeSearchResult]);
+		vi.spyOn(api, 'get').mockResolvedValue([hit]);
 		const lucky: Carousel = { ...continuations, key: 'lucky-find', page: 'home' };
 		render(BrowseCarousel, { props: { carousel: lucky, isGuest: false } });
 		await waitFor(() => expect(screen.getByRole('link', { name: /Hit/ })).toHaveAttribute(
@@ -110,8 +112,7 @@ describe('BrowseCarousel', () => {
 	});
 
 	it('widens a Top 50% row with too few anime to Top 75%, asking for enough to tell', async () => {
-		const hit = { uuid: 'abc-123', title: 'Hit', name_eng: null, name_jap: null, media_types: [] };
-		const get = vi.spyOn(api, 'get').mockResolvedValue([hit as unknown as AnimeSearchResult]);
+		const get = vi.spyOn(api, 'get').mockResolvedValue([hit]);
 		render(BrowseCarousel, { props: { carousel: dragons, isGuest: false } });
 		await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
 		expect(asked(get)).toEqual([['50', '35'], ['75', '25']]);
@@ -129,8 +130,7 @@ describe('BrowseCarousel', () => {
 
 	// A return to the page: the row is in hand, so it renders at its final height at once.
 	it('shows a row already in hand on its first render, without a skeleton', async () => {
-		const hit = { uuid: 'abc-123', title: 'Hit', name_eng: null, name_jap: null, media_types: [] };
-		vi.spyOn(api, 'get').mockResolvedValue([hit as unknown as AnimeSearchResult]);
+		vi.spyOn(api, 'get').mockResolvedValue([hit]);
 		render(BrowseCarousel, { props: { carousel: continuations, isGuest: false } }).unmount();
 		await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
 		await new Promise((resolve) => setTimeout(resolve, 0));

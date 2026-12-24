@@ -2,17 +2,11 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import { userSettings } from '#lib/stores/userSettings.ts';
 import SpoilerGuardTest from './SpoilerGuardTest.svelte';
+import { settings } from './fixtures/userSettings.ts';
 
 // Helper to set spoiler level before render
 function setSettings(spoiler_level: 'off' | 'blur' | 'hide') {
-	userSettings.set({
-		theme: 'default',
-		name_language: 'english',
-		default_search_view: 'anime',
-		rating_step: '0.5',
-		spoiler_level,
-		recommend_hot: 'all',
-	});
+	userSettings.set(settings({ spoiler_level }));
 }
 
 beforeEach(() => {

@@ -276,9 +276,9 @@ def _build_adjacency(
     edges: list[tuple[int, int, str]],
     valid_ids: set[int],
 ) -> dict[int, list[tuple[int, str]]]:
-    # Undirected adjacency: MAL relations are reciprocal across the pair
-    # (A → Sequel → B implies B → Prequel → A) so either direction
-    # counts for classifier traversal.
+    # Undirected adjacency: either direction counts for classifier traversal,
+    # since MAL may store a link on one end only (docs/features/relations.md,
+    # "Pass 1 — capture").
     #
     # Edges with at least one endpoint outside `valid_ids` are dropped
     # defensively. Sidecars persist all observed MAL edges including

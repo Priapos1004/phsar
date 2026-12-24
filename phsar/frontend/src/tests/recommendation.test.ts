@@ -12,6 +12,7 @@ import {
 	reasonRows,
 	wedges,
 } from '#lib/utils/recommendation.ts';
+import { recommendation } from './fixtures/recommendation.ts';
 
 const L = {
 	watchlist: { concept: 'watchlist', family: 'list', multiplier: 3.87, timing: null, priority: 3, list_name: 'Isekai', listed_ago: 10 },
@@ -22,13 +23,7 @@ const L = {
 	mal: { concept: 'mal', family: 'quality', multiplier: 0.53, timing: null, top_percent: 20 },
 } satisfies Record<string, RecommendationLine>;
 
-const rec = (lines: RecommendationLine[], over: Partial<Recommendation> = {}): Recommendation => ({
-	verdict: 'recommended',
-	held: false,
-	hot: [],
-	lines,
-	...over,
-});
+const rec = (lines: RecommendationLine[], over: Partial<Recommendation> = {}) => recommendation({ lines, ...over });
 
 // Stored strongest first, as the backend sends them.
 const tile = rec([L.watchlist, L.finale, L.genre, L.galaxy, L.mal, L.length]);

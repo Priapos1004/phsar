@@ -4,9 +4,10 @@ import pytest
 
 from app.models.anime import Anime
 from app.models.media import Media, RelationType, SeasonType
+from app.models.media_relation_edges import MediaRelationEdges
 from app.models.ratings import Ratings, WatchStatus
 from app.schemas.common_schema import BULK_MEDIA_LIMIT
-from tests._helpers import default_tag_uuid, make_user, media_kwargs
+from tests._helpers import default_tag_uuid, list_media, make_user, media_kwargs
 
 
 # NEGATIVE mal_ids so fixtures can't collide with the dev DB's real catalog on the
@@ -550,6 +551,72 @@ async def test_franchise_upcoming_key_takes_the_earliest_announced_season(
     ])
     item = await _watchlist_items(client, user_auth_headers, listed, db_session)
     assert item["franchise_upcoming_key"] == 2026 * 10 + 4  # Fall 2026, not Winter 2027
+
+
+@pytest.mark.parametrize(
+    ("prequel_status", "linked_from", "holds"),
+    [
+        # A remake's first entry: nothing the listed season leads into.
+        pytest.param(None, None, False, id="first-entry"),
+        # A later season of a retelling already out is one its watchers wait for, whichever
+        # end MAL stored the link on.
+        pytest.param("Finished Airing", "retelling", True, id="prequel-out"),
+        pytest.param("Currently Airing", "retelling", True, id="prequel-airing"),
+        pytest.param("Finished Airing", "prequel", True, id="link-on-the-prequel-alone"),
+        pytest.param("Not yet aired", "retelling", False, id="prequel-announced-too"),
+        # Another retelling that is out, but no prequel of this one.
+        pytest.param("Finished Airing", None, False, id="unlinked-retelling-out"),
+    ],
+)
+async def test_an_announced_retelling_counts_once_an_earlier_entry_is_out(
+    client, user_auth_headers, listed, db_session, prequel_status, linked_from, holds
+):
+    def retelling(mal_id, status, **kwargs):
+        return Media(**media_kwargs(
+            listed.anime_id, mal_id, title=f"Retelling {mal_id}", airing_status=status,
+            relation_type=RelationType.AlternativeVersion, **kwargs,
+        ))
+
+    announced = retelling(-64010, "Not yet aired", anime_season_name=SeasonType.Fall, anime_season_year=2026)
+    earlier = retelling(-64011, prequel_status) if prequel_status else None
+    second = Media(**media_kwargs(listed.anime_id, -64012, title="Listed S2"))
+    db_session.add_all([m for m in (announced, earlier, second) if m])
+    await db_session.flush()
+    edges = {
+        # As MAL links every remake to its original: only a prequel counts.
+        announced.id: [[listed.mal_id, "alternative_version"]],
+        # The original's own seasons: a prequel that is out, but not the retelling's.
+        listed.id: [[second.mal_id, "sequel"]], second.id: [[listed.mal_id, "prequel"]],
+    }
+    if linked_from == "retelling":
+        edges[announced.id].append([earlier.mal_id, "prequel"])
+    elif linked_from == "prequel":
+        edges[earlier.id] = [[announced.mal_id, "sequel"]]
+    db_session.add_all([MediaRelationEdges(media_id=m, edges=e) for m, e in edges.items()])
+
+    item = await _watchlist_items(client, user_auth_headers, listed, db_session)
+    assert item["franchise_upcoming_key"] == (2026 * 10 + 4 if holds else None)
+    # Only an announced entry is left out: one airing holds the franchise, a first one included.
+    assert item["franchise_airing"] is (prequel_status == "Currently Airing")
+
+
+async def test_an_announced_remake_counts_once_the_caller_lists_it(
+    client, user_auth_headers, admin_auth_headers, listed, db_session
+):
+    """Listing a remake means waiting for it, on whichever list. Why the column has to say so:
+    `test_franchise_airing_counts_media_the_user_watchlisted`."""
+    remake = Media(**media_kwargs(
+        listed.anime_id, -64013, title="Remake", airing_status="Not yet aired",
+        relation_type=RelationType.AlternativeVersion, anime_season_name=SeasonType.Fall, anime_season_year=2026,
+    ))
+    db_session.add(remake)
+    await db_session.flush()
+    await list_media(client, admin_auth_headers, remake.uuid)
+    assert (await _watchlist_items(client, user_auth_headers, listed, db_session))["franchise_upcoming_key"] is None
+
+    await list_media(client, user_auth_headers, remake.uuid)
+    item = await _watchlist_items(client, user_auth_headers, listed, db_session)
+    assert item["franchise_upcoming_key"] == 2026 * 10 + 4
 
 
 async def test_watch_status_is_the_callers_own(client, user_auth_headers, listed, db_session):

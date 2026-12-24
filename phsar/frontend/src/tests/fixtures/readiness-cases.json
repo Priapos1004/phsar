@@ -26,6 +26,11 @@
 		{ "label": "a listed season airing right now", "items": [{}, { "airing_status": "Currently Airing" }], "expected": "hot" },
 		{ "label": "a listed season due next season", "items": [{}, { "airing_status": "Not yet aired", "season": ["Fall", 2026] }], "expected": "hot" },
 		{
+			"label": "a listed remake due next season: listing it means waiting for it",
+			"items": [{}, { "airing_status": "Not yet aired", "season": ["Fall", 2026], "relation_type": "alternative_version" }],
+			"expected": "hot"
+		},
+		{
 			"label": "a listed season two seasons out does not block",
 			"items": [{}, { "airing_status": "Not yet aired", "season": ["Winter", 2027] }],
 			"expected": "ready"

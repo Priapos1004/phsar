@@ -21,8 +21,8 @@ import {
 	type GenreGroup,
 	type MediaSearchFilters,
 } from '#lib/utils/search.ts';
-import type { AnimeSearchResult, MediaSearchResult } from '#lib/types/api.ts';
 import { expectNoDateParsedFromString } from './fixtures/dates.ts';
+import { animeHit, mediaHit } from './fixtures/searchResults.ts';
 import { sliderGrid, thumbValue, toGrid } from '#lib/components/DoubleRangeSlider.svelte';
 import { api } from '#lib/api.ts';
 
@@ -399,12 +399,11 @@ describe('genre groups', () => {
 });
 
 describe('sortLine', () => {
-	const anime = {
+	const anime = animeHit({
 		avg_score: 8.42, avg_scored_by: 1_234_567, added_at: '2026-10-03T12:00:00Z',
 		score_top_percent: 12, sort_season: 'Winter 2030', your_rating: 7.333,
 		announced_at: '2026-10-09T12:00:00Z',
-	} as unknown as AnimeSearchResult;
-	const media = { ...anime, score: 6.1, scored_by: 900 } as unknown as MediaSearchResult;
+	});
 
 	it.each([
 		['top_rated', 'Top 12%'],
@@ -436,31 +435,29 @@ describe('sortLine', () => {
 		['airing', { airing_now: true }, 'Airing', true],
 		['announced', { airing_now: false }, 'Winter 2030', false],
 	] as const)('under latest aired, shows a %s row as its line names it', (_, place, text, airing) => {
-		expect(sortLine('aired', { ...anime, ...place } as AnimeSearchResult, 0.5, NOW)).toEqual({ text, airing });
+		expect(sortLine('aired', { ...anime, ...place }, 0.5, NOW)).toEqual({ text, airing });
 	});
 
 	it('shows no latest-aired line for a row without a place', () => {
-		expect(sortLine('aired', { ...anime, airing_now: false, sort_season: null } as AnimeSearchResult, 0.5, NOW)).toBeNull();
+		expect(sortLine('aired', { ...anime, airing_now: false, sort_season: null }, 0.5, NOW)).toBeNull();
 	});
 
 	// `sortLine` also holds `formatMonthDay`, which parses through `Date`: wrong on a calendar date.
 	it('never parses a finale date through Date', () => {
 		for (const airing_now of [false, true]) {
 			expectNoDateParsedFromString(() =>
-				sortLine('aired', { ...anime, finale_on: '2019-03-28', airing_now } as AnimeSearchResult, 0.5, NOW));
+				sortLine('aired', { ...anime, finale_on: '2019-03-28', airing_now }, 0.5, NOW));
 		}
 	});
 
 	it('reads the media grain its own score and votes', () => {
-		const row = { ...media } as Record<string, unknown>;
-		delete row.avg_score;
-		delete row.avg_scored_by;
-		expect(sortLine('score', row as unknown as MediaSearchResult, 0.5)?.text).toBe('6.1');
-		expect(sortLine('popularity', row as unknown as MediaSearchResult, 0.5)?.text).toBe('900 votes');
+		const media = mediaHit({ score: 6.1, scored_by: 900 });
+		expect(sortLine('score', media, 0.5)?.text).toBe('6.1');
+		expect(sortLine('popularity', media, 0.5)?.text).toBe('900 votes');
 	});
 
 	it('shows nothing where the row has no value for the order', () => {
-		const bare = { avg_score: null, avg_scored_by: 0, added_at: '2026-10-03T12:00:00Z' } as unknown as AnimeSearchResult;
+		const bare = animeHit();
 		expect(sortLine('top_rated', bare, 0.5)).toBeNull();
 		expect(sortLine('score', bare, 0.5)).toBeNull();
 		expect(sortLine('release', bare, 0.5)).toBeNull();
@@ -470,10 +467,10 @@ describe('sortLine', () => {
 });
 
 describe('unusualAnnouncedType', () => {
-	const franchise = (announced: string | null, types: [string, number][]) => ({
+	const franchise = (announced: string | null, types: [string, number][]) => animeHit({
 		announced_type: announced,
 		main_story_types: types.map(([media_type, count]) => ({ media_type, count })),
-	}) as unknown as AnimeSearchResult;
+	});
 
 	it('names a movie announced for a TV show', () => {
 		expect(unusualAnnouncedType(franchise('Movie', [['TV', 3], ['Movie', 1]]))).toBe('Movie');

@@ -4,14 +4,12 @@
 import { describe, it, expect } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import RecommendationDot from '#lib/components/RecommendationDot.svelte';
-import type { Recommendation } from '#lib/types/api.ts';
+import { recommendation } from './fixtures/recommendation.ts';
 
-const ranked: Recommendation = {
+const ranked = recommendation({
 	verdict: 'ranked',
-	held: false,
-	hot: [],
 	lines: [{ concept: 'mal', family: 'quality', multiplier: 1.4, timing: null, top_percent: 5 }],
-};
+});
 
 describe('RecommendationDot', () => {
 	it('reads a ranked anime’s header and lines on a filled dot', () => {

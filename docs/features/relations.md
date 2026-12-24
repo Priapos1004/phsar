@@ -17,7 +17,8 @@ and in the relation backfiller (per catalogue row).
 The BFS records relation **edges** without classifying them (see
 [scraping](scraping.md)). Edges persist unfiltered in the `media_relation_edges`
 sidecar, including targets outside the local catalogue, so a bridge edge activates
-later when the other side arrives.
+later when the other side arrives. MAL may store a link on one end only, so a reader
+checks both media's edges.
 
 `alternative_setting`, `character` and `adaptation` are dropped before capture.
 `alternative_setting` is MAL's explicit "different story, shared themes" — folding

@@ -61,7 +61,7 @@ export function isAvailable(item: WatchlistItem, now: Date = new Date()): boolea
  *
  * - **A** — is there something to watch?
  * - **B1** — nothing you listed is airing or imminent.
- * - **B2** — nothing in the wider franchise is, including media you never listed.
+ * - **B2** — nothing the wider franchise waits for is, including media you never listed.
  */
 export function animeStatus(items: WatchlistItem[], now: Date = new Date()): ReadyStatus {
 	// Classified once, carried with the entry. A parallel array indexed by callback

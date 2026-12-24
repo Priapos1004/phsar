@@ -23,8 +23,14 @@ from app.exceptions import DatabaseRestoredError, RecommenderRefreshStoppedError
 from app.models.anime import Anime
 from app.models.galaxy import GalaxyFit, GalaxyGroup, GalaxyStar
 from app.models.genre import Genre, GenreType
-from app.models.media import AIRING_STATUS_NOT_YET_AIRED, Media, SeasonType
+from app.models.media import (
+    AIRING_STATUS_NOT_YET_AIRED,
+    Media,
+    RelationType,
+    SeasonType,
+)
 from app.models.media_genre import MediaGenre
+from app.models.media_relation_edges import MediaRelationEdges
 from app.models.ratings import Ratings, WatchStatus
 from app.models.recommendation import (
     HotReason,
@@ -484,6 +490,7 @@ async def test_the_anime_page_reads_a_fresh_ranking_without_logging_the_row(worl
 @pytest.mark.parametrize(("case", "reason"), [
     ("off the map, finished", "off_map"),
     ("unaired, listed", "unaired"),
+    ("unaired past its date, listed", "unaired"),
     ("listed, finished", "waiting"),
     ("finished", "finished"),
     ("dropped", "dropped"),
@@ -499,6 +506,8 @@ async def test_an_anime_left_out_of_the_ranking_says_why(world, case, reason):
         await _on_map(db, a)
     if case.startswith("unaired"):
         await db.execute(update(Media).where(Media.id == m.id).values(airing_status=AIRING_STATUS_NOT_YET_AIRED))
+    if "past its date" in case:
+        await db.execute(update(Media).where(Media.id == m.id).values(aired_from=date(2020, 1, 1)))
     if "listed" in case:
         db.add(Watchlist(user_id=user.id, media_id=m.id, tag_id=tag.id, priority=2))
     status = {"finished": WatchStatus.completed, "dropped": WatchStatus.dropped, "on hold": WatchStatus.on_hold}
@@ -593,11 +602,15 @@ async def _added_genre(db, anime, media, monkeypatch):
     db.add(MediaGenre(media_id=media[0].id, genre_id=genre.id))
 
 
+async def _added_link(db, anime, media, monkeypatch):
+    db.add(MediaRelationEdges(media_id=media[0].id, edges=[[media[1].mal_id, "sequel"]]))
+
+
 async def _refit(db, anime, media, monkeypatch):
     await _on_map(db, anime[0])
 
 
-@pytest.mark.parametrize("change", [_added_media, _deleted_media, _updated_media, _added_genre, _refit])
+@pytest.mark.parametrize("change", [_added_media, _deleted_media, _updated_media, _added_genre, _added_link, _refit])
 async def test_the_catalogue_is_kept_until_a_row_it_is_built_from_changes(world, monkeypatch, change):
     """Every ranking reads one catalogue, built again only once a write moved what it was built
     from, and read-only, since every user shares it."""
@@ -609,6 +622,21 @@ async def test_the_catalogue_is_kept_until_a_row_it_is_built_from_changes(world,
     await change(db, anime, media, monkeypatch)
     await db.flush()
     assert await recommender_service.load_catalogue(db) is not kept
+
+
+async def test_the_catalogue_leaves_an_unstarted_retelling_out_of_the_awaited_story(world):
+    """What the query marks reaches the ranking: an announced remake is main story, but not in the
+    awaited one an unlisted anime is judged over."""
+    db, _, _, anime, media, _ = world
+    await _on_map(db, anime[0])
+    remake = Media(**media_kwargs(
+        anime[0].id, -92200, airing_status=AIRING_STATUS_NOT_YET_AIRED, relation_type=RelationType.AlternativeVersion))
+    db.add(remake)
+    await db.flush()
+    cat = await recommender_service.load_catalogue(db)
+    row = cat.row_of[anime[0].id]
+    assert cat.main[cat.position_of[remake.id]]
+    assert cat.awaited_of[row] == [cat.position_of[media[0].id]]
 
 
 def test_listings_follow_the_log():

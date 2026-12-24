@@ -601,7 +601,7 @@ export interface WatchlistItem {
 	airing_status: string;
 	watch_status: WatchStatus | null;
 	franchise_airing: boolean;
-	/** `year * 10 + season rank` of the franchise's earliest announced season. */
+	/** `year * 10 + season rank` of the earliest announced season the franchise waits for. */
 	franchise_upcoming_key: number | null;
 	genres: string[];
 	studios: string[];

@@ -40,13 +40,14 @@ def _key(season, year):
 
 
 def _media(media_id, anime_id, *, main=True, episodes=12, duration=1440, year=2024, season="Winter",
-           unaired=False, airing=False, aired_from=None, aired_to=None):
+           unaired=False, airing=False, aired_from=None, aired_to=None, awaited=None):
     return rc.MediaRow(
         media_id=media_id, anime_id=anime_id, mal_id=media_id, main=main, media_type="TV",
         episodes=episodes, duration_seconds=duration,
         total_watch_time=episodes * duration if episodes and duration else None,
         season_year=year, season_name=season, season_key=_key(season, year),
         aired_from=aired_from, aired_to=aired_to, unaired=unaired, airing=airing,
+        awaited=main if awaited is None else awaited,
     )
 
 
@@ -284,12 +285,43 @@ def test_the_hot_setting_leaves_out_hot_anime_and_waiting_ones_never_show():
 
 def test_a_listed_unaired_sequel_leaves_the_aired_season_a_candidate():
     """With only an unannounced sequel listed, the list commits to nothing yet, so the verdict
-    reads the main story like an unlisted anime's: the aired season left is ready, not
+    reads the awaited story like an unlisted anime's: the aired season left is ready, not
     Waiting on the sequel."""
     media = [_media(10, 1, year=2020), _media(11, 1, year=2021), _media(12, 1, unaired=True, year=None, season=None)]
     cat = _catalogue([_star(1, [0.0])], media)
     led = _ledger(cat, [_rating(10, T0 - 30 * DAY)], [rc.ListingRow(12, 1, T0 - DAY, None)])
     assert [t.anime_id for t in rc.rank(cat, led, T0).tiles] == [1]
+
+
+def test_an_unstarted_retelling_is_in_the_story_only_once_listed():
+    """An airing show with a remake due next season is hot for airing alone, so the level that
+    leaves a due season out still takes it. The user listing the remake makes it a season they
+    wait for, though a list with nothing aired is read over the awaited story. The second anime, a
+    sequel due, shows the level holds a due season back."""
+    media = [
+        _media(10, 1, year=2020), _media(11, 1, airing=True, aired_from=date(2026, 7, 1)),
+        _media(12, 1, unaired=True, year=2027, awaited=False),
+        _media(20, 2), _media(21, 2, unaired=True, year=2027),
+    ]
+    cat = _catalogue([_star(1, [0.0]), _star(2, [1.0])], media)
+
+    def read(listing):
+        return {t.anime_id: (t.hot, t.held) for t in rc.rank(cat, _ledger(cat, [], listing), T0, level="airing").tiles}
+
+    assert read([]) == {1: (("airing",), False), 2: (("soon",), True)}
+    assert read([rc.ListingRow(12, 1, T0 - DAY, None)])[1] == (("airing", "soon"), True)
+
+
+@pytest.mark.parametrize("awaited", [True, False], ids=["sequel", "remake"])
+def test_a_premiere_date_passed_while_unaired_starts_nothing(awaited):
+    """MAL can list an entry as not yet aired past its date. It is nothing to watch yet: whoever
+    finished the rest is offered nothing, listing it alone plans nothing, and picking the anime
+    fresh doesn't commit to it."""
+    media = [_media(10, 1, year=2020), _media(11, 1, unaired=True, year=2026, aired_from=date(2026, 9, 1), awaited=awaited)]
+    cat = _catalogue([_star(1, [0.0])], media)
+    assert rc.rank(cat, _ledger(cat, [_rating(10, T0 - 30 * DAY)]), T0).tiles == []
+    assert not rc.state(cat, T0, *NO_RATINGS, np.array([cat.position_of[11]])).planned[0]
+    assert rc.state(cat, T0, *NO_RATINGS).hours[0] == cat.hours[cat.position_of[10]]
 
 
 def test_each_hot_level_admits_a_subset_of_the_one_before():
@@ -779,21 +811,24 @@ def test_a_past_moment_finds_the_candidates_now_would():
     """A past moment tells waiting apart through the catalogue's answer for an untouched star,
     and must find what judging each candidate whole finds: an untouched airing season with its
     sequel announced waits; a started franchise and a listed rewatch wait on their statuses and
-    their list, which the kept answer, read off the main story alone, would not see."""
+    their list, which the kept answer, read off the awaited story alone, would not see, and neither
+    would it see a listed remake with nothing out."""
     media = [
         _media(10, 1, airing=True, aired_from=date(2026, 7, 13)), _media(11, 1, unaired=True, year=2027),
         _media(20, 2),
         _media(30, 3), _media(31, 3, airing=True, aired_from=date(2026, 7, 13)), _media(32, 3, unaired=True, year=2027),
         _media(40, 4), _media(41, 4, unaired=True, year=2027),
+        _media(50, 5, airing=True, aired_from=date(2026, 5, 1)),
+        _media(51, 5, unaired=True, year=2027, awaited=False),
     ]
-    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4)], media)
-    listing = [rc.ListingRow(40, 1, T0 - 50 * DAY, None), rc.ListingRow(41, 1, T0 - 50 * DAY, None)]
+    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4, 5)], media)
+    listing = [rc.ListingRow(m, 1, T0 - 50 * DAY, None) for m in (40, 41, 51)]
     led = _ledger(cat, [_rating(30, T0 - 40 * DAY), _rating(40, T0 - 60 * DAY)], listing)
     for t in (T0 - 30 * DAY, T0 - 120 * DAY, T0):
         past = rc._moment(cat, led, t, None, {None: 0}, now=False)
         assert past.C.tolist() == rc._moment(cat, led, t, None, {None: 0}, now=True).C.tolist(), t
     assert [int(cat.anime_id[r]) for r in past.C] == [2]
-    assert cat.waits.tolist() == [True, False, False, False]
+    assert cat.waits.tolist() == [True, False, False, False, False]
 
 
 def test_an_untouched_star_waits_alike_in_every_season():
@@ -806,7 +841,7 @@ def test_an_untouched_star_waits_alike_in_every_season():
     cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4, 5)], media)
     for next_key in (0, _key("Spring", 2026), _key("Summer", 2026), _key("Fall", 2026), _key("Winter", 2028)):
         assert cat.waits.tolist() == [
-            not rc.something_to_watch([cat.ready[p] for p in ps], next_key) for ps in cat.main_of
+            not rc.something_to_watch([cat.ready[p] for p in ps], next_key) for ps in cat.awaited_of
         ], next_key
     assert cat.waits.tolist() == [True, True, True, False, False]
 
