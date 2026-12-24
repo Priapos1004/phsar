@@ -480,6 +480,7 @@ phsar/
 │   │       ├── admin-jobs-poll.test.ts
 │   │       ├── api-download.test.ts
 │   │       ├── api.test.ts
+│   │       ├── app-html.test.ts
 │   │       ├── arm.svelte.test.ts
 │   │       ├── attribute-aggregate.test.ts
 │   │       ├── attribute-detail-bars.test.ts

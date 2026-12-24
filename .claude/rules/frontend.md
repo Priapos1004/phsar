@@ -33,6 +33,10 @@ paths: "phsar/frontend/**"
   the build and leaves `dependencies` external, and the image ships no `node_modules`,
   so a package under `dependencies` passes the build and fails in the container: at
   startup, or only on the pages that load it. `dev-dependencies.test.ts` holds this.
+- **An inline script carries the nonce**: one written into `app.html` takes
+  `nonce="%sveltekit.nonce%"`. The content security policy in `vite.config.ts` blocks any
+  other inline script, `eval` and scripts from another host, and says so only in the
+  browser console. `app-html.test.ts` holds the nonce.
 
 ## An animated `color-mix()` can vanish from the production bundle
 
