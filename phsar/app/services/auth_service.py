@@ -115,9 +115,12 @@ async def authenticate(username: str, password: str, db: AsyncSession):
 
 
 async def delete_account(user: Users, password: str, db: AsyncSession) -> None:
-    """Delete user account after verifying password. DB cascades handle related data."""
+    """Delete user account after verifying password. The ORM and DB cascades take the related data."""
     if not await _verify_password(password, user.hashed_password):
         raise InvalidPasswordError()
+    # The delete reaches the ratings before the user, the reverse of a save's order: without the
+    # lock first, the two deadlock.
+    await user_dao.lock(db, user.id)
     await user_dao.delete(db, user)
     await db.commit()
 

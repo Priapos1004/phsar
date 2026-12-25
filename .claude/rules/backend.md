@@ -123,6 +123,22 @@ allowlist a new closed-set route joins.
 `set_` and raw SQL sets it by hand. The recommender's catalogue cache keys on these stamps
 (`RecommendationDAO.catalogue_key`): a write that skips one can serve every user a stale catalogue.
 
+## A user's writes queue
+
+Code that writes a user's ratings, or a row that goes with them (a note's vector, say, or the
+spoiler cache), calls `UserDAO.lock` before it reads the ratings it decides on, and builds its answer
+before the commit that releases it. Otherwise two writes at the same moment, from a double click,
+two tabs or a background pass, act on the same old read: one ends in a 500, or stores the older
+state over the newer one without an error. Deleting the account takes the lock too. A pass over
+many users commits after each, so it never holds more than one user's lock.
+
+No lock is taken by a write while nobody else can write for the user, as at registration or before
+the app serves requests; by deleting media from the catalogue, whose cascade reaches many users'
+ratings in one transaction; or by the stored recommendations, which each read checks against their
+inputs.
+
+Pinned by `test_concurrent_writes.py`, which a new such write joins.
+
 ## Exceptions
 
 Extend `PhsarBaseError` with a `status_code` class attribute — one handler in

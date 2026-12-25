@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.daos.user_dao import UserDAO
 from app.models.anime import Anime
 from app.models.anime_search import AnimeSearch
 from app.models.media import Media
@@ -27,8 +28,10 @@ from app.services.vector_embedding_service import (
 
 logger = logging.getLogger(__name__)
 
-# Commit checkpoint cadence for the full re-embed (`reembed_all_embeddings`).
-# Small batches bound the transaction and the lost-work window without paying
+user_dao = UserDAO()
+
+# Default rows per commit in a pass of the full re-embed (`reembed_all_embeddings`), and rows
+# per log line. Small batches bound the transaction and the lost-work window without paying
 # a commit per row.
 _REEMBED_COMMIT_BATCH = 50
 
@@ -129,7 +132,9 @@ async def backfill_embeddings(db: AsyncSession):
         await db.commit()
 
 
-async def _reembed(db: AsyncSession, label: str, model, ids_stmt, regenerate) -> int:
+async def _reembed(
+    db: AsyncSession, label: str, model, ids_stmt, regenerate, commit_every: int = _REEMBED_COMMIT_BATCH,
+) -> int:
     """Each row re-read at its turn in its own savepoint: a live write's clash skips it, any
     other failure (the model, the database) ends the pass."""
     ids = (await db.execute(ids_stmt)).scalars().all()
@@ -141,11 +146,21 @@ async def _reembed(db: AsyncSession, label: str, model, ids_stmt, regenerate) ->
                     await regenerate(row)
         except IntegrityError:
             logger.warning(f"Re-embed {label}: skipped row {i}, changed under the pass", exc_info=True)
-        if i % _REEMBED_COMMIT_BATCH == 0:
+        if i % commit_every == 0:
             await db.commit()
+        if i % _REEMBED_COMMIT_BATCH == 0:
             logger.info(f"Re-embed {label}: {i}/{len(ids)}")
     await db.commit()
     return len(ids)
+
+
+async def _reembed_note(db: AsyncSession, rating: Ratings) -> None:
+    """The note is read again under the lock its user's saves take: a save landing after the row
+    was loaded would otherwise have its vector replaced by the old note's. A note cleared since
+    comes back empty, and stays without a vector."""
+    await user_dao.lock(db, rating.user_id)
+    note = await db.scalar(select(Ratings.note).where(Ratings.id == rating.id))
+    await regenerate_rating_embedding(db, rating_id=rating.id, note=note)
 
 
 async def embeddings_are_stale(db: AsyncSession) -> bool:
@@ -189,9 +204,9 @@ async def reembed_all_embeddings(db: AsyncSession) -> dict[str, int]:
     In-place regen (delete+insert per row) keeps search serving the old
     vectors until each row is overwritten — no empty-result window. After a
     model change those old vectors sit in the other model's space, so semantic
-    results are poor until the pass ends; that window is accepted. Commits
-    in `_REEMBED_COMMIT_BATCH` batches; re-running is idempotent (re-encoding a
-    row with the current model yields the same vector, to float noise)."""
+    results are poor until the pass ends; that window is accepted.
+    Re-running is idempotent (re-encoding a row with the current model yields the
+    same vector, to float noise)."""
     logger.info("Stored embeddings are stale — re-embedding entire catalog")
     # Anime last, highest id first: the probe's row is the last one written
     # (`embeddings_are_stale`).
@@ -200,10 +215,10 @@ async def reembed_all_embeddings(db: AsyncSession) -> dict[str, int]:
             db, media_id=media.id, title_texts=media_title_texts(media),
             description_text=media.description or "",
         )),
-        # A note cleared since the ids were read comes back empty, and stays without a vector.
         "ratings": await _reembed(
             db, "ratings", Ratings, select(Ratings.id).where(Ratings.note.isnot(None)),
-            lambda rating: regenerate_rating_embedding(db, rating_id=rating.id, note=rating.note),
+            lambda rating: _reembed_note(db, rating),
+            commit_every=1,  # each holds its user's lock until the commit
         ),
         "anime": await _reembed(
             db, "anime", Anime, select(Anime.id).order_by(Anime.id.desc()),

@@ -22,7 +22,7 @@ stored row, and a mismatch re-embeds the catalogue (`sync_vectors_and_map`) — 
 change needs no migration, so a dump of the old model's vectors stays restorable. A change that
 leaves that one row alone goes unseen (`embeddings_are_stale` says when). The pass
 runs beside live writes: a row deleted or re-encoded meanwhile is skipped rather than
-ending it (`_reembed`).
+ending it (`_reembed`), and a note saved meanwhile keeps its own vector (`_reembed_note`).
 
 **Everything is case-folded before encoding.** The model is *cased*, so the same
 text in different capitalisation produces materially different vectors — enough

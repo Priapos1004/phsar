@@ -5,6 +5,7 @@ from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.daos.rating_dao import RatingDAO
+from app.daos.user_dao import UserDAO
 from app.daos.watch_event_dao import WatchEventDAO
 from app.exceptions import (
     CannotRateUnairedError,
@@ -34,6 +35,7 @@ from app.services.vector_embedding_service import (
 logger = logging.getLogger(__name__)
 
 rating_dao = RatingDAO()
+user_dao = UserDAO()
 watch_event_dao = WatchEventDAO()
 
 _EXCLUDE_BULK = {"media_uuids"}
@@ -132,6 +134,7 @@ async def upsert_rating(db: AsyncSession, user_id: int, media_uuid: UUID, data: 
     the existing rating is updated instead of raising an error."""
     logger.debug(f"DB session: {id(db)}")
 
+    await user_dao.lock(db, user_id)
     media = (await media_service.resolve_media_uuids(db, [media_uuid]))[0]
     existing = await rating_dao.get_by_user_and_media(db, user_id, media.id)
     # The not-yet-aired guard lives in the shared `_upsert_single_rating` so the single and
@@ -141,13 +144,14 @@ async def upsert_rating(db: AsyncSession, user_id: int, media_uuid: UUID, data: 
 
     uuid = await _upsert_single_rating(db, user_id, media, fields, note, existing)
     await recompute_visibility_for_anime(db, user_id, media.anime_id)
-    await db.commit()
 
     # Re-fetch with eager loading for media/anime relationships needed by _rating_to_out
     rating = await rating_dao.get_by_uuid_and_user(db, uuid, user_id)
     if rating is None:
         raise RatingNotFoundError(str(uuid))
-    return (await _ratings_to_out(db, user_id, [rating]))[0]
+    out = (await _ratings_to_out(db, user_id, [rating]))[0]
+    await db.commit()
+    return out
 
 
 async def get_rating_for_media(db: AsyncSession, user_id: int, media_uuid: UUID) -> MediaRating:
@@ -253,6 +257,7 @@ async def get_rating_coverage(db: AsyncSession, user_id: int) -> list[AnimeRatin
 async def delete_rating(db: AsyncSession, user_id: int, rating_uuid: UUID) -> None:
     """Delete a rating, and with it the media's watch history (docs/features/ratings.md, "Watch
     events and rewatch")."""
+    await user_dao.lock(db, user_id)
     rating = await rating_dao.get_by_uuid_and_user(db, rating_uuid, user_id)
     if not rating:
         raise RatingNotFoundError(str(rating_uuid))
@@ -265,6 +270,7 @@ async def delete_rating(db: AsyncSession, user_id: int, rating_uuid: UUID) -> No
 async def bulk_delete_ratings(db: AsyncSession, user_id: int, media_uuids: list[UUID]) -> int:
     """Delete ratings for multiple media at once, each with its watch history. Returns the
     number of ratings deleted. Silently skips media that have no rating (not an error)."""
+    await user_dao.lock(db, user_id)
     media_list = await media_service.resolve_media_uuids(db, media_uuids)
     count = await rating_dao.bulk_delete_by_user_and_media_ids(db, user_id, [m.id for m in media_list])
     # Recompute visibility for each affected anime
@@ -278,6 +284,7 @@ async def bulk_delete_ratings(db: AsyncSession, user_id: int, media_uuids: list[
 async def log_rewatch(db: AsyncSession, user_id: int, rating_uuid: UUID) -> RatingOut:
     """Append a rewatch event for a rating's media, bumping its derived watched_count.
     Returns the updated rating."""
+    await user_dao.lock(db, user_id)
     rating = await rating_dao.get_by_uuid_and_user(db, rating_uuid, user_id)
     if not rating:
         raise RatingNotFoundError(str(rating_uuid))
@@ -286,8 +293,9 @@ async def log_rewatch(db: AsyncSession, user_id: int, rating_uuid: UUID) -> Rati
     if rating.watch_status != WatchStatus.completed:
         raise RewatchNotAllowedError()
     await watch_event_dao.append_rewatch(db, user_id, rating.media_id, rating.episodes_watched)
+    out = (await _ratings_to_out(db, user_id, [rating]))[0]
     await db.commit()
-    return (await _ratings_to_out(db, user_id, [rating]))[0]
+    return out
 
 
 async def bulk_upsert_ratings(db: AsyncSession, user_id: int, data: RatingBulkCreate) -> list[RatingOut]:
@@ -310,6 +318,7 @@ async def bulk_upsert_ratings(db: AsyncSession, user_id: int, data: RatingBulkCr
     contract can't produce inconsistent data like a dropped rating claiming the full run."""
     logger.debug(f"DB session: {id(db)}")
 
+    await user_dao.lock(db, user_id)
     media_list = await media_service.resolve_media_uuids(db, data.media_uuids)
 
     # Batch-fetch existing ratings to avoid N+1 queries in the upsert loop
@@ -343,10 +352,10 @@ async def bulk_upsert_ratings(db: AsyncSession, user_id: int, data: RatingBulkCr
     for anime_id in affected_anime_ids:
         await recompute_visibility_for_anime(db, user_id, anime_id)
 
-    await db.commit()
-
     # Batch re-fetch with eager loading for _rating_to_out
     ratings = await rating_dao.get_by_uuids_and_user(db, rating_uuids, user_id)
     rating_by_uuid = {r.uuid: r for r in ratings}
     ordered = [rating_by_uuid[uuid] for uuid in rating_uuids]
-    return await _ratings_to_out(db, user_id, ordered)
+    out = await _ratings_to_out(db, user_id, ordered)
+    await db.commit()
+    return out

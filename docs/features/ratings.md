@@ -58,6 +58,9 @@ are guarded identically.
   them off the bulk schema means the endpoint cannot advertise inputs it
   ignores, nor produce a dropped rating claiming the full run.
 
+Every write takes [the user's lock](../../.claude/rules/backend.md#a-users-writes-queue), per user
+rather than per rating because the spoiler frontier spans an anime's media.
+
 ## Watch events and rewatch
 
 `watch_events` logs every status a user's media reached: a row is the status, when the media

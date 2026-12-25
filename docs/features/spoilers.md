@@ -48,7 +48,10 @@ Three recompute paths:
 | Registration, startup backfill | that user, whole catalogue |
 | Catalogue mutation — any service that changes an anime's media set | the changed anime, across all non-restricted users |
 
-The third is scoped rather than whole-catalogue. The frontier is per-anime and the
+A rating change and a catalogue mutation read the ratings under
+[the user's lock](../../.claude/rules/backend.md#a-users-writes-queue).
+
+The catalogue mutation is scoped rather than whole-catalogue. The frontier is per-anime and the
 cache keys on media id, and media ids only move *between the named anime* on merge
 or split — so scoping is sufficient, and the cost is O(users × changed) rather than
 O(users × everything). Each call site passes the set it already tracks: save passes

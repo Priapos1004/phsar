@@ -30,6 +30,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.daos.user_dao import UserDAO
 from app.models.media import MAIN_STORY_RELATIONS, Media
 from app.models.ratings import Ratings
 from app.models.user_visible_media import UserVisibleMedia
@@ -38,6 +39,8 @@ from app.schemas.rating_schema import SpoilerVisibility
 from app.services.filter_service import chronological_media_key
 
 logger = logging.getLogger(__name__)
+
+user_dao = UserDAO()
 
 
 # Relation types that act as spoiler-frontier anchors — each gates the next.
@@ -213,7 +216,7 @@ async def _replace_user_visible_media(
 
 async def recompute_visibility_for_anime(db: AsyncSession, user_id: int, anime_id: int) -> None:
     """Recompute and update visible media for one anime after a rating change.
-    Does NOT commit — caller manages the transaction."""
+    Does NOT commit — caller manages the transaction, and holds `UserDAO.lock`."""
     media_list = await _fetch_media_for_anime(db, anime_id)
     if not media_list:
         return
@@ -294,6 +297,7 @@ async def _recompute_user_for_anime_subset(
     consults only ratings on that anime's media), and the delete+reinsert
     is keyed on the same set so untouched anime's cache rows are left
     intact."""
+    await user_dao.lock(db, user_id)
     rated_stmt = select(Ratings.media_id).where(
         Ratings.user_id == user_id, Ratings.media_id.in_(affected_media_ids),
     )
