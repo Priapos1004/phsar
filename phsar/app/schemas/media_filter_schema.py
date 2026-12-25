@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from enum import Enum
-from typing import Annotated, TypeVar
+from typing import Annotated
 
 from pydantic import (
     BaseModel,
@@ -20,26 +20,20 @@ from app.models.media import (
     SeasonType,
 )
 from app.models.ratings import WatchStatus
+from app.schemas.common_schema import CappedList, DbInt, DbText, Score
 from app.schemas.recommendation_schema import RecommendationOut
 
-# What a search filter's value may be, wherever the filters come from. Postgres text holds no
-# null byte and its integer ends at 2^31 - 1: past either, the database refuses the value and
-# the search would end in a 500. The score's range also refuses NaN and infinity.
-_NO_NULL_BYTE = r"^[^\x00]*$"
-FilterName = Annotated[str, StringConstraints(max_length=200, pattern=_NO_NULL_BYTE)]
-FilterSeason = Annotated[str, StringConstraints(pattern=rf"^({'|'.join(SeasonType)}) [0-9]{{4}}$")]
-FilterCount = Annotated[int, Field(ge=0, le=2**31 - 1)]
-FilterScore = Annotated[float, Field(ge=0, le=10)]
+# What a search filter's value may be, wherever the filters come from.
+FilterName = Annotated[DbText, Field(max_length=200)]
+FilterSeason = Annotated[
+    str, StringConstraints(pattern=rf"^({'|'.join(SeasonType)}) [0-9]{{4}}$", max_length=11)
+]
 FilterPercent = Annotated[int, Field(ge=1, le=100)]
-_T = TypeVar("_T")
-# Far more than a search picks. Unbounded, a URL holds enough seasons that Postgres refuses the
-# query as too complex.
-FilterList = Annotated[list[_T], Field(max_length=100)]
 
 # A search query, stripped wherever it enters: padding would otherwise become part of the
 # title-match pattern. Capped because description search tests every word of it against every
 # media's text.
-SearchQuery = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200, pattern=_NO_NULL_BYTE)]
+SearchQuery = Annotated[DbText, StringConstraints(strip_whitespace=True, max_length=200)]
 
 
 class SearchType(str, Enum):
@@ -172,13 +166,13 @@ MEDIA_RATED_STATES = frozenset({RatedState.NONE, *(RatedState(status.value) for 
 
 class CatalogueSearchFilters(BaseModel):
     """The search routes' query params, so a description here is the API docs'."""
-    relation_type: FilterList[RelationType] | None = None
-    media_type: FilterList[MediaType] | None = None
-    age_rating: FilterList[AgeRating] | None = None
-    airing_status: FilterList[FilterName] | None = None
-    anime_season: FilterList[FilterSeason] | None = None
-    studio_name: FilterList[FilterName] | None = None
-    original_source: FilterList[OriginalSource] | None = None
+    relation_type: CappedList[RelationType] | None = None
+    media_type: CappedList[MediaType] | None = None
+    age_rating: CappedList[AgeRating] | None = None
+    airing_status: CappedList[FilterName] | None = None
+    anime_season: CappedList[FilterSeason] | None = None
+    studio_name: CappedList[FilterName] | None = None
+    original_source: CappedList[OriginalSource] | None = None
     genres: GenreFilter | Json[GenreFilter] | None = Field(
         default=None,
         description="Genre groups, in the query as JSON text: `{mode, groups: [{mode, include, exclude_mode, "
@@ -186,16 +180,16 @@ class CatalogueSearchFilters(BaseModel):
         "the groups. An anime carries a genre when most of its media do.",
     )
 
-    score_min: FilterScore | None = None
-    score_max: FilterScore | None = None
-    scored_by_min: FilterCount | None = None
-    scored_by_max: FilterCount | None = None
-    episodes_min: FilterCount | None = None
-    episodes_max: FilterCount | None = None
-    duration_per_episode_min: FilterCount | None = None
-    duration_per_episode_max: FilterCount | None = None
-    total_watch_time_min: FilterCount | None = None
-    total_watch_time_max: FilterCount | None = None
+    score_min: Score | None = None
+    score_max: Score | None = None
+    scored_by_min: DbInt | None = None
+    scored_by_max: DbInt | None = None
+    episodes_min: DbInt | None = None
+    episodes_max: DbInt | None = None
+    duration_per_episode_min: DbInt | None = None
+    duration_per_episode_max: DbInt | None = None
+    total_watch_time_min: DbInt | None = None
+    total_watch_time_max: DbInt | None = None
 
     top_percent: FilterPercent | None = Field(
         default=None, description="Keep the rows whose \"Top N%\" badge reads this percentage or better.",
@@ -214,7 +208,7 @@ class CatalogueSearchFilters(BaseModel):
         "a media is kept by its anime's.",
     )
     # Over the caller's own data: a new one joins the guest gate in `get_catalogue_filters`.
-    rated: FilterList[RatedState] | None = Field(
+    rated: CappedList[RatedState] | None = Field(
         default=None,
         description="Keep the rows in any of these states of your ratings. Anime: `none`, "
         "`in_progress`, `on_hold`, `dropped`, `main`, `all`. Media: `none`, or your rating's watch status.",
@@ -227,11 +221,11 @@ class CatalogueSearchFilters(BaseModel):
         default=None, description="Keep the rows your recommendations hold, or the rows they don't; a "
         "media is held when its anime is.",
     )
-    your_score_min: FilterScore | None = Field(
+    your_score_min: Score | None = Field(
         default=None, description="Keep the rows you scored this or higher: a media's own rating, an "
         "anime's mean over its rated media. Unrated rows never pass.",
     )
-    your_score_max: FilterScore | None = None
+    your_score_max: Score | None = None
     your_top_percent: FilterPercent | None = Field(
         default=None,
         description="Keep the rows in this top percentage of your own scores, ranked as the \"Top N%\" badge.",
@@ -253,7 +247,7 @@ class ExtendedMediaSearchFilters(CatalogueSearchFilters):
 
     @model_validator(mode="after")
     def _keeps_its_lists_short(self) -> "ExtendedMediaSearchFilters":
-        # Tighter than `FilterList`, and here rather than on the search's own filters, genres aside:
+        # Tighter than `CappedList`, and here rather than on the search's own filters, genres aside:
         # this cap is for the link's length.
         for name, value in self:
             if isinstance(value, list) and len(value) > settings.MAX_ITEMS:

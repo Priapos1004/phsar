@@ -220,7 +220,7 @@ async def test_bulk_upsert_note_on_first_main_invariant_to_order(db_session):
 
 async def test_bulk_upsert_dedupes_duplicate_media(db_session):
     """A media_uuid repeated within one bulk request yields a single entry, not a
-    unique_user_media violation (the schema validator counts length, it doesn't de-dupe)."""
+    unique_user_media violation."""
     user, default, media = await _setup(db_session)
     out = await watchlist_service.bulk_upsert_watchlist(
         db_session, user.id,

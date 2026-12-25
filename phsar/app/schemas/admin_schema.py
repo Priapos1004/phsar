@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 from app.models.users import RoleType
+from app.schemas.common_schema import ConfirmText
 
 
 class PendingReclassification(BaseModel):
@@ -175,7 +176,7 @@ class DeleteCandidateRemoveRequest(BaseModel):
     or scrape re-adds it. Defaults false — see `docs/features/curation.md` for
     why that asymmetry is deliberate.
     """
-    confirm: str
+    confirm: ConfirmText
     blacklist: bool = False
 
 

@@ -60,8 +60,6 @@ async def test_rename_sets_or_clears_the_hand_name(client, db_session, admin_aut
     assert sector.name == stored
 
 
-async def test_rename_rejects_an_unknown_group_and_an_overlong_name(client, admin_auth_headers, sector):
+async def test_rename_rejects_an_unknown_group(client, admin_auth_headers):
     resp = await client.patch(f"/admin/galaxy/groups?group_uuid={uuid4()}", json={"name": "X"}, headers=admin_auth_headers)
     assert resp.status_code == 404
-    resp = await client.patch(f"/admin/galaxy/groups?group_uuid={sector.uuid}", json={"name": "x" * 61}, headers=admin_auth_headers)
-    assert resp.status_code == 422

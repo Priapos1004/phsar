@@ -52,6 +52,15 @@ async def test_update_settings_partial(client, make_auth_user):
     assert resp.json()["spoiler_level"] == "off"
 
 
+async def test_a_null_setting_counts_as_not_sent(client, make_auth_user):
+    headers = await make_auth_user("nulluser", "pass1234", RoleType.User)
+    await client.put("/users/settings", json={"theme": "blue"}, headers=headers)
+
+    resp = await client.put("/users/settings", json={"theme": None, "rating_step": "0.25"}, headers=headers)
+    assert resp.status_code == 200, resp.text
+    assert (resp.json()["theme"], resp.json()["rating_step"]) == ("blue", "0.25")
+
+
 async def test_update_settings_multiple_fields(client, make_auth_user):
     headers = await make_auth_user("multiuser", "pass1234", RoleType.User)
 

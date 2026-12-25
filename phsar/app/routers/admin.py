@@ -9,11 +9,12 @@ The split keeps each surface under ~150 lines so future agents don't
 scroll past three unrelated admin concerns to find the fourth.
 """
 
-from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Query, UploadFile, status
 from fastapi.responses import FileResponse
+from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db, require_roles
@@ -26,6 +27,7 @@ from app.routers.admin_jobs import router as admin_jobs_router
 from app.routers.admin_merge import router as admin_merge_router
 from app.routers.admin_split import router as admin_split_router
 from app.schemas import admin_schema, auth_schema, backup_schema, job_schema
+from app.schemas.common_schema import DbDatetime, DbInt, DbText
 from app.services import (
     admin_service,
     admin_stats_service,
@@ -102,12 +104,12 @@ async def list_jobs(
     current_user=Depends(require_admin),
     status: JobStatus | None = Query(default=None),
     kind: JobKind | None = Query(default=None),
-    user_id: int | None = Query(default=None, ge=1),
-    created_after: datetime | None = Query(default=None),
-    created_before: datetime | None = Query(default=None),
+    user_id: DbInt | None = None,
+    created_after: DbDatetime | None = None,
+    created_before: DbDatetime | None = None,
     parent_uuid: UUID | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    offset: DbInt = 0,
 ):
     """Paginated all-jobs list for the admin Jobs Log tab. Newest-first
     by created_at. The frontend renders this directly — no client-side
@@ -143,6 +145,8 @@ async def get_job_for_admin(
 # so everything else drops the per-endpoint Depends(require_admin).
 backups_router = APIRouter(prefix="/backups", dependencies=[Depends(require_admin)])
 
+BackupFilename = Annotated[DbText, Field(max_length=200)]
+
 
 @backups_router.get("", response_model=backup_schema.BackupListResponse)
 async def list_backups():
@@ -176,7 +180,7 @@ async def create_backup(
 
 
 @backups_router.get("/download")
-async def download_backup(filename: str):
+async def download_backup(filename: BackupFilename):
     path = backup_service.get_backup_path(filename)
     return FileResponse(
         path=path,
@@ -196,13 +200,13 @@ async def download_backup(filename: str):
 
 
 @backups_router.delete("", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_backup(filename: str):
+async def delete_backup(filename: BackupFilename):
     await backup_service.delete_backup(filename)
 
 
 @backups_router.patch("", response_model=backup_schema.BackupMetadata)
 async def rename_backup(
-    filename: str,
+    filename: BackupFilename,
     data: backup_schema.BackupRenameRequest,
 ):
     """Set or clear a dump's display name. A non-empty name pins the dump
@@ -212,7 +216,7 @@ async def rename_backup(
 
 @backups_router.post("/restore", response_model=backup_schema.BackupMetadata)
 async def restore_backup(
-    filename: str,
+    filename: BackupFilename,
     data: backup_schema.BackupRestoreRequest,
     db: AsyncSession = Depends(get_db),
     current_user=Depends(require_admin),

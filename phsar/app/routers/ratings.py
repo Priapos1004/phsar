@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db, require_user_or_admin
 from app.schemas import rating_schema
+from app.schemas.common_schema import DbInt
 from app.services import rating_service, recommender_service
 from app.services.spoiler_service import get_spoiler_visibility
 
@@ -45,7 +46,7 @@ async def get_user_ratings(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(require_user_or_admin),
     limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
+    offset: DbInt = 0,
 ):
     return await rating_service.get_user_ratings(db, current_user.id, limit, offset)
 

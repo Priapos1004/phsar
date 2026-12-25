@@ -44,7 +44,7 @@ class SentinelSeason(NamedTuple):
         return {"anime_season_name": self.name, "anime_season_year": self.year}
 
 
-# Search values past their type's bounds (`media_filter_schema`).
+# Search values past their type's bounds.
 OUT_OF_BOUNDS_FILTERS = [
     ("episodes_min", 2**31), ("scored_by_max", -1), ("score_min", "nan"), ("score_max", 11), ("your_score_max", "inf"),
     ("studio_name", ["a\0b"]), ("studio_name", ["x" * 201]), ("airing_status", ["a\0b"]),

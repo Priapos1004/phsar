@@ -4,15 +4,17 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from app.schemas.common_schema import ConfirmText, DbText
+
 
 class GalaxyGroupRename(BaseModel):
     # None or blank clears the hand name, so the group shows its auto name again.
-    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None
+    name: Annotated[DbText, StringConstraints(strip_whitespace=True, max_length=60)] | None
 
 
 class GalaxyRebuildRequest(BaseModel):
     """Body for an admin's rebuild; `confirm` must equal the caller's username."""
-    confirm: str
+    confirm: ConfirmText
 
 
 class GalaxyGroupOut(BaseModel):

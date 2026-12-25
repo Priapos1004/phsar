@@ -1,10 +1,11 @@
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.models.job import JobKind, JobStatus
+from app.schemas.common_schema import DbInt, DbText
 
 
 class ScrapeJobRequest(BaseModel):
@@ -23,10 +24,8 @@ class ScrapeJobRequest(BaseModel):
     `query` is also treated as a direct mal_id — see `_MAL_ID_QUERY` in
     `services/job_submission_service.py`.
     """
-    model_config = ConfigDict(str_strip_whitespace=True)
-
-    query: str = Field(..., min_length=4, max_length=200)
-    mal_id: int | None = Field(default=None, gt=0)
+    query: Annotated[DbText, StringConstraints(strip_whitespace=True, min_length=4, max_length=200)]
+    mal_id: DbInt | None = Field(default=None, ge=1)
 
 
 class JobResponse(BaseModel):

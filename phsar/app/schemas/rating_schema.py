@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict
 
 from app.models.ratings import (
     AnimationQuality,
@@ -17,7 +17,7 @@ from app.models.ratings import (
     WatchedFormat,
     WatchStatus,
 )
-from app.schemas.common_schema import BulkMediaUuids
+from app.schemas.common_schema import BulkMediaUuids, DbInt, NoteText, Score
 from app.schemas.media_filter_schema import RatedState
 
 
@@ -37,42 +37,21 @@ class RatingAttributes(BaseModel):
 
 
 class RatingBase(RatingAttributes):
-    """Shared core rating fields and validators for create schemas.
+    """Shared core rating fields for create schemas.
 
     Deliberately does NOT carry watch_status / episodes_watched: those are per-media
     watch state, part of the single-rating contract (RatingCreate) only. Bulk rating
     (RatingBulkCreate) is a whole-anime 'I finished this' action pinned to completed /
     full-run in the service, so exposing them on the bulk payload would advertise inputs
     the endpoint ignores."""
-    rating: float
-    note: str | None = None
-
-    @field_validator("rating")
-    @classmethod
-    def rating_in_range(cls, v: float) -> float:
-        if not 0 <= v <= 10:
-            raise ValueError("Rating must be between 0 and 10")
-        return v
-
-    @field_validator("note")
-    @classmethod
-    def note_max_length(cls, v: str | None) -> str | None:
-        if v is not None and len(v) > 1000:
-            raise ValueError("Note must be at most 1000 characters")
-        return v
+    rating: Score
+    note: NoteText | None = None
 
 
 class RatingCreate(RatingBase):
     # Per-media watch state — single-rating only (bulk pins completed / full-run itself).
     watch_status: WatchStatus = WatchStatus.completed
-    episodes_watched: int | None = None
-
-    @field_validator("episodes_watched")
-    @classmethod
-    def episodes_watched_non_negative(cls, v: int | None) -> int | None:
-        if v is not None and v < 0:
-            raise ValueError("Episodes watched must be non-negative")
-        return v
+    episodes_watched: DbInt | None = None
 
 
 class RatingOut(RatingAttributes):
@@ -163,8 +142,7 @@ class RatingScoreItem(RatingAttributes):
 
 
 class RatingBulkCreate(RatingBase, BulkMediaUuids):
-    # Note is attached to the last main media; earlier media get note cleared
-    note: str | None = None
+    pass
 
 
 class RatingBulkDelete(BulkMediaUuids):

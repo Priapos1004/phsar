@@ -175,33 +175,6 @@ async def test_enqueue_scrape_allows_retry_after_failed_job(
     assert retry.status_code == 200
 
 
-async def test_enqueue_scrape_validates_payload(client, user_auth_headers):
-    resp = await client.post(
-        "/jobs/scrape",
-        json={"query": ""},
-        headers=user_auth_headers,
-    )
-    assert resp.status_code == 422
-
-
-async def test_enqueue_scrape_rejects_short_query(client, user_auth_headers):
-    """Queries below the 4-char minimum are ambiguous on MAL and waste a job slot."""
-    resp = await client.post(
-        "/jobs/scrape",
-        json={"query": "fma"},
-        headers=user_auth_headers,
-    )
-    assert resp.status_code == 422
-
-
-async def test_enqueue_scrape_measures_the_stripped_query(client, user_auth_headers):
-    """Padding can't carry a too-short query past the minimum."""
-    resp = await client.post(
-        "/jobs/scrape", json={"query": "   fma   "}, headers=user_auth_headers,
-    )
-    assert resp.status_code == 422
-
-
 async def test_enqueue_scrape_stores_the_stripped_query(client, user_auth_headers):
     query = _q()
     resp = await client.post(
@@ -224,18 +197,6 @@ async def test_enqueue_scrape_accepts_optional_mal_id(client, user_auth_headers)
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["payload"] == {"query": query, "mal_id": 12345}
-
-
-async def test_enqueue_scrape_rejects_non_positive_mal_id(client, user_auth_headers):
-    """gt=0 — anything else is a malformed payload, fail fast at the
-    edge instead of letting it land in a Job row that'll error inside
-    the dispatcher much later."""
-    resp = await client.post(
-        "/jobs/scrape",
-        json={"query": _q(), "mal_id": 0},
-        headers=user_auth_headers,
-    )
-    assert resp.status_code == 422
 
 
 async def test_enqueue_scrape_numeric_query_routes_to_seed_path(client, user_auth_headers):
@@ -281,7 +242,7 @@ async def test_enqueue_scrape_leading_zero_query_stays_title_search(
 ):
     """A leading-zero numeric string is NOT a MAL id: it would collapse to an old
     low id we mean to exclude, and "00000" -> mal_id=0 would slip past the schema's
-    gt=0 guard. The regex requires a non-zero leading digit, so these stay title
+    minimum. The regex requires a non-zero leading digit, so these stay title
     queries — no mal_id injected."""
     resp = await client.post("/jobs/scrape", json={"query": query}, headers=user_auth_headers)
     assert resp.status_code == 200, resp.text

@@ -229,21 +229,16 @@ async def bulk_upsert_watchlist(
     request/click order. Every other entry keeps whatever note it already had, and a
     request that omits `note` entirely leaves every note untouched.
 
-    Idempotent like the single upsert: a repeated media_uuid in one request is de-duped
-    (else two rows for one (user, media) would trip the constraint), and if a competing
-    write inserts one of these media between our read and flush, the batch rolls back and
-    re-runs once as an all-update pass."""
-    resolved = await media_service.resolve_media_uuids(db, data.media_uuids)
+    Idempotent like the single upsert: if a competing write inserts one of these media
+    between our read and flush, the batch rolls back and re-runs once as an all-update
+    pass."""
+    media_list = await media_service.resolve_media_uuids(db, data.media_uuids)
     tag = await _resolve_tag(db, user_id, data.tag_uuid)
-    # De-dupe within the request by media id, preserving first-seen order (a repeated
-    # media_uuid would otherwise add two rows for one (user, media) and trip the
-    # constraint). media_ids is captured as plain ints so the retry path never reads an
-    # ORM attr that a rollback expired.
-    deduped_media = list({m.id: m for m in resolved}.values())
-    media_ids = [m.id for m in deduped_media]
+    # Captured as plain ints so the retry path never reads an ORM attr that a rollback expired.
+    media_ids = [m.id for m in media_list]
 
     # Note target: the chronologically-FIRST main media (bulk rating uses the last).
-    note_index = select_note_target_index(deduped_media, latest=False)
+    note_index = select_note_target_index(media_list, latest=False)
 
     try:
         uuids_in_order = await _bulk_write(db, user_id, media_ids, tag.id, note_index, data)

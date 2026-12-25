@@ -1,34 +1,26 @@
-import re
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from app.models.users import RoleType
+from app.schemas.common_schema import DbText
 
-USERNAME_PATTERN = re.compile(r"^[a-zA-Z0-9_-]+$")
-
-
-def _validate_username(v: str) -> str:
-    if not USERNAME_PATTERN.match(v):
-        raise ValueError("Username may only contain letters, numbers, underscores, and hyphens.")
-    return v
+# Bounds what gets hashed. Past `UserCreate`'s maximum, because a password set in the env never went
+# through it.
+PasswordAttempt = Annotated[DbText, Field(max_length=1000)]
 
 
 class UserCreate(BaseModel):
-    username: str = Field(min_length=3, max_length=32)
-    password: str = Field(min_length=8, max_length=128)
-
-    @field_validator("username")
-    @classmethod
-    def validate_username(cls, v: str) -> str:
-        return _validate_username(v)
+    username: str = Field(min_length=3, max_length=32, pattern=r"^[a-zA-Z0-9_-]+$")
+    password: DbText = Field(min_length=8, max_length=128)
 
 class UserCreateWithToken(UserCreate):
-    registration_token: str
+    registration_token: DbText = Field(max_length=100)
 
 class UserLogin(BaseModel):
-    username: str
-    password: str
+    username: DbText = Field(max_length=200)
+    password: PasswordAttempt
 
 class Token(BaseModel):
     access_token: str
@@ -48,4 +40,4 @@ class RegistrationTokenResponse(BaseModel):
 
 
 class DeleteAccountRequest(BaseModel):
-    password: str
+    password: PasswordAttempt

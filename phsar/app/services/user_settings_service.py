@@ -29,7 +29,7 @@ async def update_settings(
     db: AsyncSession, user_id: int, data: UserSettingsUpdate, *, role: RoleType,
 ) -> UserSettingsOut:
     settings = await settings_row(db, user_id)
-    updates = data.model_dump(exclude_unset=True)
+    updates = data.model_dump(exclude_none=True)
     # Restricted (guest) users are pinned to spoiler=off — they can't rate,
     # so a frontier would freeze at the first episode of every anime and
     # "hide" would blank the catalogue. They're also excluded from the

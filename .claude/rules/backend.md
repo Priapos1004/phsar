@@ -83,6 +83,13 @@ when the callee genuinely handles it — `vector_embedding_service` takes
 payload `dict[str, Any]` so reads are `Any`; on a dict whose key is known to exist,
 index it, so a missing key is loud at the source rather than a `None` travelling on.
 
+## Every request value is bounded
+
+Text has a pattern and a maximum length, a number both ends, a list a maximum; an unbounded value
+can be one Postgres refuses, which ends in a 500. Build on the types in `common_schema.py`. Pinned by
+`test_every_input_has_a_limit`, which walks every route's inputs. A new limit also joins a table of
+refused values: beside that test, or `OUT_OF_BOUNDS_FILTERS` for a search filter's.
+
 ## A constrained param type goes inside `Annotated`
 
 `query: SearchQuery = Query(default="")` silently drops the type's

@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordRequestForm
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Form, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, get_db, get_session_start
@@ -16,7 +17,7 @@ async def register(user: auth_schema.UserCreateWithToken, db: AsyncSession = Dep
     return auth_schema.Token(access_token=access_token)
 
 @router.post("/login", response_model=auth_schema.Token)
-async def login(form_data: OAuth2PasswordRequestForm = Depends(), db: AsyncSession = Depends(get_db)):
+async def login(form_data: Annotated[auth_schema.UserLogin, Form()], db: AsyncSession = Depends(get_db)):
     user = await auth_service.authenticate(form_data.username, form_data.password, db)
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")

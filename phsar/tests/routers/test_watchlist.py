@@ -101,13 +101,6 @@ async def test_create_duplicate_tag_name_conflicts(client, user_auth_headers):
     assert resp.status_code == 409
 
 
-async def test_invalid_color_rejected(client, user_auth_headers):
-    resp = await client.post(
-        "/watchlist/tags", json={"name": "Bad", "color": "red"}, headers=user_auth_headers
-    )
-    assert resp.status_code == 422
-
-
 async def test_default_tag_cannot_be_renamed_or_deleted(client, user_auth_headers):
     default = (await client.get("/watchlist/tags", headers=user_auth_headers)).json()[0]
     uuid = default["uuid"]

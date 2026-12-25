@@ -441,6 +441,15 @@ async def test_bulk_upsert(client, user_auth_headers, test_media_list):
     assert data[2]["episodes_watched"] == 6
 
 
+async def test_bulk_upsert_rates_a_repeated_media_once(client, user_auth_headers, test_media):
+    """Unrated, so a second write would insert a second rating of the same media."""
+    resp = await client.put(
+        "/ratings/bulk", json={"media_uuids": [str(test_media.uuid)] * 2, "rating": 7.5}, headers=user_auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert [r["media_uuid"] for r in resp.json()] == [str(test_media.uuid)]
+
+
 async def test_bulk_upsert_normalizes_watch_state_to_completed_full_run(
     client, user_auth_headers, test_media_list
 ):
@@ -591,15 +600,6 @@ async def test_bulk_delete_takes_the_watch_history_with_it(client, user_auth_hea
 
 
 # --- Validation ---
-
-
-async def test_rating_out_of_range(client, user_auth_headers, test_media):
-    response = await client.put(
-        f"/ratings/media?media_uuid={test_media.uuid}",
-        json={"rating": 11.0},
-        headers=user_auth_headers,
-    )
-    assert response.status_code == 422
 
 
 async def test_rating_invalid_enum(client, user_auth_headers, test_media):
