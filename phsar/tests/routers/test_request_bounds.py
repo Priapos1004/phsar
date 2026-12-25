@@ -11,8 +11,10 @@ import pytest
 from app.core.config import settings
 from app.core.dependencies import get_current_user, require_jobs_cron_token
 from app.core.maintenance import set_maintenance
+from app.exceptions import BackupNotFoundError
 from app.models.users import RoleType, Users
 from app.schemas.common_schema import BULK_MEDIA_LIMIT
+from app.services import backup_service
 from app.services.backup_service import UPLOAD_MAX_BYTES
 
 pytestmark = pytest.mark.nodb
@@ -101,9 +103,13 @@ def db_session():
 
 
 @pytest.fixture
-def admin(asgi_app, client):
+def admin(asgi_app, client, db_session):
     """The client, signed in as an admin nothing stored; `client` clears the overrides."""
-    asgi_app.dependency_overrides[get_current_user] = lambda: Users(id=1, username="probe", role=RoleType.Admin)
+    def signed_in():
+        db_session.closed = False  # as the real lookup opens the session
+        return Users(id=1, username="probe", role=RoleType.Admin)
+
+    asgi_app.dependency_overrides[get_current_user] = signed_in
     asgi_app.dependency_overrides[require_jobs_cron_token] = lambda: None
     return client
 
@@ -254,6 +260,18 @@ async def test_a_backup_upload_holds_no_connection_while_it_arrives(admin, db_se
 
     await admin.post(UPLOAD, content=body(), headers=MULTIPART)
     assert closed_at_read == [True]
+
+
+async def test_a_backup_download_holds_no_connection(admin, db_session, monkeypatch):
+    closed_at_handler = []
+
+    def find(filename):
+        closed_at_handler.append(db_session.closed)
+        raise BackupNotFoundError(filename)
+
+    monkeypatch.setattr(backup_service, "get_backup_path", find)
+    await admin.get("/admin/backups/download", params={"filename": "x"})
+    assert closed_at_handler == [True]
 
 
 async def test_an_upload_cut_short_is_no_server_error(asgi_app, admin):

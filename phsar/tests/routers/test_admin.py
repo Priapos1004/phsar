@@ -13,6 +13,7 @@ from app.models.media_studio import MediaStudio
 from app.models.merge_candidate import MergeCandidate, MergeCandidateStatus
 from app.models.studio import Studio
 from app.models.users import RoleType, Users
+from app.routers.admin import backups_router
 from app.schemas import admin_schema
 from app.schemas.backup_schema import BackupSource
 from app.services import backup_service, recommender_audit
@@ -457,12 +458,13 @@ async def test_create_backup_with_label_carries_label_in_payload(
     assert job.payload == {"source": "manual", "label": "pre-migration"}
 
 
-@pytest.mark.asyncio
-async def test_create_backup_requires_admin(client, user_auth_headers):
-    """Regular users can't enqueue backups — same auth surface as
-    pre-async. The 403 here is what stops a regular user from
-    DoS'ing the worker queue with backup jobs."""
-    resp = await client.post(BACKUPS_URL, headers=user_auth_headers)
+@pytest.mark.parametrize(("method", "path"), [
+    (method, route.path) for route in backups_router.routes for method in sorted(route.methods)
+])
+async def test_every_backup_route_requires_admin(client, user_auth_headers, method, path):
+    """Walks the router, so a new route is covered: a dump holds every user's data. The check
+    comes before the route's own params, so none are sent."""
+    resp = await client.request(method, f"/admin{path}", headers=user_auth_headers)
     assert resp.status_code == 403
 
 

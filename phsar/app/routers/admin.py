@@ -144,9 +144,15 @@ async def get_job_for_admin(
     return await admin_service.get_job_for_admin(db, job_uuid)
 
 
-# Router-level admin dep — only `restore` actually reads the caller's username,
-# so everything else drops the per-endpoint Depends(require_admin).
-backups_router = APIRouter(prefix="/backups", dependencies=[Depends(require_admin)])
+async def _admin_without_connection(db: AsyncSession = Depends(get_db), _=Depends(require_admin)) -> None:
+    """The admin check, then its connection goes back to the pool. FastAPI closes the session only
+    once the response is sent, so a download, an upload or a wait for a running dump would hold the
+    connection throughout, and a restore ends every connection, which would fail the session's own
+    cleanup. A handler that uses the session again reopens it."""
+    await db.close()
+
+
+backups_router = APIRouter(prefix="/backups", dependencies=[Depends(_admin_without_connection)])
 
 BackupFilename = Annotated[DbText, Field(max_length=200)]
 
@@ -221,12 +227,8 @@ async def rename_backup(
 async def restore_backup(
     filename: BackupFilename,
     data: backup_schema.BackupRestoreRequest,
-    db: AsyncSession = Depends(get_db),
     current_user=Depends(require_admin),
 ):
-    # Release this request's pooled connection before the service disposes the
-    # whole pool; otherwise get_db's cleanup tries to rollback on a closed conn.
-    await db.close()
     return await backup_service.restore_backup(
         filename=filename, confirm=data.confirm,
         caller_username=current_user.username, caller_user_id=current_user.id,
@@ -237,10 +239,8 @@ async def restore_backup(
 @backups_router.post(
     "/upload", response_model=backup_schema.BackupMetadata, max_body_size=backup_service.UPLOAD_MAX_BYTES,
 )
-async def upload_backup(request: Request, db: AsyncSession = Depends(get_db)):
+async def upload_backup(request: Request):
     """Takes one dump as the `file` of a multipart form."""
-    # The admin check's connection, which would stay open while the upload arrives.
-    await db.close()
     try:
         async with request.form(max_files=1, max_fields=0) as form:
             file = form.get("file")
