@@ -135,6 +135,8 @@ html {
 
 body {
   background-image: linear-gradient(to bottom right, var(--gradient-from), var(--gradient-via), var(--gradient-to));
+  /* The gradient covers this box alone, and an auth page's `main` is only as tall as its content. */
+  min-height: 100dvh;
   @apply text-white;
   font-size: 0.9375rem;
   line-height: 1.6;
@@ -175,6 +177,15 @@ body {
   --auth-gradient-from: #86efac;  /* tw green-300 */
   --auth-gradient-via: #22c55e;   /* tw green-500 */
   --auth-gradient-to: #166534;    /* tw green-800 */
+}
+
+/* The auth pages (`+layout.svelte` marks their `main`) swap the page's gradient for the lighter
+   one instead of painting it over the page, so a banner above `main` and an overscroll show it
+   too. `html:has()` outranks the `.theme-*` classes. */
+html:has(.auth-page) {
+  --gradient-from: var(--auth-gradient-from);
+  --gradient-via: var(--auth-gradient-via);
+  --gradient-to: var(--auth-gradient-to);
 }
 
 /* Override text-sm to 13px — the only "small" size in the app */

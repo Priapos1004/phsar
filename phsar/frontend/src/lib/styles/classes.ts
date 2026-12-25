@@ -13,9 +13,6 @@ export const container = `${pageWidth} px-4 max-xs:px-0`;
 export const mainGutter = 'px-4 sm:px-8';
 // The navbar's: `main`'s, halved below 360px, where the navbar needs the room for its bell.
 export const pageGutter = `${mainGutter} max-xs:px-2`;
-// `main` on an auth page: the gradient and the centred card, in normal flow so the document
-// scrolls natively — a fixed overlay keeps a phone's address bar from collapsing.
-export const authScreen = `min-h-dvh bg-gradient-to-br from-[var(--auth-gradient-from)] via-[var(--auth-gradient-via)] to-[var(--auth-gradient-to)] flex justify-center items-start pt-20 pb-8 ${mainGutter}`;
 export const sectionSpacing = 'space-y-8';
 // The galaxy map's box, and its loading skeleton's. Never taller than a landscape phone shows
 // under the navbar's 4rem, so the map fits whole and leaves page to scroll by: a drag on the

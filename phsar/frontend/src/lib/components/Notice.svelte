@@ -3,7 +3,7 @@
      * Shared yellow info/warning banner. A contained rounded card, because a
      * full-width edge-to-edge bar reads as alarming.
      *
-     * The surface is solid on purpose. This sits on the dark body gradient, so a
+     * The surface is solid on purpose. This sits on the body gradient, so a
      * translucent or blurred fill (`bg-yellow-50/80`, `backdrop-blur`) lets the
      * gradient through and the notice stops reading as a raised card.
      */

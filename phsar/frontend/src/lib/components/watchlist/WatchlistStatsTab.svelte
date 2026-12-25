@@ -133,7 +133,8 @@
 									style="width:{grown ? barPct(t, max) : 0}%; background:{palette[i % palette.length]}"
 								></span>
 							</Tooltip>
-							<span class="w-6 shrink-0 text-right text-sm text-muted-foreground tabular-nums">{t.count}</span>
+							<!-- A minimum: at a fixed width a long count would break onto a second line. -->
+							<span class="min-w-8 shrink-0 text-right text-sm text-muted-foreground tabular-nums">{t.count}</span>
 						</div>
 					{/each}
 				</div>

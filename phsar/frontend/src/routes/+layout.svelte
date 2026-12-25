@@ -235,8 +235,7 @@
       {/if}
     </div>
 
-    <!-- No footer on an auth page: below the full-height gradient it would sit on the bare page. -->
-    <main class={onAuthPage ? cls.authScreen : `min-h-screen ${cls.mainGutter} pt-4 pb-8`}>
+    <main class="{cls.mainGutter} pb-8 {onAuthPage ? 'auth-page flex justify-center pt-20' : 'min-h-screen pt-4'}">
       {@render children()}
     </main>
 
