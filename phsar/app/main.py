@@ -261,7 +261,6 @@ def create_app() -> FastAPI:
         media,
         ratings,
         search,
-        seeder,
         users,
         watchlist,
     )
@@ -276,7 +275,6 @@ def create_app() -> FastAPI:
     app.include_router(media.router)
     app.include_router(ratings.router)
     app.include_router(search.router)
-    app.include_router(seeder.router)
     app.include_router(users.router)
     app.include_router(watchlist.router)
 

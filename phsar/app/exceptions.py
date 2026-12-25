@@ -99,19 +99,15 @@ class AnimeFilteredOutError(PermanentPhsarError):
 
 
 class MainMediaNotFoundError(PermanentPhsarError):
-    """Raised when a relation graph has no media flagged as the main story.
-
-    The full title/relation list is preserved on the instance for server-side
-    logging; the user-facing message stays short so the bell isn't dominated
-    by a Python list repr.
-    """
+    """Raised when a scrape of one MAL id finds the entry but saves and
+    attaches nothing, for a reason other than the content filter
+    (`AnimeFilteredOutError`)."""
     status_code = 404
 
-    def __init__(self, title_relation_tuple: list[tuple[str, str]]):
-        self.title_relation_tuple = title_relation_tuple
-        first_title = title_relation_tuple[0][0] if title_relation_tuple else "(unknown)"
+    def __init__(self, title: str):
+        self.title = title
         message = (
-            f"Couldn't identify a main story for '{first_title}'. "
+            f"Couldn't identify a main story for '{title}'. "
             "Try a more specific search term."
         )
         super().__init__(message)

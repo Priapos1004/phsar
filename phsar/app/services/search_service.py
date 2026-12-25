@@ -4,7 +4,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.daos.media_dao import MediaDAO
 from app.daos.media_unwanted_dao import MediaUnwantedDAO
-from app.exceptions import MainMediaNotFoundError
 from app.schemas.media_schema import MediaUnconnected
 from app.schemas.search_schema import (
     AttachToExistingAction,
@@ -26,15 +25,6 @@ from app.services.unwanted_media_service import create_unwanted_media
 logger = logging.getLogger(__name__)
 media_dao = MediaDAO()
 media_unwanted_dao = MediaUnwantedDAO()
-
-
-def get_first_main_relation(media_dict: dict[int, dict]) -> int:
-    for mal_id, media in media_dict.items():
-        if media.get("relation_type") == "main":
-            return mal_id
-
-    title_relation_tuple = [(media.get("title", ""), media.get("relation_type", "")) for media in media_dict.values()]
-    raise MainMediaNotFoundError(title_relation_tuple)
 
 
 async def search_mal_api(
@@ -178,8 +168,8 @@ async def search_mal_api(
 async def handle_search_mal_api_results(
     db: AsyncSession,
     query: str | None,
-    progress: ProgressReporter | None = None,
-    seed_mal_id: int | None = None,
+    progress: ProgressReporter,
+    seed_mal_id: int | None,
 ) -> SearchResultDBExtended:
     """Run a MAL search/BFS and persist the unwanted_media side-table."""
     existing_mal_ids = set(await media_dao.get_all_mal_ids(db))

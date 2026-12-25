@@ -31,8 +31,8 @@ aggregation that exists to be one query, or a write whose transaction boundary
 would break if a DAO owned it.
 
 **Seeders reach the model layer directly too**, outside `routers → services →
-DAOs`. They run at startup and are also invoked directly by a few routers and
-services, so treat them as a backfill layer that may reach the session, not as
+DAOs`. They run at startup and are also invoked directly by a router and
+by services, so treat them as a backfill layer that may reach the session, not as
 services with a different name. **A seeder does not own its transaction** — it
 leaves the commit to whoever called it, so that a caller can batch several into
 one. That is why a handler invoking one ends in a bare `db.commit()`.

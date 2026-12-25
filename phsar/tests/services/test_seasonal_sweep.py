@@ -474,12 +474,11 @@ async def test_user_scrape_raises_filtered_out_when_seed_in_unwanted(
 
 @pytest.mark.asyncio
 async def test_user_scrape_raises_main_not_found_when_seed_has_no_anchor(monkeypatch):
-    """Seed BFS produced no main story AND no single cross-link parent
-    AND no MediaUnwanted (i.e., the entry exists on MAL but its graph
-    can't be saved). Surface MainMediaNotFoundError so the error message
-    in jobs.failed says 'Couldn't identify a main story' instead of the
-    misleading 'No new anime matched X' (which would imply MAL had no
-    record at all)."""
+    """The seed was found on MAL but nothing was saved or attached, and it isn't
+    in MediaUnwanted: typically MAL has no title or type for it yet. Surface
+    MainMediaNotFoundError so the error message in jobs.failed says 'Couldn't
+    identify a main story' instead of the misleading 'No new anime matched X'
+    (which would imply MAL had no record at all)."""
     seed_mal_id = -7712
 
     async def fake_handle(db, query=None, progress=None, seed_mal_id=None):
@@ -495,7 +494,7 @@ async def test_user_scrape_raises_main_not_found_when_seed_has_no_anchor(monkeyp
 
     job = fake_job({"query": "Ghost Show", "mal_id": seed_mal_id}, job_id=7712)
     async with async_session_maker() as session:
-        with pytest.raises(MainMediaNotFoundError):
+        with pytest.raises(MainMediaNotFoundError, match="main story for 'Ghost Show'"):
             await user_scrape_dispatcher(session, job)
 
 

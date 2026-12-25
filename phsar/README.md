@@ -106,7 +106,6 @@ phsar/
 │   │   ├── media.py
 │   │   ├── ratings.py
 │   │   ├── search.py
-│   │   ├── seeder.py
 │   │   ├── users.py
 │   │   └── watchlist.py
 │   ├── schemas/
@@ -133,7 +132,6 @@ phsar/
 │   │   ├── browse_seeder.py
 │   │   ├── embedding_backfiller.py
 │   │   ├── genre_seeder.py
-│   │   ├── media_seeder.py
 │   │   ├── relation_backfiller.py
 │   │   ├── split_candidate_backfiller.py
 │   │   └── user_seeder.py
@@ -644,7 +642,6 @@ phsar/
     │   ├── test_search_anime_uuids.py
     │   ├── test_search_media.py
     │   ├── test_search_ranking.py
-    │   ├── test_seeder.py
     │   ├── test_server_errors.py
     │   ├── test_user_flows_endpoints.py
     │   ├── test_user_settings.py

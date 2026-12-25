@@ -263,10 +263,10 @@ async def user_scrape_dispatcher(session: AsyncSession, job: Job) -> dict:
             unwanted = await MediaUnwantedDAO().get_by_mal_id(session, seed_mal_id)
             if unwanted is not None:
                 raise AnimeFilteredOutError(unwanted.title, unwanted.reason)
-            # Seed found but graph had no main story AND no attachable
-            # single cross-link — typically a multi-parent ambiguity or
-            # a fully-orphaned side-story the BFS couldn't anchor.
-            raise MainMediaNotFoundError([(query or f"mal_id={seed_mal_id}", "?")])
+            # Seed found but nothing saved or attached — typically MAL has no
+            # title or type for it yet, or the anime it would attach to left
+            # the catalog mid-run.
+            raise MainMediaNotFoundError(query or f"mal_id={seed_mal_id}")
         # Reached only when seed_mal_id is None (handled above).
         # `query` is guaranteed truthy here — the dispatcher entry-check
         # raises ValueError when both are missing.

@@ -163,7 +163,6 @@ several `admin_*` modules). The live contract is FastAPI's own
 | `/users` | settings, export, account deletion |
 | `/jobs` | user-triggered scrapes, own-job polling |
 | `/library`, `/filters` | recent additions; filter options + genres + the search-token pair |
-| `/seed` | internal seed entry point (not frontend-consumed) |
 | `/maintenance` | public status for the pre-warning banner |
 | `/admin*` | stats, jobs log, backups, registration tokens, merge/split/delete/completion curation, cron schedulers, galaxy rebuild + group names |
 
