@@ -231,10 +231,6 @@ async def test_bulk_upsert_dedupes_duplicate_media(db_session):
     assert len(out) == 1
     assert out[0].media_uuid == media[0].uuid
     assert await _watchlisted_uuids(db_session, user.id) == {media[0].uuid}
-    # NOTE: the cross-request concurrent-insert recovery branch (rollback → re-apply as
-    # update) isn't unit-tested — the single-session fixture joins one transaction, so a
-    # service-level rollback unwinds the whole test. Same limitation leaves tag_service's
-    # _commit_or_raise_duplicate IntegrityError backstop untested; both are verified by review.
 
 
 async def test_bulk_upsert_updates_existing(db_session):

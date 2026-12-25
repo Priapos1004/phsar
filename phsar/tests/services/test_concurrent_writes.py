@@ -12,20 +12,36 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import delete, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import async_session_maker
 from app.daos.rating_dao import RatingDAO
+from app.daos.tag_dao import TagDAO
 from app.daos.user_dao import UserDAO
 from app.daos.watch_event_dao import WatchEventDAO
-from app.exceptions import RewatchNotAllowedError
+from app.daos.watchlist_dao import WatchlistDAO
+from app.exceptions import (
+    DuplicateTagNameError,
+    RewatchNotAllowedError,
+    TagLimitError,
+    TagNotFoundError,
+)
 from app.models.anime import Anime
 from app.models.media import Media
 from app.models.ratings import WatchStatus
 from app.models.tag import Tag
 from app.models.users import Users
 from app.schemas.rating_schema import RatingBulkCreate, RatingCreate
+from app.schemas.tag_schema import TagCreate, TagUpdate
+from app.schemas.watchlist_schema import WatchlistBulkCreate, WatchlistCreate
 from app.seeders import embedding_backfiller
-from app.services import auth_service, rating_service, spoiler_service
+from app.services import (
+    auth_service,
+    rating_service,
+    spoiler_service,
+    tag_service,
+    watchlist_service,
+)
 from app.services.vector_embedding_service import (
     cosine_similarity,
     generate_embedding,
@@ -87,6 +103,11 @@ def _bulk_delete(shelf, _):
 
 def _rewatch(shelf, rating_uuid):
     return _run(rating_service.log_rewatch, shelf.user_id, rating_uuid)
+
+
+async def _refused(write, error):
+    with pytest.raises(error):
+        await write
 
 
 async def _done_or_waiting(task):
@@ -198,12 +219,8 @@ async def test_a_downgrade_during_a_rewatch_leaves_no_completion(shelf, race):
 
 async def test_a_rewatch_during_a_downgrade_is_refused(shelf, race):
     rating = await _save(shelf, None)
-
-    async def refused():
-        with pytest.raises(RewatchNotAllowedError):
-            await _rewatch(shelf, rating.uuid)
-
-    await race(_save(shelf, None, status=WatchStatus.on_hold), refused(), rating_service, "_upsert_single_rating")
+    rewatch = _refused(_rewatch(shelf, rating.uuid), RewatchNotAllowedError)
+    await race(_save(shelf, None, status=WatchStatus.on_hold), rewatch, rating_service, "_upsert_single_rating")
     assert await _log(shelf) == [WatchStatus.on_hold]
 
 
@@ -278,3 +295,92 @@ async def test_the_lock_lets_an_insert_naming_the_user_through(shelf):
         await other.execute(text("SET LOCAL lock_timeout = '2s'"))
         other.add(Tag(user_id=shelf.user_id, name="other", color="#000000"))
         await other.flush()
+
+
+def _create_list(shelf, name):
+    return _run(tag_service.create_tag, shelf.user_id, TagCreate(name=name, color="#000000"))
+
+
+def _rename_list(shelf, tag_uuid, name):
+    return _run(tag_service.update_tag, shelf.user_id, tag_uuid, TagUpdate(name=name))
+
+
+@pytest.fixture
+async def films(shelf):
+    """A list of the user's own."""
+    return (await _create_list(shelf, "Films")).uuid
+
+
+def _file(shelf, tag_uuid, note):
+    data = WatchlistCreate(tag_uuid=tag_uuid, note=note)
+    return _run(watchlist_service.upsert_watchlist, shelf.user_id, shelf.media_uuids[0], data)
+
+
+async def _bulk_file(shelf, tag_uuid, note):
+    data = WatchlistBulkCreate(tag_uuid=tag_uuid, note=note, media_uuids=shelf.media_uuids[:1])
+    return (await _run(watchlist_service.bulk_upsert_watchlist, shelf.user_id, data))[0]
+
+
+def _unfile(shelf, _):
+    return _run(watchlist_service.delete_watchlist, shelf.user_id, shelf.media_uuids[0])
+
+
+def _bulk_unfile(shelf, _):
+    return _run(watchlist_service.bulk_delete_watchlist, shelf.user_id, shelf.media_uuids[:1])
+
+
+def _empty_list(shelf, tag_uuid):
+    return _run(tag_service.empty_tag, shelf.user_id, tag_uuid)
+
+
+def _delete_list(shelf, tag_uuid):
+    return _run(tag_service.delete_tag, shelf.user_id, tag_uuid, False)
+
+
+async def _entries(shelf):
+    return [item.note for item in await _run(watchlist_service.get_watchlist_items, shelf.user_id)]
+
+
+# Each save with the read that builds its answer, after the one it decides on.
+WATCHLIST_SAVES = [(_file, "get_by_uuid_and_user"), (_bulk_file, "get_by_uuids_and_user")]
+
+
+@pytest.mark.parametrize(("save", "reread"), WATCHLIST_SAVES)
+async def test_the_second_of_two_watchlist_saves_wins(shelf, films, race, save, reread):
+    await race(save(shelf, films, "first"), save(shelf, films, "second"), WatchlistDAO, reread)
+    assert await _entries(shelf) == ["second"]
+
+
+@pytest.mark.parametrize(("save", "reread"), WATCHLIST_SAVES)
+async def test_a_watchlist_save_still_answers_when_a_removal_follows_at_once(shelf, films, race, save, reread):
+    saved, _ = await race(save(shelf, films, "first"), _unfile(shelf, films), WatchlistDAO, reread)
+    assert (saved.note, await _entries(shelf)) == ("first", [])
+
+
+@pytest.mark.parametrize("remove", [_unfile, _bulk_unfile, _empty_list, _delete_list])
+async def test_a_removal_during_a_watchlist_save_leaves_no_entry(shelf, films, race, remove):
+    await _file(shelf, films, None)
+    await race(_file(shelf, films, "first"), remove(shelf, films), WatchlistDAO, "get_by_uuid_and_user")
+    assert await _entries(shelf) == []
+
+
+@pytest.mark.parametrize("write", [_file, _bulk_file, _rename_list])
+async def test_a_write_to_a_list_being_deleted_is_refused(shelf, films, race, write):
+    second = _refused(write(shelf, films, "New"), TagNotFoundError)
+    await race(_delete_list(shelf, films), second, WatchlistDAO, "delete_all_by_user_and_tag_id")
+
+
+@pytest.mark.parametrize("rename", [False, True], ids=["create", "rename"])
+async def test_a_list_name_is_taken_once(shelf, films, race, rename):
+    second = _rename_list(shelf, films, "New") if rename else _create_list(shelf, "New")
+    await race(_create_list(shelf, "New"), _refused(second, DuplicateTagNameError), TagDAO, "create")
+
+
+async def test_the_list_limit_holds_for_two_creates(shelf, race, monkeypatch):
+    monkeypatch.setattr(tag_service, "TAGS_PER_USER_LIMIT", 1)
+    await race(_create_list(shelf, "New"), _refused(_create_list(shelf, "Newer"), TagLimitError), TagDAO, "create")
+
+
+async def test_a_rename_still_answers_when_the_list_goes_at_once(shelf, films, race):
+    renamed, _ = await race(_rename_list(shelf, films, "New"), _delete_list(shelf, films), AsyncSession, "refresh")
+    assert renamed.name == "New"

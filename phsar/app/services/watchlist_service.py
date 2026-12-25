@@ -2,10 +2,10 @@ import logging
 from uuid import UUID
 
 from sqlalchemy.engine import Row
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.daos.tag_dao import TagDAO
+from app.daos.user_dao import UserDAO
 from app.daos.watchlist_dao import WatchlistDAO
 from app.exceptions import TagNotFoundError, WatchlistNotFoundError
 from app.models.tag import Tag
@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 watchlist_dao = WatchlistDAO()
 tag_dao = TagDAO()
+user_dao = UserDAO()
 
 # NOTE: unlike rating_service, nothing here recomputes the spoiler frontier — a
 # watchlist entry is "want to watch", not "watched", so it must not affect
@@ -95,49 +96,23 @@ def _new_entry(user_id: int, media_id: int, tag_id: int, data: WatchlistCreate |
 async def upsert_watchlist(
     db: AsyncSession, user_id: int, media_uuid: UUID, data: WatchlistCreate
 ) -> WatchlistOut:
-    """Create or update the user's watchlist entry for a media (one per user+media).
-
-    Idempotent under a concurrent add (same media from two tabs / a client retry): the
-    loser of the unique_user_media race rolls back and re-applies its fields as an update
-    instead of surfacing a raw IntegrityError as a 500 — mirrors tag_service's backstop.
-    """
+    """Create or update the user's watchlist entry for a media (one per user+media)."""
+    await user_dao.lock(db, user_id)
     media = (await media_service.resolve_media_uuids(db, [media_uuid]))[0]
     tag = await _resolve_tag(db, user_id, data.tag_uuid)
-    # Capture ids as plain values now: a rollback below expires ORM attrs, and re-reading
-    # media.id/tag.id afterwards would trigger a lazy refresh that raises in async context.
-    media_id, tag_id = media.id, tag.id
 
-    existing = await watchlist_dao.get_by_user_and_media(db, user_id, media_id)
-    if existing:
-        _apply_fields(existing, data, tag_id)
-        entry_uuid = existing.uuid
-        await db.commit()
+    entry = await watchlist_dao.get_by_user_and_media(db, user_id, media.id)
+    if entry:
+        _apply_fields(entry, data, tag.id)
     else:
-        try:
-            # create() flushes the INSERT, so a competing write that already committed
-            # the same (user, media) surfaces the unique violation here, not at commit.
-            entry = _new_entry(user_id, media_id, tag_id, data)
-            await watchlist_dao.create(db, entry)  # flush → uuid
-            entry_uuid = entry.uuid
-            await db.commit()
-        except IntegrityError as e:
-            await db.rollback()
-            if "unique_user_media_watchlist" not in str(e.orig):
-                raise
-            # Lost the race — the row now exists; apply our fields as an update.
-            existing = await watchlist_dao.get_by_user_and_media(db, user_id, media_id)
-            if existing is None:
-                # Created and deleted again between the flush and this read. Nothing
-                # to update, and the original violation is the honest error.
-                raise
-            _apply_fields(existing, data, tag_id)
-            entry_uuid = existing.uuid
-            await db.commit()
+        entry = await watchlist_dao.create(db, _new_entry(user_id, media.id, tag.id, data))
 
-    fresh = await watchlist_dao.get_by_uuid_and_user(db, entry_uuid, user_id)
+    fresh = await watchlist_dao.get_by_uuid_and_user(db, entry.uuid, user_id)
     if fresh is None:
-        raise WatchlistNotFoundError(str(entry_uuid))
-    return _to_out(fresh)
+        raise WatchlistNotFoundError(str(entry.uuid))
+    out = _to_out(fresh)
+    await db.commit()
+    return out
 
 
 async def get_watchlist_for_media(
@@ -168,53 +143,13 @@ async def get_watchlist_for_anime(
 async def delete_watchlist(db: AsyncSession, user_id: int, media_uuid: UUID) -> None:
     """Remove the user's watchlist entry for a media. Keyed on media_uuid (not the
     entry uuid) so the media-page bookmark toggle can call it with what it has."""
+    await user_dao.lock(db, user_id)
     media = (await media_service.resolve_media_uuids(db, [media_uuid]))[0]
     entry = await watchlist_dao.get_by_user_and_media(db, user_id, media.id)
     if not entry:
         raise WatchlistNotFoundError(str(media_uuid))
     await watchlist_dao.delete(db, entry)
     await db.commit()
-
-
-async def _bulk_write(
-    db: AsyncSession, user_id: int, media_ids: list[int], tag_id: int,
-    note_index: int, data: WatchlistBulkCreate,
-) -> list[UUID]:
-    """One batch upsert pass over media_ids, committing. Drives off plain ints (not ORM
-    Media objects) so it's safe to re-run after a rollback, whose expired attrs would
-    otherwise raise on access. Returns the entry uuids in media_ids order."""
-    existing = await watchlist_dao.get_by_user_and_media_ids(db, user_id, media_ids)
-    existing_by_media = {e.media_id: e for e in existing}
-    # An omitted `note` means "leave the notes alone", which a plain `None` cannot say —
-    # the field defaults to None, so the two are indistinguishable by value. This is what
-    # lets a caller move an anime between lists without naming a note, and it is why the
-    # client never has to predict `note_index`: only a request that actually carries a
-    # note rewrites one.
-    note_given = "note" in data.model_fields_set
-
-    entries_in_order: list[Watchlist] = []
-    for i, media_id in enumerate(media_ids):
-        entry = existing_by_media.get(media_id)
-        if entry:
-            prior_note = entry.note
-            _apply_fields(entry, data, tag_id)
-        else:
-            prior_note = None
-            entry = _new_entry(user_id, media_id, tag_id, data)
-            db.add(entry)
-        # _apply_fields set note = data.note on every entry; override so at most the note
-        # target carries it. Everything else keeps the note it already had — a bulk write
-        # is also how a whole anime changes list or priority, and clearing there would
-        # erase notes the request never mentioned. A new entry has none to keep.
-        entry.note = data.note if note_given and i == note_index else prior_note
-        entries_in_order.append(entry)
-
-    # One flush for the whole batch (uuid is a Python-side default, populated on flush);
-    # capture the uuids before commit expires the attrs.
-    await db.flush()
-    uuids_in_order = [e.uuid for e in entries_in_order]
-    await db.commit()
-    return uuids_in_order
 
 
 async def bulk_upsert_watchlist(
@@ -227,37 +162,53 @@ async def bulk_upsert_watchlist(
     a watchlist note ("start here / heads up") belongs on the earliest season, a rating
     note ("my take") on the latest. Ordered by intrinsic media order, so it's invariant to
     request/click order. Every other entry keeps whatever note it already had, and a
-    request that omits `note` entirely leaves every note untouched.
-
-    Idempotent like the single upsert: if a competing write inserts one of these media
-    between our read and flush, the batch rolls back and re-runs once as an all-update
-    pass."""
+    request that omits `note` entirely leaves every note untouched."""
+    await user_dao.lock(db, user_id)
     media_list = await media_service.resolve_media_uuids(db, data.media_uuids)
     tag = await _resolve_tag(db, user_id, data.tag_uuid)
-    # Captured as plain ints so the retry path never reads an ORM attr that a rollback expired.
-    media_ids = [m.id for m in media_list]
 
     # Note target: the chronologically-FIRST main media (bulk rating uses the last).
     note_index = select_note_target_index(media_list, latest=False)
+    # An omitted `note` means "leave the notes alone", which a plain `None` cannot say —
+    # the field defaults to None, so the two are indistinguishable by value. This is what
+    # lets a caller move an anime between lists without naming a note, and it is why the
+    # client never has to predict `note_index`: only a request that actually carries a
+    # note rewrites one.
+    note_given = "note" in data.model_fields_set
 
-    try:
-        uuids_in_order = await _bulk_write(db, user_id, media_ids, tag.id, note_index, data)
-    except IntegrityError as e:
-        await db.rollback()
-        if "unique_user_media_watchlist" not in str(e.orig):
-            raise
-        # Lost the create race on ≥1 media — every row now exists, so a re-run applies as
-        # updates. A single retry bounds it; a second concurrent loss is negligibly rare.
-        uuids_in_order = await _bulk_write(db, user_id, media_ids, tag.id, note_index, data)
+    existing = await watchlist_dao.get_by_user_and_media_ids(db, user_id, [m.id for m in media_list])
+    existing_by_media = {e.media_id: e for e in existing}
+    entries: list[Watchlist] = []
+    for i, media in enumerate(media_list):
+        entry = existing_by_media.get(media.id)
+        if entry:
+            prior_note = entry.note
+            _apply_fields(entry, data, tag.id)
+        else:
+            prior_note = None
+            entry = _new_entry(user_id, media.id, tag.id, data)
+            db.add(entry)
+        # _apply_fields set note = data.note on every entry; override so at most the note
+        # target carries it. Everything else keeps the note it already had — a bulk write
+        # is also how a whole anime changes list or priority, and clearing there would
+        # erase notes the request never mentioned. A new entry has none to keep.
+        entry.note = data.note if note_given and i == note_index else prior_note
+        entries.append(entry)
 
+    # One flush for the whole batch; uuid is a Python-side default, populated on flush.
+    await db.flush()
+    uuids_in_order = [e.uuid for e in entries]
     fresh = await watchlist_dao.get_by_uuids_and_user(db, uuids_in_order, user_id)
     by_uuid = {f.uuid: f for f in fresh}
-    return [_to_out(by_uuid[u]) for u in uuids_in_order]
+    out = [_to_out(by_uuid[u]) for u in uuids_in_order]
+    await db.commit()
+    return out
 
 
 async def bulk_delete_watchlist(db: AsyncSession, user_id: int, media_uuids: list[UUID]) -> int:
     """Remove watchlist entries for multiple media at once (the anime-card remove-all).
     Returns the count removed; silently skips media not on the watchlist."""
+    await user_dao.lock(db, user_id)
     media_list = await media_service.resolve_media_uuids(db, media_uuids)
     count = await watchlist_dao.bulk_delete_by_user_and_media_ids(
         db, user_id, [m.id for m in media_list]
