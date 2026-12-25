@@ -1,8 +1,5 @@
 # app/core/security.py
-import base64
-import json
 import time
-import zlib
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -10,7 +7,6 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
 from app.core.config import settings
-from app.exceptions import DecompressionError
 from app.models.users import RoleType
 
 # Argon2id with argon2-cffi's defaults (RFC 9106's low-memory profile). Raising them needs no
@@ -38,29 +34,12 @@ DUMMY_HASH = get_password_hash("not-the-right-password")
 def needs_rehash(hashed_password: str) -> bool:
     return _hasher.check_needs_rehash(hashed_password)
 
-def compress_and_encode(data: dict) -> str:
-    compressed = zlib.compress(json.dumps(data).encode("utf-8"))
-    return base64.urlsafe_b64encode(compressed).decode("utf-8")
-
-def decompress_and_decode(encoded: str) -> dict:
-    try:
-        compressed = base64.urlsafe_b64decode(encoded.encode("utf-8"))
-        return json.loads(zlib.decompress(compressed).decode("utf-8"))
-    except Exception:
-        raise DecompressionError() from None
-
-def create_token(data: dict, secret_key: str, extra_info: dict | None = None) -> str:
-    to_encode = data.copy()
-    if extra_info:
-        to_encode.update(extra_info)
-    return jwt.encode(to_encode, secret_key, algorithm=settings.ALGORITHM)
-
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
     if expires_delta:
         expire = datetime.now(UTC) + expires_delta
     else:
         expire = datetime.now(UTC) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    return create_token(data, secret_key=settings.SECRET_KEY, extra_info={"exp": expire})
+    return jwt.encode({**data, "exp": expire}, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 def create_user_access_token(username: str, role: RoleType, auth_time: int | None = None) -> str:
     """The access token every auth route hands a user, so its claims live in one place.
@@ -72,10 +51,3 @@ def create_user_access_token(username: str, role: RoleType, auth_time: int | Non
         "role": role.value,
         "auth_time": int(time.time()) if auth_time is None else auth_time,
     })
-
-def create_url_token(data: dict) -> str:
-    payload = {
-        "ver": settings.CURRENT_SEARCH_API_VERSION,
-        "data": compress_and_encode(data)
-    }
-    return create_token(payload, secret_key=settings.SEARCH_SECRET_KEY)

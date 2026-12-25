@@ -125,15 +125,6 @@ class NonNumericFieldError(PhsarBaseError):
         message = f"The field '{field_name}' is not a numeric type."
         super().__init__(message)
 
-class FieldExceedsMaximumNumberOfItemsError(PhsarBaseError):
-    """Raised when a field in the search filter exceeds the maximum number of items allowed."""
-
-    def __init__(self, field_name: str, item_count: int):
-        self.item_count = item_count
-        self.field_name = field_name
-        message = f"'{field_name}' exceeds maximum allowed items ({item_count} > {settings.MAX_ITEMS}) to keep token size manageable."
-        super().__init__(message)
-
 class TokenTooLongError(PhsarBaseError):
     """Raised when the generated search token exceeds the maximum length."""
 
@@ -142,26 +133,11 @@ class TokenTooLongError(PhsarBaseError):
         message = f"Generated token is too long (size {token_length} > {settings.MAX_TOKEN_LENGTH}). Please reduce the number of filters."
         super().__init__(message)
 
-class DecompressionError(PhsarBaseError):
-    """Raised when decompression of a search token fails."""
-
-    def __init__(self):
-        message = "Failed to decompress search token"
-        super().__init__(message)
-
-class TokenVersionMismatchError(PhsarBaseError):
-    """Raised when the token version does not match the current search API version."""
-
-    def __init__(self, token_version: str):
-        self.token_version = token_version
-        message = f"Token version '{token_version}' does not match current search API version '{settings.CURRENT_SEARCH_API_VERSION}'."
-        super().__init__(message)
-
 class MalformedTokenError(PhsarBaseError):
-    """Raised when the search token is malformed."""
+    """Raised when the search token is malformed, or from another version of the search API."""
 
     def __init__(self):
-        message = "Invalid or malformed search token"
+        message = "This search link can't be read. Please search again."
         super().__init__(message)
 
 class UserAlreadyExistsError(PhsarBaseError):
@@ -223,14 +199,6 @@ class InsufficientPermissionsError(PhsarBaseError):
     def __init__(self):
         message = "Insufficient permissions"
         super().__init__(message)
-
-class MissingSearchDataError(PhsarBaseError):
-    """Raised when the search data is missing in the token."""
-
-    def __init__(self):
-        message = "Missing search data in token"
-        super().__init__(message)
-
 
 class InvalidRatedStateError(PhsarBaseError):
     """Raised when a `rated` state belongs to the other search grain."""

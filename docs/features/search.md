@@ -154,8 +154,7 @@ the oven asks this way. The media grain has one status and ignores it.
 group needs any or all of its included genres, and not any of its excluded ones — or,
 under `exclude_mode` all, not every one. Why one level of groups is enough, and why all
 stays, is `GenreFilter`'s docstring; the cap is `MAX_GENRE_GROUPS`. The search takes it
-as one JSON param, the token and a carousel as the same object. A token carrying the flat `genre_name` +
-`genre_mode` pair reads as one group.
+as one JSON param, the token and a carousel as the same object.
 
 **Genre majority is a separate condition.** A genre counts for an anime when a
 majority of its media carry it (`count * 2 > total`, the same threshold that populates
@@ -180,8 +179,7 @@ combines with the airing status. With Not yet aired under main it keeps the cont
 (`CONTINUATIONS`), which Browse's continuation rows ask for, and with one
 entry the new announcements. An unaired entry can't anchor a franchise
 ([relations](relations.md)), so an anime holding a continuation has aired, unless it was
-announced as two main entries at once. A token carrying `upcoming_main` reads as
-`CONTINUATIONS`.
+announced as two main entries at once.
 
 **Every match, by uuid.** `GET /search/anime/uuids` runs the anime search's own filter phase
 (`anime_dao._filtered_anime`, scoped by `_personal_anime_scope`), so its set is the one

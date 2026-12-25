@@ -1,4 +1,3 @@
-import logging
 import re
 from datetime import UTC, date, datetime
 from typing import Any, NamedTuple
@@ -60,8 +59,6 @@ from app.schemas.media_filter_schema import (
     SortDir,
     SortKey,
 )
-
-logger = logging.getLogger(__name__)
 
 
 def weighted_score_expr(score, scored_by):
@@ -203,15 +200,8 @@ def _carrying_studios(credits, key, studio_names: list[str], mode: MatchMode):
 
 
 def _parse_season_filters(anime_season: list[str]) -> list[tuple]:
-    """Parse 'Season Year' strings into (year, SeasonType) tuples."""
-    filter_pairs = []
-    for part in anime_season:
-        try:
-            season, year = part.split(" ", 1)
-            filter_pairs.append((int(year), SeasonType[season]))
-        except (ValueError, KeyError):
-            logger.warning("Ignoring malformed anime_season filter: %s", part)
-    return filter_pairs
+    """Parse 'Season Year' strings (`FilterSeason`) into (year, SeasonType) tuples."""
+    return [(int(year), SeasonType(season)) for season, year in map(str.split, anime_season)]
 
 
 def season_filter(season: SeasonType, year: int) -> str:
@@ -242,11 +232,9 @@ def _build_categorical_conditions(
     if filters.original_source:
         conditions.append(Media.original_source.in_(filters.original_source))
     if filters.anime_season:
-        filter_pairs = _parse_season_filters(filters.anime_season)
-        if filter_pairs:
-            conditions.append(
-                tuple_(Media.anime_season_year, Media.anime_season_name).in_(filter_pairs)
-            )
+        conditions.append(
+            tuple_(Media.anime_season_year, Media.anime_season_name).in_(_parse_season_filters(filters.anime_season))
+        )
     return conditions
 
 

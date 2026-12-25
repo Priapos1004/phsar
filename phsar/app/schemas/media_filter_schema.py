@@ -1,24 +1,34 @@
 from datetime import date, datetime
 from enum import Enum
-from typing import Annotated, Any
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.core.config import settings
 from app.models.media import (
-    AIRING_STATUS_NOT_YET_AIRED,
     AgeRating,
     MediaType,
     OriginalSource,
     RelationType,
+    SeasonType,
 )
 from app.models.ratings import WatchStatus
 from app.schemas.recommendation_schema import RecommendationOut
 
-# A search query, stripped where it enters (route params and the search token):
-# padding would otherwise become part of the title-match pattern. Capped because
-# description search tests every word of it against every media's text.
-SearchQuery = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+# What a search filter's value may be, wherever the filters come from. Postgres text holds no
+# null byte and its integer ends at 2^31 - 1: past either, the database refuses the value and
+# the search would end in a 500. The score's range also refuses NaN and infinity.
+_NO_NULL_BYTE = r"^[^\x00]*$"
+FilterName = Annotated[str, StringConstraints(max_length=200, pattern=_NO_NULL_BYTE)]
+FilterSeason = Annotated[str, StringConstraints(pattern=rf"^({'|'.join(SeasonType)}) [0-9]{{4}}$")]
+FilterCount = Annotated[int, Field(ge=0, le=2**31 - 1)]
+FilterScore = Annotated[float, Field(ge=0, le=10)]
+FilterPercent = Annotated[int, Field(ge=1, le=100)]
+
+# A search query, stripped wherever it enters: padding would otherwise become part of the
+# title-match pattern. Capped because description search tests every word of it against every
+# media's text.
+SearchQuery = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200, pattern=_NO_NULL_BYTE)]
 
 
 class SearchType(str, Enum):
@@ -95,20 +105,14 @@ class AiringScope(str, Enum):
     MAIN = "main"
 
 
-# The continuations: docs/features/search.md#anime-view-filters.
-CONTINUATIONS: dict[str, Any] = {
-    "with_sequels": True, "airing_status": [AIRING_STATUS_NOT_YET_AIRED], "airing_scope": AiringScope.MAIN.value,
-}
-
-
 class GenreGroup(BaseModel):
     """Any or all of `include` (`mode`), and not any or not all of `exclude`
     (`exclude_mode`): "without Drama & Comedy" under `all` drops only a row carrying both."""
     model_config = ConfigDict(extra="forbid")
     mode: MatchMode = MatchMode.ALL
-    include: list[str] = Field(default_factory=list, max_length=settings.MAX_ITEMS)
+    include: list[FilterName] = Field(default_factory=list, max_length=settings.MAX_ITEMS)
     exclude_mode: MatchMode = MatchMode.ANY
-    exclude: list[str] = Field(default_factory=list, max_length=settings.MAX_ITEMS)
+    exclude: list[FilterName] = Field(default_factory=list, max_length=settings.MAX_ITEMS)
 
     @model_validator(mode="after")
     def _names_a_genre(self) -> "GenreGroup":
@@ -159,24 +163,24 @@ class MediaSearchFilters(BaseModel):
     relation_type: list[RelationType] | None = None
     media_type: list[MediaType] | None = None
     age_rating: list[AgeRating] | None = None
-    airing_status: list[str] | None = None
-    anime_season: list[str] | None = None
-    studio_name: list[str] | None = None
+    airing_status: list[FilterName] | None = None
+    anime_season: list[FilterSeason] | None = None
+    studio_name: list[FilterName] | None = None
     original_source: list[OriginalSource] | None = None
     genres: GenreFilter | None = None
 
-    score_min: float | None = None
-    score_max: float | None = None
-    scored_by_min: int | None = None
-    scored_by_max: int | None = None
-    episodes_min: int | None = None
-    episodes_max: int | None = None
-    duration_per_episode_min: int | None = None
-    duration_per_episode_max: int | None = None
-    total_watch_time_min: int | None = None
-    total_watch_time_max: int | None = None
+    score_min: FilterScore | None = None
+    score_max: FilterScore | None = None
+    scored_by_min: FilterCount | None = None
+    scored_by_max: FilterCount | None = None
+    episodes_min: FilterCount | None = None
+    episodes_max: FilterCount | None = None
+    duration_per_episode_min: FilterCount | None = None
+    duration_per_episode_max: FilterCount | None = None
+    total_watch_time_min: FilterCount | None = None
+    total_watch_time_max: FilterCount | None = None
 
-    top_percent: int | None = Field(default=None, ge=1, le=100)
+    top_percent: FilterPercent | None = None
     studio_mode: MatchMode = MatchMode.ANY
     airing_scope: AiringScope = AiringScope.ALL
 
@@ -191,9 +195,9 @@ class CatalogueSearchFilters(MediaSearchFilters):
     rated: list[RatedState] | None = None
     watchlisted: bool | None = None
     recommended: bool | None = None
-    your_score_min: float | None = None
-    your_score_max: float | None = None
-    your_top_percent: int | None = Field(default=None, ge=1, le=100)
+    your_score_min: FilterScore | None = None
+    your_score_max: FilterScore | None = None
+    your_top_percent: FilterPercent | None = None
 
     @property
     def own_score_set(self) -> bool:
@@ -209,27 +213,13 @@ class ExtendedMediaSearchFilters(CatalogueSearchFilters):
     sort: SortKey | None = None
     sort_dir: SortDir | None = None
 
-    @model_validator(mode="before")
-    @classmethod
-    def _fold_retired_params(cls, data: Any) -> Any:
-        """A search token never expires, so a shared link may carry a retired param. Left to
-        `extra`, it would be ignored and the link would lose its filter without a word. Here and
-        not on the search filters, so a carousel's strict params still reject it.
-
-        - The flat `genre_name` + `genre_mode` pair reads as one group.
-        - `upcoming_main` reads as `CONTINUATIONS`, taking the place of the link's statuses,
-          which the search ORs where the param narrowed them, so such a link widens to every
-          continuation; in the media view, which reads no scope, to every entry still to air
-          of an anime with sequels, side stories included."""
-        if not isinstance(data, dict):
-            return data
-        data = dict(data)
-        names, mode = data.pop("genre_name", None), data.pop("genre_mode", None)
-        if names and not data.get("genres"):
-            data["genres"] = {"groups": [{"mode": mode or MatchMode.ALL, "include": names}]}
-        if data.pop("upcoming_main", None):
-            data |= CONTINUATIONS
-        return data
+    @model_validator(mode="after")
+    def _keeps_its_lists_short(self) -> "ExtendedMediaSearchFilters":
+        # Here and not on the search's own filters, genres aside: the cap is for the link's length.
+        for name, value in self:
+            if isinstance(value, list) and len(value) > settings.MAX_ITEMS:
+                raise ValueError(f"{name} takes at most {settings.MAX_ITEMS} values")
+        return self
 
 class MediaFilterValues(BaseModel):
     # Categorical fields

@@ -10,16 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.db import async_session_maker
-from app.core.security import SESSION_MAX_AGE, decompress_and_decode
+from app.core.security import SESSION_MAX_AGE
 from app.daos.user_dao import UserDAO
 from app.exceptions import (
     CouldNotValidateCredentialsError,
     InsufficientPermissionsError,
     InvalidCronTokenError,
-    MalformedTokenError,
-    MissingSearchDataError,
     PhsarBaseError,
-    TokenVersionMismatchError,
 )
 from app.models.users import RoleType, Users
 
@@ -96,31 +93,3 @@ def require_bearer_token(expected_token: str, error_factory: type[PhsarBaseError
 # Depends(...) — that would create a fresh function per request and defeat
 # FastAPI's identity-based dependency caching.
 require_jobs_cron_token = require_bearer_token(settings.JOBS_CRON_TOKEN, InvalidCronTokenError)
-
-
-def verify_url_token(token: str) -> dict:
-    try:
-        # Decode and verify JWT signature
-        payload = jwt.decode(
-            token,
-            settings.SEARCH_SECRET_KEY,
-            algorithms=[settings.ALGORITHM],
-            # Every issued token carries ver, so one without it is malformed
-            # rather than a version mismatch.
-            options={"require": ["ver"]},
-        )
-
-        # Check API version
-        payload_version = payload["ver"]
-        if payload_version != settings.CURRENT_SEARCH_API_VERSION:
-            raise TokenVersionMismatchError(payload_version)
-
-        # Extract and decompress search data
-        compressed_data = payload.get("data")
-        if not compressed_data:
-            raise MissingSearchDataError()
-
-        return decompress_and_decode(compressed_data)
-
-    except jwt.InvalidTokenError:
-        raise MalformedTokenError() from None

@@ -244,7 +244,7 @@ session. Two points govern the rest:
 ## Configuration
 
 **Backend, required** — `phsar/.env` with: `DB_USER`, `DB_PASSWORD`, `DB_NAME`,
-`ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SECRET_KEY`, `SEARCH_SECRET_KEY`,
+`ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SECRET_KEY`,
 `MY_ANIME_LIST_CLIENT_ID` (the scraper fails closed without it). `DB_HOST` and
 `DB_PORT` default to `localhost:5432`.
 

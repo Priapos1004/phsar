@@ -91,6 +91,9 @@ string. Write `query: Annotated[SearchQuery, Query(...)] = ""`, or no `Query` at
 all. Pinned by `test_out_of_range_is_rejected`, whose `url` list a new search route
 joins.
 
+A search filter is declared on the route and on its model, and its bound (`FilterCount` and its
+siblings in `media_filter_schema.py`) goes on both: a value only the model refuses ends in a 500.
+
 ## A row's id goes in the query
 
 A route never takes a row's identifier, a uuid or a backup filename, in its path:

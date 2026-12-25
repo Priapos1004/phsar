@@ -44,6 +44,14 @@ class SentinelSeason(NamedTuple):
         return {"anime_season_name": self.name, "anime_season_year": self.year}
 
 
+# Search values past their type's bounds (`media_filter_schema`).
+OUT_OF_BOUNDS_FILTERS = [
+    ("episodes_min", 2**31), ("scored_by_max", -1), ("score_min", "nan"), ("score_max", 11), ("your_score_max", "inf"),
+    ("studio_name", ["a\0b"]), ("studio_name", ["x" * 201]), ("airing_status", ["a\0b"]),
+    ("anime_season", ["Winter 1000000000000"]), ("anime_season", ["Foo 2022"]), ("top_percent", 0), ("top_percent", 101),
+]
+
+
 def genres_param(*groups: dict, mode: str = "all") -> str:
     """The search's `genres` query param: `groups` joined by `mode`."""
     return json.dumps({"mode": mode, "groups": list(groups)})

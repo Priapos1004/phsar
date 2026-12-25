@@ -902,6 +902,7 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 | Login network failure | "An unexpected error occurred." |
 | Expired/invalid token on page load | Redirect to `/login` |
 | Search API failure | Red error message on search page |
+| Opening a search link that is damaged, or predates a breaking change to the search | A message asking to search again, in place of the results |
 | Filter options fetch failure | Logged to console, search still works |
 | Media detail load failure | Red error message centered on page |
 | Rating save failure | Red error message below rating form |

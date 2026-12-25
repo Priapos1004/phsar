@@ -4,6 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
@@ -240,6 +241,13 @@ def create_app() -> FastAPI:
     @app.exception_handler(PhsarBaseError)
     async def phsar_exception_handler(request: Request, exc: PhsarBaseError):
         return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
+    # FastAPI's own 422 echoes the refused input, which ends in a 500 when JSON or UTF-8 can't
+    # hold it, such as a NaN or a lone surrogate.
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        detail = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": detail})
 
     # Local import to avoid early dependency resolution in tests
     from app.routers import (

@@ -8,10 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.daos.browse_dao import BrowseCarouselDAO
 from app.models.browse import BrowseCarousel, BrowseFilterSet, CarouselFilterSet
-from app.models.media import AIRING_STATUS_FINISHED_AIRING
+from app.models.media import (
+    AIRING_STATUS_FINISHED_AIRING,
+    AIRING_STATUS_NOT_YET_AIRED,
+)
 from app.schemas.media_filter_schema import (
     ANIME_RATED_STATES,
-    CONTINUATIONS,
     AiringScope,
     RatedState,
 )
@@ -32,6 +34,11 @@ class CoreCarousel(NamedTuple):
     filter_sets: list[tuple[str, bool]]
     sortable: bool = False
 
+
+# The continuations: docs/features/search.md#anime-view-filters.
+CONTINUATIONS: dict[str, Any] = {
+    "with_sequels": True, "airing_status": [AIRING_STATUS_NOT_YET_AIRED], "airing_scope": AiringScope.MAIN.value,
+}
 
 FILTER_SETS = [
     *(CoreFilterSet(f"top-{n}", f"{n}%", {"top_percent": n}) for n in (5, 10, 20, 50, 75)),

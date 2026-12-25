@@ -97,8 +97,8 @@ export function detailOrigin(url: ReadonlyURL): DetailHrefOptions {
  * The absolute, shareable form of a detail link — what goes to a share sheet.
  *
  * Deliberately **bare**: it carries none of the params recording how the *sharer*
- * arrived, which mean nothing to a recipient, and the search token alone is ~1400
- * characters of noise in a chat. Built from the uuid for that reason rather than
+ * arrived, which mean nothing to a recipient, and the search token alone is a
+ * long run of noise in a chat. Built from the uuid for that reason rather than
  * read off the address bar, which is carrying all of them.
  */
 export function absoluteDetailUrl(type: DetailType, uuid: string, origin: string): string {
