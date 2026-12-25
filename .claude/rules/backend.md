@@ -91,8 +91,9 @@ string. Write `query: Annotated[SearchQuery, Query(...)] = ""`, or no `Query` at
 all. Pinned by `test_out_of_range_is_rejected`, whose `url` list a new search route
 joins.
 
-A search filter is declared on the route and on its model, and its bound (`FilterCount` and its
-siblings in `media_filter_schema.py`) goes on both: a value only the model refuses ends in a 500.
+A model built from loose params inside a dependency refuses a value too late: its error is a 500,
+not a 422. So the search filters' model is the routes' query params itself
+(`Annotated[CatalogueSearchFilters, Query()]`), and a filter is declared once, with its bound, there.
 
 ## A row's id goes in the query
 

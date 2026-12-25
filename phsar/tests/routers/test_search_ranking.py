@@ -27,7 +27,6 @@ import hashlib
 import re
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import get_type_hints
 from uuid import UUID
 
 import pytest
@@ -65,17 +64,11 @@ from app.models.ratings import Ratings
 from app.models.recommendation import HotReason, Recommendation, RecommendationVerdict
 from app.models.studio import Studio
 from app.models.tag import Tag
-from app.routers.search import (
-    MAX_SEARCH_LIMIT,
-    get_catalogue_filters,
-    get_media_filters,
-)
+from app.routers.search import MAX_SEARCH_LIMIT
 from app.schemas.media_filter_schema import (
     ASCENDING_SORTS,
     MAX_GENRE_GROUPS,
     UNDIRECTED_SORTS,
-    CatalogueSearchFilters,
-    MediaSearchFilters,
 )
 from app.seeders.browse_seeder import CAROUSELS, CONTINUATIONS
 from app.services import anime_search_service, media_search_service, recommender_service
@@ -695,23 +688,12 @@ async def test_limit_cuts_the_sorted_list(client, user_auth_headers, score_set, 
     ("genres", "Action"), ("genres", genres_param()), ("genres", genres_param(*[{"include": ["Action"]}] * 4)),
     ("genres", genres_param({})), ("genres", genres_param({"include": [f"G{n}" for n in range(6)]})),
     ("genres", genres_param({"include": ["Action"], "not": ["Drama"]})),
-    ("genres", genres_param({"include": ["a\0b"]})), ("query", "a\0b"), *OUT_OF_BOUNDS_FILTERS,
+    ("genres", genres_param({"include": ["a\0b"]})), ("query", "a\0b"), ("studio_name", ["Bones"] * 101),
+    *OUT_OF_BOUNDS_FILTERS,
 ], ids=lambda value: ascii(value)[:40])
 async def test_out_of_range_is_rejected(client, user_auth_headers, url, param, value):
     resp = await client.get(url, params={param: value}, headers=user_auth_headers)
     assert resp.status_code == 422
-
-
-@pytest.mark.nodb
-@pytest.mark.parametrize(("route", "model"), [
-    (get_media_filters, MediaSearchFilters), (get_catalogue_filters, CatalogueSearchFilters),
-])
-def test_a_filter_takes_the_same_values_on_the_route_as_on_its_model(route, model):
-    params, fields = get_type_hints(route, include_extras=True), get_type_hints(model, include_extras=True)
-    # `genres` reaches the route as JSON.
-    shared = (params.keys() & fields.keys()) - {"genres"}
-    assert shared
-    assert {name: params[name] for name in shared} == {name: fields[name] for name in shared}
 
 
 # (title, name_eng, name_jap). Latin "Japanese" names, so the order never depends on

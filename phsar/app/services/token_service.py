@@ -1,12 +1,14 @@
 import base64
-import json
 import logging
 import zlib
 
 from app.core.config import settings
 from app.exceptions import MalformedTokenError, TokenTooLongError
 from app.schemas.auth_schema import TokenPayload
-from app.schemas.media_filter_schema import ExtendedMediaSearchFilters
+from app.schemas.media_filter_schema import (
+    ExtendedMediaSearchFilters,
+    SearchTokenContent,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -20,12 +22,9 @@ def generate_search_token(filters: ExtendedMediaSearchFilters) -> TokenPayload:
 
     Not signed: a token only stands for filters its reader could send to the search anyway, so
     the guards sit where one is read (`read_search_token`) and on the filters' own types."""
-    payload = {
-        "ver": settings.CURRENT_SEARCH_API_VERSION,
-        # Only what was set: the rest reads its default as of when the link is opened.
-        "filters": filters.model_dump(mode="json", exclude_unset=True),
-    }
-    packed = zlib.compress(json.dumps(payload).encode())
+    content = SearchTokenContent(ver=settings.CURRENT_SEARCH_API_VERSION, filters=filters)
+    # Only what was set: the rest reads its default as of when the link is opened.
+    packed = zlib.compress(content.model_dump_json(exclude_unset=True).encode())
     # A chat app may leave a trailing "-" or "_" out of the link, and base64 can only end in one
     # when the length divides by 3. The added byte follows the end of the compressed stream, so
     # unpacking ignores it.
@@ -50,10 +49,10 @@ def read_search_token(token: str) -> ExtendedMediaSearchFilters:
         unpacked = unpacker.decompress(packed, MAX_UNPACKED_BYTES)
         if not unpacker.eof:
             raise MalformedTokenError()
-        payload = json.loads(unpacked)
-        if payload["ver"] != settings.CURRENT_SEARCH_API_VERSION:
+        content = SearchTokenContent.model_validate_json(unpacked)
+        if content.ver != settings.CURRENT_SEARCH_API_VERSION:
             raise MalformedTokenError()
-        return ExtendedMediaSearchFilters.model_validate(payload["filters"])
-    # ValueError covers base64, JSON, Unicode and Pydantic's validation.
-    except (ValueError, KeyError, TypeError, RecursionError, zlib.error):
+        return content.filters
+    # ValueError covers base64 and Pydantic, which parses the JSON itself.
+    except (ValueError, zlib.error):
         raise MalformedTokenError() from None

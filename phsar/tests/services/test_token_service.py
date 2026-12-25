@@ -39,12 +39,13 @@ def test_the_filters_come_back_as_they_went_in():
     assert read.model_fields_set == filters.model_fields_set
 
 
-def test_no_token_can_end_in_a_character_a_chat_app_drops():
+def test_a_chat_app_links_the_whole_token():
     for n in range(200):
         filters = ExtendedMediaSearchFilters(query="a" * n)
         token = generate_search_token(filters).token
         # Only a base64 length divisible by 4 can end in "-" or "_".
         assert len(token) % 4
+        assert "." not in token
         assert read_search_token(token) == filters
 
 

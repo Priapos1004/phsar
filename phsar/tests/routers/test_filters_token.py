@@ -99,6 +99,16 @@ async def test_token_rejects_a_genre_list_over_the_cap(client, user_auth_headers
     assert resp.status_code == 422
 
 
+async def test_token_rejects_genre_text_that_is_no_unicode(client, user_auth_headers):
+    """The genres as text, which only the query is meant to send, in a body that can hold a lone
+    surrogate."""
+    resp = await client.post(
+        "/filters/create-token", content=b'{"genres": "\\ud800"}',
+        headers={**user_auth_headers, "Content-Type": "application/json"},
+    )
+    assert resp.status_code == 422
+
+
 @pytest.mark.parametrize("top_percent", [0, 101])
 async def test_token_rejects_a_top_percent_out_of_range(client, user_auth_headers, top_percent):
     resp = await client.post(

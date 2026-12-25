@@ -55,7 +55,6 @@ from app.schemas.media_filter_schema import (
     GenreFilter,
     GenreGroup,
     MatchMode,
-    MediaSearchFilters,
     SortDir,
     SortKey,
 )
@@ -210,7 +209,7 @@ def season_filter(season: SeasonType, year: int) -> str:
 
 
 def _build_categorical_conditions(
-    filters: MediaSearchFilters, *, for_anime: bool = False,
+    filters: CatalogueSearchFilters, *, for_anime: bool = False,
 ) -> list:
     """Build WHERE conditions for categorical media filters.
 
@@ -238,7 +237,7 @@ def _build_categorical_conditions(
     return conditions
 
 
-def apply_media_filters(stmt, filters: MediaSearchFilters):
+def apply_media_filters(stmt, filters: CatalogueSearchFilters):
     """Apply media metadata filters (genre, studio, scores, etc.) to a query.
     The statement must already have Media accessible (via select or join)."""
 
@@ -473,7 +472,7 @@ def apply_anime_pre_filters(stmt, filters: CatalogueSearchFilters):
     return stmt
 
 
-def apply_anime_having_filters(stmt, filters: MediaSearchFilters, agg_columns: dict):
+def apply_anime_having_filters(stmt, filters: CatalogueSearchFilters, agg_columns: dict):
     """Apply HAVING-clause filters on aggregated values for anime-level search.
     agg_columns maps field names to SQLAlchemy aggregate column expressions.
 
