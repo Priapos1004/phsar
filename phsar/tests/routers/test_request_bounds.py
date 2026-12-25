@@ -1,5 +1,5 @@
 """The guard for "Every request value is bounded" in `.claude/rules/backend.md`: the walk finds an
-input without a limit, the tables send values past most limits."""
+input without a limit, the tables send values past most limits. And for the limits on a whole body."""
 
 import json
 import re
@@ -8,9 +8,12 @@ from uuid import UUID
 
 import pytest
 
+from app.core.config import settings
 from app.core.dependencies import get_current_user, require_jobs_cron_token
+from app.core.maintenance import set_maintenance
 from app.models.users import RoleType, Users
 from app.schemas.common_schema import BULK_MEDIA_LIMIT
+from app.services.backup_service import UPLOAD_MAX_BYTES
 
 pytestmark = pytest.mark.nodb
 
@@ -84,9 +87,17 @@ def _cases(table):
     ]
 
 
+class _NoDatabase:
+    """In place of a session, so a value let through fails in its handler."""
+    closed = False
+
+    async def close(self):
+        self.closed = True
+
+
 @pytest.fixture
 def db_session():
-    """None in place of a session, so a value let through fails in its handler."""
+    return _NoDatabase()
 
 
 @pytest.fixture
@@ -136,7 +147,6 @@ async def test_an_overlong_bulk_list_is_refused_once_not_per_bad_item(admin):
 # Inputs with no limit the walk can see, each with why that is safe.
 EXCEPTIONS = {
     ("GET /filters/verify-token", "token"): "the service answers any bad token with a 400 that says so",
-    ("POST /admin/backups/upload", "body.file"): "a dump's bytes, never held as text",
 }
 
 
@@ -144,7 +154,8 @@ def test_every_input_has_a_limit(asgi_app):
     spec = asgi_app.openapi()
 
     def unbounded(schema, name):
-        """The inputs under `schema` that take a value of any size, or text of null bytes alone, by name."""
+        """The inputs under `schema`, by name, that lack a limit or, for text, an anchored pattern
+        that refuses null bytes alone."""
         def has(*names):
             return any(n in schema for n in names)
 
@@ -164,8 +175,9 @@ def test_every_input_has_a_limit(asgi_app):
             case "string" if schema.get("format") == "date-time":
                 return [] if has("formatMinimum") and has("formatExclusiveMaximum") else [name]
             case "string":
-                bounded = has("pattern") and has("maxLength")
-                return [] if bounded and not re.search(schema["pattern"], "\0" * schema["maxLength"]) else [name]
+                pattern, length = schema.get("pattern", ""), schema.get("maxLength")
+                anchored = pattern.startswith("^") and pattern.endswith("$")
+                return [] if anchored and length and not re.search(pattern, "\0" * length) else [name]
             case "integer" | "number":
                 bounded = has("minimum", "exclusiveMinimum") and has("maximum", "exclusiveMaximum")
                 return [] if bounded else [name]
@@ -179,8 +191,88 @@ def test_every_input_has_a_limit(asgi_app):
     found = set()
     for path, operations in spec["paths"].items():
         for method, operation in operations.items():
-            # The cron routes' raw header is only compared with the token, never stored.
-            inputs = [(p["name"], p["schema"]) for p in operation.get("parameters", []) if p["name"] != "authorization"]
+            inputs = [(p["name"], p["schema"]) for p in operation.get("parameters", [])]
             inputs += [("body", c["schema"]) for c in operation.get("requestBody", {}).get("content", {}).values()]
             found |= {(f"{method.upper()} {path}", bad) for name, schema in inputs for bad in unbounded(schema, name)}
     assert found == EXCEPTIONS.keys(), "bound the input with a type from `common_schema.py`, or drop its exception"
+
+
+UPLOAD = "/admin/backups/upload"
+MB = 1024 * 1024
+MULTIPART = {"Content-Type": "multipart/form-data; boundary=b"}
+
+
+async def _chunks():
+    """A body of 2 MB sent without a Content-Length."""
+    for _ in range(2):
+        yield b" " * MB
+
+
+@pytest.mark.parametrize("content", [b" " * (MB + 1), _chunks()], ids=["with_length", "without_length"])
+async def test_an_oversized_body_answers_a_413_with_cors_headers_before_any_login(client, content):
+    origin = settings.CORS_ORIGINS[0]
+    res = await client.put("/ratings/bulk", content=content, headers={"Origin": origin, "Content-Type": "application/json"})
+    assert res.status_code == 413
+    assert res.headers.get("access-control-allow-origin") == origin
+
+
+@pytest.mark.parametrize(("length", "status"), [(UPLOAD_MAX_BYTES, 401), (UPLOAD_MAX_BYTES + 1, 413)])
+async def test_a_backup_upload_may_be_larger_than_other_bodies(client, length, status):
+    """Let through by the body limit, a request without a login gets a 401."""
+    res = await client.post(UPLOAD, headers={**MULTIPART, "Content-Length": str(length)})
+    assert res.status_code == status
+
+
+async def test_a_backup_upload_is_not_read_before_the_login_check(client):
+    read = False
+
+    async def body():
+        nonlocal read
+        read = True
+        yield b"--b"
+
+    res = await client.post(UPLOAD, content=body(), headers=MULTIPART)
+    assert (res.status_code, read) == (401, False)
+
+
+@pytest.mark.parametrize(("form", "status"), [
+    ({"files": [("file", b"x"), ("more", b"x")]}, 400),
+    ({"files": {"file": b"x"}, "data": {"text": "x"}}, 400),
+    ({"files": {"other": b"x"}}, 422),
+    ({"json": {}}, 422),
+], ids=["two_files", "a_text_field", "another_name", "no_file"])
+async def test_a_backup_upload_takes_one_file_and_nothing_else(admin, form, status):
+    assert (await admin.post(UPLOAD, **form)).status_code == status
+
+
+async def test_a_backup_upload_holds_no_connection_while_it_arrives(admin, db_session):
+    closed_at_read = []
+
+    async def body():
+        closed_at_read.append(db_session.closed)
+        yield b"--b--"
+
+    await admin.post(UPLOAD, content=body(), headers=MULTIPART)
+    assert closed_at_read == [True]
+
+
+async def test_an_upload_cut_short_is_no_server_error(asgi_app, admin):
+    """Straight to the app, because httpx can't hang up."""
+    sent = []
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    headers = [(b"content-type", MULTIPART["Content-Type"].encode())]
+    scope = {"type": "http", "method": "POST", "path": UPLOAD, "query_string": b"", "headers": headers}
+    await asgi_app(scope, receive, send)
+    assert sent[0]["status"] == 422
+
+
+async def test_the_maintenance_gate_answers_an_oversized_body_too(client):
+    set_maintenance(True)
+    res = await client.post(UPLOAD, headers={"Content-Length": str(MB + 1)})
+    assert res.status_code == 503

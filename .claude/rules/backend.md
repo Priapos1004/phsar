@@ -87,8 +87,12 @@ index it, so a missing key is loud at the source rather than a `None` travelling
 
 Text has a pattern and a maximum length, a number both ends, a list a maximum; an unbounded value
 can be one Postgres refuses, which ends in a 500. Build on the types in `common_schema.py`. Pinned by
-`test_every_input_has_a_limit`, which walks every route's inputs. A new limit also joins a table of
-refused values: beside that test, or `OUT_OF_BOUNDS_FILTERS` for a search filter's.
+`test_every_input_has_a_limit`, which walks the inputs in the API docs, so a handler reading `Request`
+itself has to bound its own. A new limit also joins a table of refused values: beside that test, or
+`OUT_OF_BOUNDS_FILTERS` for a search filter's.
+
+`main.py` caps the body as a whole. A route that takes more sets its own `max_body_size` and reads the
+body in its handler; the backup upload in `routers/admin.py` says why.
 
 ## A constrained param type goes inside `Annotated`
 

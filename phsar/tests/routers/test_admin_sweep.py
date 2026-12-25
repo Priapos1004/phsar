@@ -3,11 +3,6 @@
 The endpoint inserts an `update_sweep` job with a future `not_before_at`
 and bumps the maintenance banner schedule. Tests pin the auth surface,
 the schema, and the maintenance-allowlist.
-
-`cron_client` + `CRON_AUTH_HEADER` come from tests/routers/conftest.py;
-the require_jobs_cron_token dep is bound once at module load from
-settings.JOBS_CRON_TOKEN (empty in test env), so the fixture overrides
-it with a literal-token check.
 """
 
 from datetime import UTC, datetime

@@ -915,5 +915,6 @@ Tabs under the title, **General** (default) and **Recommendations**, kept in the
 | Any API call returns 503 `{maintenance: true}` | Token cleared, `maintenanceRefresh` bumped (so the global banner refetches in ms), hard-navigate to `/login` if not already there. The sticky global banner conveys the state. |
 | `/auth/login` during maintenance | 503 silently swallowed by the form catch (no inline error). The global banner is the only signal. Submit not disabled, retry later. |
 | Duplicate backup upload | 409 "This dump is identical to an existing backup: '<filename>'." — the new upload is discarded |
-| Backup upload >2 GB | 413 "Uploaded backup is too large: <N> MB (limit: 2048 MB)." — partial file discarded |
+| Backup upload >1 GB | 413 "That is too large to send." |
+| Backup upload that is no dump | 422 "The uploaded file can't be read as a backup: <pg_restore's reason>" |
 | Restore of a corrupt dump | Restore button is disabled on rows with the corrupt badge. A schema-outdated dump stays restorable — rolling the schema back is a legitimate, if drastic, admin choice, and the badge + tooltip say so |

@@ -14,7 +14,8 @@ from app.models.merge_candidate import MergeCandidate, MergeCandidateStatus
 from app.models.studio import Studio
 from app.models.users import RoleType, Users
 from app.schemas import admin_schema
-from app.services import recommender_audit
+from app.schemas.backup_schema import BackupSource
+from app.services import backup_service, recommender_audit
 from app.services.admin_stats_service import JOB_HEALTH_WINDOW_DAYS, _media_per_night
 from tests._helpers import media_kwargs
 from tests.routers.conftest import CRON_AUTH_HEADER
@@ -490,17 +491,28 @@ async def test_backup_auto_returns_202_with_job_uuid(
     assert job.requested_by_user_id is None
 
 
-@pytest.mark.asyncio
-async def test_backup_auto_requires_cron_token(cron_client):
-    """No bearer → 401. Wrong bearer → 401. Same fail-closed pattern
-    as schedule-sweep."""
-    resp = await cron_client.post(AUTO_BACKUP_URL)
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}, {"Authorization": "Bearer é".encode()}])
+async def test_backup_auto_requires_cron_token(cron_client, headers):
+    resp = await cron_client.post(AUTO_BACKUP_URL, headers=headers)
     assert resp.status_code == 401
 
-    resp = await cron_client.post(
-        AUTO_BACKUP_URL, headers={"Authorization": "Bearer wrong"},
+
+async def test_an_uploaded_dump_arrives_whole(client, admin_auth_headers, backup_dir):
+    """Only then does its content match the dump it was read from."""
+    dump = backup_dir / (await backup_service.create_backup(BackupSource.manual)).filename
+    resp = await client.post(
+        f"{BACKUPS_URL}/upload", files={"file": ("x.dump", dump.read_bytes())}, headers=admin_auth_headers,
     )
-    assert resp.status_code == 401
+    assert resp.status_code == 409, resp.text
+
+
+async def test_uploading_a_file_that_is_no_dump_is_refused(client, admin_auth_headers, backup_dir):
+    resp = await client.post(
+        f"{BACKUPS_URL}/upload", files={"file": ("x.dump", b"not a dump")}, headers=admin_auth_headers,
+    )
+    assert resp.status_code == 422, resp.text
+    assert "pg_restore" in resp.json()["detail"]
+    assert not list(backup_dir.iterdir())
 
 
 STATS_URL = "/admin/stats/overview"

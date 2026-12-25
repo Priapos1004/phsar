@@ -28,7 +28,9 @@ function getAuthHeaders(): Record<string, string> {
 
 async function handleResponse<T>(res: Response): Promise<T> {
 	if (!res.ok) {
-		let detail = `Request failed with status ${res.status}`;
+		// The body limit's 413 is plain text when the request gives its length, as a browser's does.
+		let detail =
+			res.status === 413 ? 'That is too large to send.' : `Request failed with status ${res.status}`;
 		let maintenance = false;
 		try {
 			const body = await res.json();

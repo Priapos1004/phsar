@@ -34,6 +34,13 @@ assumption), including the sidecar read-modify-write. Subprocess passwords go vi
 endpoint, the cron endpoints, and the startup self-heal. It lives in the service
 because routers depend on services, not the reverse.
 
+## Uploading a dump
+
+The upload takes one file, up to `UPLOAD_MAX_BYTES`. Free space is checked for its size before it is
+copied into the backup folder, and it then goes through the same content hash as a created dump. Nothing
+is kept of one that is refused; what the admin is told is in
+[USER_FLOWS](../../phsar/frontend/USER_FLOWS.md#14-error-states).
+
 ## Is this dump restorable?
 
 Two distinct questions, deliberately kept apart:

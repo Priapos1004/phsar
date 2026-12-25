@@ -4,8 +4,12 @@ from collections.abc import AsyncGenerator
 from typing import Any
 
 import jwt
-from fastapi import Depends, Header
-from fastapi.security import OAuth2PasswordBearer
+from fastapi import Depends
+from fastapi.security import (
+    HTTPAuthorizationCredentials,
+    HTTPBearer,
+    OAuth2PasswordBearer,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -23,6 +27,8 @@ from app.models.users import RoleType, Users
 user_dao = UserDAO()
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+# Without its own error, so that a missing token gets the caller's.
+bearer_scheme = HTTPBearer(auto_error=False)
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with async_session_maker() as session:
@@ -78,13 +84,11 @@ def require_bearer_token(expected_token: str, error_factory: type[PhsarBaseError
     Fails closed when the configured token is empty so an unset secret can't be
     brute-forced. Uses secrets.compare_digest for timing-safe comparison.
     """
-    def _dep(authorization: str | None = Header(default=None)) -> None:
-        if not expected_token:
+    def _dep(provided: HTTPAuthorizationCredentials | None = Depends(bearer_scheme)) -> None:
+        if not expected_token or provided is None:
             raise error_factory()
-        if not authorization or not authorization.startswith("Bearer "):
-            raise error_factory()
-        provided = authorization.removeprefix("Bearer ").strip()
-        if not secrets.compare_digest(provided, expected_token):
+        # The bytes sent, as headers are decoded as latin-1: `compare_digest` raises on a non-ASCII str.
+        if not secrets.compare_digest(provided.credentials.encode("latin-1"), expected_token.encode()):
             raise error_factory()
     return _dep
 

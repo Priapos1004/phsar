@@ -344,10 +344,11 @@ class BackupNotFoundError(PhsarBaseError):
 
 
 class BackupIntegrityError(PhsarBaseError):
-    """Raised when a freshly created or uploaded backup fails pg_restore --list."""
+    """Raised when a dump can't be written or read back; `InvalidBackupUploadError` for an upload."""
     status_code = 500
 
     def __init__(self, filename: str, detail: str):
+        self.detail = detail
         message = f"Backup '{filename}' failed integrity check: {detail}"
         super().__init__(message)
 
@@ -620,17 +621,12 @@ class DeleteCandidateAlreadyResolvedError(PhsarBaseError):
         super().__init__(message)
 
 
-class BackupUploadTooLargeError(PhsarBaseError):
-    status_code = 413
+class InvalidBackupUploadError(PhsarBaseError):
+    """Raised when an upload yields no readable dump; `detail` says why."""
+    status_code = 422
 
-    def __init__(self, observed_bytes: int, max_bytes: int):
-        observed_mb = observed_bytes / (1024 * 1024)
-        max_mb = max_bytes / (1024 * 1024)
-        message = (
-            f"Uploaded backup is too large: {observed_mb:.0f} MB "
-            f"(limit: {max_mb:.0f} MB)."
-        )
-        super().__init__(message)
+    def __init__(self, detail: str):
+        super().__init__(f"The uploaded file can't be read as a backup: {detail}")
 
 
 class IncompleteSeasonTargetError(PhsarBaseError):

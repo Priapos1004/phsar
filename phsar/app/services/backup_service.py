@@ -9,9 +9,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import UploadFile
+import anyio
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import UploadFile
 
 from app.core.config import settings
 from app.core.db import async_session_maker, engine
@@ -23,9 +24,9 @@ from app.exceptions import (
     BackupIntegrityError,
     BackupNotFoundError,
     BackupRestoreError,
-    BackupUploadTooLargeError,
     ConfirmationMismatchError,
     DuplicateBackupError,
+    InvalidBackupUploadError,
 )
 from app.models.job import JobKind, JobStatus
 from app.schemas.admin_schema import JobEnqueuedResponse
@@ -81,16 +82,11 @@ _REVISION_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 # and Phsar dumps are typically well under 100 MB, so 500 MB is ample headroom.
 _DISK_SPACE_REQUIRED_BYTES = 500 * 1024 * 1024
 
-# Hard upper bound on uploaded dump size — above this we bail out mid-stream so a
-# rogue admin request can't fill the backup volume (which would also knock out the
-# scheduled-backup + pre-restore-snapshot paths).
-_UPLOAD_MAX_BYTES = 2 * 1024 * 1024 * 1024
-_UPLOAD_FREE_CHECK_EVERY_BYTES = 10 * 1024 * 1024
-_UPLOAD_CHUNK_BYTES = 1024 * 1024
+# The upload route's body limit, far above a real dump.
+UPLOAD_MAX_BYTES = 1024 * 1024 * 1024
 
-# Most-recent uploads to keep on disk. Uploads were previously retention-exempt
-# entirely (admin-managed), but at 2 GiB per upload the volume can grow without
-# bound. The pointed-at (is_current) upload is always pinned regardless of age.
+# Most-recent uploads to keep on disk: at up to `UPLOAD_MAX_BYTES` each, they would fill the
+# volume. The pointed-at (is_current) upload is always pinned regardless of age.
 _UPLOAD_RETENTION_COUNT = 5
 
 # Most-recent pre-restore snapshots to keep as a rollback buffer. Pre-restores
@@ -1205,9 +1201,6 @@ async def apply_retention() -> list[str]:
     _evict(pre_restores, pre_keep)
 
     # --- upload pool -----------------------------------------------------
-    # Cap uploaded dumps to avoid unbounded disk growth — a 2 GiB upload cap
-    # with no eviction would let an admin (or a runaway script) fill the
-    # volume.
     uploads = [b for b in backups if b.source == BackupSource.upload]
     upload_keep = {b.filename for b in _auto(uploads)[:_UPLOAD_RETENTION_COUNT]}
     _evict(uploads, upload_keep)
@@ -1220,7 +1213,7 @@ async def apply_retention() -> list[str]:
 
 async def save_uploaded_backup(upload_file: UploadFile) -> BackupMetadata:
     async with _BACKUP_WRITE_LOCK:
-        check_disk_space()
+        check_disk_space(_DISK_SPACE_REQUIRED_BYTES + (upload_file.size or 0))
 
         original_stem = Path(upload_file.filename or "upload").stem
         filename = _build_filename(BackupSource.upload, original_stem)
@@ -1229,23 +1222,13 @@ async def save_uploaded_backup(upload_file: UploadFile) -> BackupMetadata:
         final_path = backup_dir / filename
 
         try:
-            bytes_written = 0
-            last_disk_check = 0
             with partial_path.open("wb") as f:
-                while chunk := await upload_file.read(_UPLOAD_CHUNK_BYTES):
-                    bytes_written += len(chunk)
-                    if bytes_written > _UPLOAD_MAX_BYTES:
-                        raise BackupUploadTooLargeError(bytes_written, _UPLOAD_MAX_BYTES)
-                    f.write(chunk)
-                    # Recheck free space periodically so a slow upload that
-                    # fills the disk while streaming can't knock out the
-                    # scheduled-backup / pre-restore-snapshot paths.
-                    if bytes_written - last_disk_check >= _UPLOAD_FREE_CHECK_EVERY_BYTES:
-                        check_disk_space()
-                        last_disk_check = bytes_written
+                await anyio.to_thread.run_sync(shutil.copyfileobj, upload_file.file, f)
             metadata, was_duplicate = await _finalize_partial_dump(
                 partial_path, final_path, BackupSource.upload,
             )
+        except BackupIntegrityError as exc:
+            raise InvalidBackupUploadError(exc.detail) from exc
         finally:
             partial_path.unlink(missing_ok=True)
         # Uploads never move the Current pointer — bytes are external and we

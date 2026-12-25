@@ -12,12 +12,15 @@ scroll past three unrelated admin concerns to find the fourth.
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Query, UploadFile, status
+from fastapi import APIRouter, Body, Depends, Query, Request, status
 from fastapi.responses import FileResponse
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import UploadFile
+from starlette.requests import ClientDisconnect
 
 from app.core.dependencies import get_db, require_roles
+from app.exceptions import InvalidBackupUploadError
 from app.models.job import JobKind, JobStatus
 from app.models.users import RoleType
 from app.routers.admin_completion import router as admin_completion_router
@@ -230,9 +233,23 @@ async def restore_backup(
     )
 
 
-@backups_router.post("/upload", response_model=backup_schema.BackupMetadata)
-async def upload_backup(file: UploadFile):
-    return await backup_service.save_uploaded_backup(file)
+# Reads the form itself, because FastAPI would read a declared one before the login check.
+@backups_router.post(
+    "/upload", response_model=backup_schema.BackupMetadata, max_body_size=backup_service.UPLOAD_MAX_BYTES,
+)
+async def upload_backup(request: Request, db: AsyncSession = Depends(get_db)):
+    """Takes one dump as the `file` of a multipart form."""
+    # The admin check's connection, which would stay open while the upload arrives.
+    await db.close()
+    try:
+        async with request.form(max_files=1, max_fields=0) as form:
+            file = form.get("file")
+            if not isinstance(file, UploadFile):
+                raise InvalidBackupUploadError("no file was sent.")
+            return await backup_service.save_uploaded_backup(file)
+    except ClientDisconnect as exc:
+        # Nobody is left to read the answer; it keeps a closed tab out of the error log.
+        raise InvalidBackupUploadError("the upload was cut short.") from exc
 
 
 router.include_router(backups_router)

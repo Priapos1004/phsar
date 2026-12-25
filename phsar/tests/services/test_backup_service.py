@@ -9,13 +9,14 @@ import io
 import json
 import os
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi import UploadFile
 from sqlalchemy import delete, text
 
 from app.core.db import async_session_maker
-from app.exceptions import DuplicateBackupError
+from app.exceptions import BackupDiskSpaceError, DuplicateBackupError
 from app.models.genre import Genre, GenreType
 from app.models.job import Job, JobKind, JobStatus
 from app.schemas.backup_schema import (
@@ -122,6 +123,13 @@ async def test_pre_restore_backup_dedupes_silently(backup_dir):
 
     dumps = list(backup_dir.glob("phsar-*.dump"))
     assert len(dumps) == 1
+
+
+async def test_an_upload_needs_free_disk_for_its_own_size(backup_dir, monkeypatch):
+    free = SimpleNamespace(free=backup_service._DISK_SPACE_REQUIRED_BYTES)
+    monkeypatch.setattr(backup_service.shutil, "disk_usage", lambda _: free)
+    with pytest.raises(BackupDiskSpaceError):
+        await backup_service.save_uploaded_backup(UploadFile(io.BytesIO(b"x"), size=1, filename="x.dump"))
 
 
 async def test_upload_of_same_content_raises(backup_dir):
@@ -477,10 +485,7 @@ async def test_retention_pins_current_dump_against_eviction(
 
 
 async def test_retention_caps_uploaded_dumps(backup_dir):
-    """Uploaded dumps were previously retention-exempt; that lets disk grow
-    without bound at 2 GiB per upload. Retention now caps uploads at the
-    most-recent _UPLOAD_RETENTION_COUNT entries, but never evicts the
-    is_current upload (covered by a separate assert below)."""
+    """Only the most-recent _UPLOAD_RETENTION_COUNT uploads stay."""
     cap = backup_service._UPLOAD_RETENTION_COUNT
     uploads = []
     for i in range(cap + 3):

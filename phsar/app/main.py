@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.middleware.errors import ServerErrorMiddleware
 
 from app.core.config import settings
@@ -224,6 +225,11 @@ def create_app() -> FastAPI:
     # log the traceback.
     # `exception_handler(Exception)` can't do it: Starlette gives that handler to
     # the outer one.
+    #
+    # A body is read before the login check, so without a limit anyone could fill the memory.
+    # Innermost, so that the maintenance gate still answers its 503 to a larger one. FastAPI's
+    # app-wide `max_body_size` would answer outside the gate and CORS.
+    app.add_middleware(RequestBodyLimitMiddleware, max_body_size=1024 * 1024)
     app.add_middleware(MaintenanceGateMiddleware)
     app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
     app.add_middleware(ServerErrorMiddleware, handler=_server_error)

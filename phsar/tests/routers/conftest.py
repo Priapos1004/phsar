@@ -1,11 +1,15 @@
 import functools
 
 import pytest
-from fastapi import FastAPI, Header
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from app.core.config import settings
-from app.core.dependencies import get_db, require_jobs_cron_token
+from app.core.dependencies import (
+    get_db,
+    require_bearer_token,
+    require_jobs_cron_token,
+)
 from app.core.security import create_user_access_token, get_password_hash
 from app.exceptions import InvalidCronTokenError
 from app.main import create_app
@@ -133,16 +137,8 @@ async def restricted_user_auth_headers(make_auth_user):
 
 @pytest.fixture
 async def cron_client(asgi_app, client):
-    """Test client whose require_jobs_cron_token dep accepts a literal
-    token. Mirrors the production gate (raises InvalidCronTokenError on
-    missing/wrong bearer) without depending on settings.JOBS_CRON_TOKEN
-    being set in the test env. Shared across every cron-authed endpoint
-    (sweep schedulers + /backups/auto) — they all consume the same token
-    post-v0.14.0 consolidation."""
-    def fake_require(authorization: str | None = Header(default=None)) -> None:
-        if authorization != f"Bearer {CRON_TOKEN}":
-            raise InvalidCronTokenError()
-
+    """Test client whose cron gate, the production one, expects `CRON_TOKEN`: the test env
+    may set no JOBS_CRON_TOKEN. Shared across every cron-authed endpoint."""
     # `client` clears it with its own override on teardown.
-    asgi_app.dependency_overrides[require_jobs_cron_token] = fake_require
+    asgi_app.dependency_overrides[require_jobs_cron_token] = require_bearer_token(CRON_TOKEN, InvalidCronTokenError)
     return client
