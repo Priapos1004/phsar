@@ -544,7 +544,7 @@ class MalScraper:
         franchise, and the main BFS propagates WALK across it natively.
 
         Stops at:
-          - `excluded_ids` (catalog members): main BFS surfaces as cross_link.
+          - `excluded_ids` (catalog or unwanted): main BFS surfaces as cross_link.
           - terminal nodes (no upward edges): added to `discovered`.
           - `_ANCHOR_DISCOVERY_MAX_HOPS`: frontier becomes fallback anchors
             so pathological data never produces zero output.
@@ -743,10 +743,10 @@ class MalScraper:
                 raise TransientUpstreamError(
                     f"q={title!r}: all {len(candidate_ids)} search hits returned empty detail",
                 )
-            # excluded_ids = pre-existing in catalog (frozen for the run);
+            # excluded_ids = in the catalog or unwanted (frozen for the run);
             # visited_ids = traversed in *this* run. Splitting them so we can
             # detect "BFS hit a media that already lives under a different anime
-            # in the catalog" — that's the relation_link merge-candidate signal.
+            # in the catalog": a cross-link, see `would_be_dropped_as_weak_anchor`.
             excluded_ids = frozenset(excluded_mal_ids)
 
         # Anchor discovery pre-pass: from each search root, walk structural-
@@ -809,10 +809,8 @@ class MalScraper:
                     continue
 
                 if current_mal_id in excluded_ids:
-                    # Already in catalog. Crossings from the current graph into
-                    # a catalog member become relation_link merge-candidate
-                    # signals; the owning anime is resolved later in
-                    # save_service.
+                    # In the catalog or unwanted: only `search_mal_api` takes the
+                    # unwanted ids out of the cross-links.
                     if current_mal_id != mal_id:
                         cross_link_mal_ids.add(current_mal_id)
                     visited_ids.add(current_mal_id)
@@ -924,16 +922,12 @@ class MalScraper:
                     logger.warning(f"Anime without media_type:\n{anime_info}")
                     unwanted_media.add((current_mal_id, anime_info["title"], "Unknown"))
 
-            # Roll back visited_ids claims for any graph that save_service
-            # would silently drop. Without this, a short-form franchise
-            # whose first season is a search root (Isekai Quartet S1 —
-            # 11-min TV with empty MAL relations) produces a 1-node
-            # weak-anchor graph that gets dropped, but its mal_ids stay
-            # claimed in visited_ids — the next root's BFS then skips
-            # those mal_ids and the franchise loses that season
-            # permanently. `would_be_dropped_as_weak_anchor` mirrors
-            # search_service's actual skip predicate so the two sites
-            # can't drift.
+            # Drop a graph with a weak anchor and no single cross-link, and roll
+            # back its visited_ids claims. Without the rollback, a short-form
+            # franchise whose first season is a search root (Isekai Quartet S1 —
+            # 11-min TV with empty MAL relations) produces a 1-node weak-anchor
+            # graph whose mal_ids stay claimed — the next root's BFS then skips
+            # those mal_ids and the franchise loses that season permanently.
             if related_anime_graph:
                 check_nodes = build_classifier_nodes(related_anime_graph, all_info)
                 _, check_anchor = classify_anime_relations(check_nodes, edges)

@@ -112,8 +112,7 @@ def _make_anime(
 @pytest.mark.asyncio
 async def test_search_title_records_cross_link_for_pre_excluded_relation(monkeypatch):
     """When BFS would traverse to a media that's already in the catalog
-    via a non-boundary relation, that mal_id is surfaced as a cross-link
-    signal for the merge-candidate detector to use.
+    via a non-boundary relation, that mal_id is surfaced as a cross-link.
 
     Setup needs at least one non-excluded sibling so the graph stays
     non-empty; without that we'd produce an empty graph and lose the
@@ -154,7 +153,7 @@ async def test_search_title_records_cross_link_for_pre_excluded_relation(monkeyp
     assert 42 not in graph
     # ...and we never fetched its detail (it was already known).
     assert 42 not in detail_calls
-    # ...but the cross-link signal captures it for the detector.
+    # ...but it is recorded as a cross-link.
     assert cross_link_mal_ids == {42}
     # The non-excluded sibling is in the graph as expected.
     assert 1 in graph and 2 in graph
@@ -1815,8 +1814,8 @@ async def test_search_title_anchor_discovery_does_not_cross_other_franchise(
 async def test_search_title_anchor_discovery_stops_at_catalog(monkeypatch):
     """When the upward walk reaches an `excluded_ids` (catalog) mal_id,
     discovery stops — does NOT promote that mal_id as a new BFS root.
-    The main BFS then surfaces it as a cross_link so save_service routes
-    new media via attach-action under the existing anime.
+    The main BFS then surfaces it as a cross_link, so `search_mal_api` can
+    attach new media under the existing anime.
     """
     fixture = _overlord_relations_fixture()
     # Pretend S1 is already in catalog.
@@ -1837,7 +1836,7 @@ async def test_search_title_anchor_discovery_stops_at_catalog(monkeypatch):
 
     # 29803 NOT in graph (excluded → main BFS treats it as cross-link).
     assert 29803 not in all_mal_ids
-    # 29803 IS surfaced as cross-link for save_service's attach routing.
+    # 29803 IS surfaced as cross-link for the attach decision.
     assert 29803 in cross_links
     # Anchor discovery did NOT fetch 29803 via search_by_malid (would have
     # if discovery had promoted it as a new anchor root).
@@ -1990,8 +1989,8 @@ async def test_search_title_eva_chao_xianshi_first_does_not_lose_main_chain(monk
 
 @pytest.mark.asyncio
 async def test_search_title_weak_anchor_root_releases_visited_ids(monkeypatch):
-    """Regression: a search root whose graph would be weak-anchor-skipped by
-    search_service must release its visited_ids claims so subsequent roots
+    """Regression: a search root whose graph is dropped as a weak anchor
+    must release its visited_ids claims so subsequent roots
     walking through the same chain can include the released mal_ids.
 
     Production-shaped fixture: short-form franchise with empty-relations
@@ -1999,7 +1998,7 @@ async def test_search_title_weak_anchor_root_releases_visited_ids(monkeypatch):
     any reasonable gate; Movie is full-length and passes. Fuzzy search
     returns [S1, S3] — anchor-tier sort processes S1 first (oldest TV).
     S1's BFS produces a 1-node graph that fails substance AND has no
-    cross-link, so search_service drops it. Pre-fix: S1 stayed claimed
+    cross-link, so it is dropped. Pre-fix: S1 stayed claimed
     in visited_ids, S3's BFS walked Movie → S2 → S1 but S1 was already
     visited → silently skipped → S1 permanently lost from the catalog.
     Post-fix: S1's claim is rolled back when its graph is detected as

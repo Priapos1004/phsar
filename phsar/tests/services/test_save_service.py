@@ -1,18 +1,19 @@
-"""save_search_results / attach_search_result_to_anime persist
-MediaRelationEdges sidecars so the merge / preview / backfill paths can
-re-classify without re-hitting MAL.
-"""
+"""What `save_search_results` persists, and what it refuses."""
 
+import pytest
 from sqlalchemy import String, cast, select
 from sqlalchemy.orm import selectinload
 
+from app.exceptions import MalIdAlreadyExistsError
 from app.models.anime import Anime
 from app.models.media import AgeRating, Media, MediaType, OriginalSource, RelationType
-from app.models.media_relation_edges import MediaRelationEdges
+from app.models.media_genre import MediaGenre
+from app.models.media_studio import MediaStudio
 from app.schemas.media_schema import MediaUnconnected
 from app.schemas.search_schema import SearchResultDB
 from app.services.save_service import save_search_results
-from tests._helpers import split_cluster
+from app.services.spoiler_service import get_visible_media_ids
+from tests._helpers import make_user, media_kwargs, split_cluster
 
 
 def _media(mal_id: int, title: str, relation: RelationType) -> MediaUnconnected:
@@ -29,17 +30,21 @@ def _media(mal_id: int, title: str, relation: RelationType) -> MediaUnconnected:
     )
 
 
+def _single(mal_id: int, **fields) -> SearchResultDB:
+    """One anime of one main media."""
+    media = _media(mal_id, f"Show {mal_id}", RelationType.Main)
+    return SearchResultDB(unconnected_media_list=[media.model_copy(update=fields)], edges=[])
+
+
 async def test_save_search_results_persists_edges_per_media(db_session):
     """SearchResultDB carries per-anime edges; save_search_results
     projects per-source onto each MediaRelationEdges row."""
     result = SearchResultDB(
-        anime_mal_id=900_001,
         unconnected_media_list=[
             _media(900_001, "Test TV", RelationType.Main),
             _media(900_002, "Test TV S2", RelationType.Main),
             _media(900_003, "Test Side", RelationType.SideStory),
         ],
-        cross_link_mal_ids=set(),
         edges=[
             (900_001, 900_002, "sequel"),
             (900_001, 900_003, "side_story"),
@@ -66,37 +71,15 @@ async def test_enum_columns_store_their_label(db_session):
     """A `values_callable` enum column persists the member's VALUE ("Light Novel"), not its name
     (`LightNovel`). Both members here have a name that differs from their value, so
     either column losing it fails."""
-    media = _media(900_020, "Label Show", RelationType.Main)
-    media.original_source = OriginalSource.LightNovel
-    media.age_rating = AgeRating.PG13
-    await save_search_results(db_session, [SearchResultDB(
-        anime_mal_id=900_020, unconnected_media_list=[media], cross_link_mal_ids=set(),
-    )])
+    await save_search_results(db_session, [
+        _single(900_020, original_source=OriginalSource.LightNovel, age_rating=AgeRating.PG13),
+    ])
 
     stored = (await db_session.execute(
         select(cast(Media.original_source, String), cast(Media.age_rating, String))
         .where(Media.mal_id == 900_020)
     )).one()
     assert tuple(stored) == ("Light Novel", "PG-13 - Teens 13 or older")
-
-
-async def test_save_search_results_defaults_empty_edges(db_session):
-    """SearchResultDB without edges (legacy callers / paths that don't
-    capture relations) still persist MediaRelationEdges rows with []."""
-    result = SearchResultDB(
-        anime_mal_id=900_010,
-        unconnected_media_list=[_media(900_010, "Solo Show", RelationType.Main)],
-        cross_link_mal_ids=set(),
-    )
-    await save_search_results(db_session, [result])
-
-    stmt = (
-        select(MediaRelationEdges)
-        .join(Media, Media.id == MediaRelationEdges.media_id)
-        .where(Media.mal_id == 900_010)
-    )
-    sidecar = (await db_session.execute(stmt)).scalar_one()
-    assert sidecar.edges == []
 
 
 async def test_save_search_results_emits_split_candidate_on_disjoint_chains(db_session):
@@ -108,12 +91,10 @@ async def test_save_search_results_emits_split_candidate_on_disjoint_chains(db_s
     from app.models.split_candidate import SplitCandidate, SplitCandidateStatus
 
     result = SearchResultDB(
-        anime_mal_id=900_020,
         unconnected_media_list=[
             _media(900_020, "BNHA-like S1", RelationType.Main),
             _media(900_021, "Vigilante-like S1", RelationType.SideStory),
         ],
-        cross_link_mal_ids=set(),
         edges=[
             (900_020, 900_021, "spin-off"),
             # The bridge edge that find_disjoint_franchises uses; we
@@ -146,15 +127,7 @@ async def test_save_search_results_clean_graph_no_split_candidate(db_session):
     """
     from app.models.split_candidate import SplitCandidate
 
-    result = SearchResultDB(
-        anime_mal_id=900_030,
-        unconnected_media_list=[
-            _media(900_030, "Clean Show", RelationType.Main),
-        ],
-        cross_link_mal_ids=set(),
-        edges=[],
-    )
-    await save_search_results(db_session, [result])
+    await save_search_results(db_session, [_single(900_030)])
 
     stmt = (
         select(SplitCandidate)
@@ -163,3 +136,48 @@ async def test_save_search_results_clean_graph_no_split_candidate(db_session):
     )
     candidates = (await db_session.execute(stmt)).scalars().all()
     assert candidates == []
+
+
+async def test_every_saved_row_gets_its_freshness_sidecar(db_session):
+    await save_search_results(db_session, [_single(900_040)])
+
+    anime = (await db_session.execute(
+        select(Anime).where(Anime.mal_id == 900_040)
+        .options(selectinload(Anime.freshness), selectinload(Anime.media).selectinload(Media.freshness))
+    )).scalar_one()
+    assert anime.freshness.last_checked_at is None
+    assert anime.freshness.stable_check_count == 0
+    (media,) = anime.media
+    assert media.freshness.last_checked_at is None
+
+
+async def test_a_saved_media_links_its_genres_and_studios(db_session):
+    await save_search_results(db_session, [_single(900_043, genres=["Action"], studio=["Save Test Studio"])])
+
+    media = (await db_session.execute(
+        select(Media).where(Media.mal_id == 900_043).options(
+            selectinload(Media.media_genre).selectinload(MediaGenre.genre),
+            selectinload(Media.media_studio).selectinload(MediaStudio.studio),
+        )
+    )).scalar_one()
+    assert [link.genre.name for link in media.media_genre] == ["Action"]
+    assert [link.studio.name for link in media.media_studio] == ["Save Test Studio"]
+
+
+@pytest.mark.parametrize(("anime_mal_id", "media_mal_id"), [(900_041, 900_044), (900_044, 900_041)], ids=["anime", "media"])
+async def test_a_known_mal_id_is_refused(db_session, anime_mal_id, media_mal_id):
+    anime = Anime(mal_id=anime_mal_id, title="Already here")
+    db_session.add(anime)
+    await db_session.flush()
+    db_session.add(Media(**media_kwargs(anime.id, media_mal_id)))
+    await db_session.flush()
+    with pytest.raises(MalIdAlreadyExistsError):
+        await save_search_results(db_session, [_single(900_041)])
+
+
+async def test_a_new_anime_reaches_an_existing_users_spoiler_cache(db_session):
+    user = await make_user(db_session, "savespoileruser")
+    await save_search_results(db_session, [_single(900_042)])
+
+    media_id = (await db_session.execute(select(Media.id).where(Media.mal_id == 900_042))).scalar_one()
+    assert media_id in await get_visible_media_ids(db_session, user.id)

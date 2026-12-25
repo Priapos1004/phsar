@@ -1,12 +1,9 @@
 """POST /seed/media — the internal catalogue seeding entry point.
 
-Only the authorization boundary is pinned here. The work behind it is
-`handle_search_mal_api_results` + `save_search_results`, both covered against a
-stubbed scraper in tests/services/test_mal_scraper.py and tests/routers/test_save.py;
-re-driving them through this endpoint would re-test them over real MAL queries
-without pinning anything new. What only an HTTP test reaches is that
-`require_admin` is bound on this handler at all: the router carries no
-`dependencies=`, so the gate is per-route. That matters more here than the 403
+Only the authorization boundary is pinned here. The work behind it belongs to the service
+tests: driving it through this endpoint would run real MAL queries. What only an HTTP
+test reaches is that `require_admin` is bound on this handler at all: the router carries
+no `dependencies=`, so the gate is per-route. That matters more here than the 403
 suggests — the handler walks POPULAR_ANIME_QUERIES firing a live MAL search per
 entry, so an ungated call is an unauthenticated scrape trigger.
 

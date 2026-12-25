@@ -239,8 +239,7 @@ async def refresh_spoiler_cache_for_anime_ids(
     db: AsyncSession, anime_ids: set[int] | list[int],
 ) -> None:
     """Recompute visibility for the given anime only, for every
-    non-restricted user, after a catalog mutation touched those anime
-    (new save, sweep attach, merge survivor, split source+targets).
+    non-restricted user, after a catalog mutation touched those anime.
 
     Scoped instead of whole-catalog because the frontier is independent
     per anime and `user_visible_media` keys on media_id: media ids only
@@ -248,9 +247,8 @@ async def refresh_spoiler_cache_for_anime_ids(
     the affected anime is sufficient — O(users × changed) instead of
     O(users × all). Restricted users are skipped (they can't rate, pinned
     to spoiler=off, never in the cache — see auth_service.create_user).
-    Per-user try/commit so one poisoned user doesn't abort the rest;
-    `backfill_spoiler_visibility` mops up any skipped non-restricted user
-    on next startup.
+    Per-user try/commit so one poisoned user doesn't abort the rest; a
+    skipped user stays stale until another recompute touches the same anime.
 
     CONTRACT: the per-user commit/rollback loop expires every ORM instance
     in `db` (rollback expires unconditionally, even with

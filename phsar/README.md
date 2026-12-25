@@ -105,7 +105,6 @@ phsar/
 │   │   ├── maintenance.py
 │   │   ├── media.py
 │   │   ├── ratings.py
-│   │   ├── save.py
 │   │   ├── search.py
 │   │   ├── seeder.py
 │   │   ├── users.py
@@ -640,11 +639,9 @@ phsar/
     │   ├── test_ratings.py
     │   ├── test_recommender_settings.py
     │   ├── test_route_paths.py
-    │   ├── test_save.py
     │   ├── test_search_anime.py
     │   ├── test_search_anime_filters.py
     │   ├── test_search_anime_uuids.py
-    │   ├── test_search_mal.py
     │   ├── test_search_media.py
     │   ├── test_search_ranking.py
     │   ├── test_seeder.py

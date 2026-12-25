@@ -48,11 +48,8 @@ async def backfill_spoiler_visibility(db: AsyncSession):
     """Recompute spoiler visibility for users who have no rows in user_visible_media.
     Covers new deployments and users created before the feature existed.
 
-    This is the ONLY whole-catalog recompute path — post-mutation recomputes
-    are scoped via `spoiler_service.refresh_spoiler_cache_for_anime_ids`. It's
-    also the mop-up for any non-restricted user a scoped recompute skipped on
-    failure. Per-user try/commit so a poisoned user (stale rating FKs, etc.)
-    doesn't abort startup — it can't itself be fragile."""
+    Per-user try/commit so a poisoned user (stale rating FKs, etc.) doesn't
+    abort startup — it can't itself be fragile."""
     # Exclude restricted users: they're pinned to spoiler=off and never
     # read the cache, so they'd otherwise show up here every startup
     # (always zero rows) and get re-seeded for nothing.

@@ -254,7 +254,7 @@ async def remove(
     # cascade, which is why `_remove_hentai_anime` skips this entirely.
     # Post-commit and soft, like merge and split: the deletion is already durable,
     # and a recompute failure must not 5xx an admin into retrying a resolved
-    # candidate. The nightly sweep's recompute is the backstop.
+    # candidate.
     if remaining:
         # Narrowing only: anime_id is set in the same branch that computed `remaining`.
         assert anime_id is not None

@@ -34,14 +34,12 @@ from app.schemas.media_filter_schema import (
     SortKey,
 )
 from app.schemas.media_schema import MediaSearchResult
-from app.schemas.search_schema import SearchResultDB
 from app.services.anime_search_service import (
     anime_ranks,
     matching_anime_uuids,
     search_anime_by_query,
 )
 from app.services.media_search_service import search_media_by_query
-from app.services.search_service import handle_search_mal_api_results
 from app.services.spoiler_service import get_visible_media_ids
 from app.services.user_settings_service import get_settings
 
@@ -257,19 +255,6 @@ async def search_anime_ranks(
     `/anime/uuids`."""
     _check_rated_grain(filters, ANIME_RATED_STATES)
     return await anime_ranks(db, filters, current_user.id, sort=sort)
-
-
-@router.get("/mal", response_model=list[SearchResultDB])
-async def search_mal(
-    query: SearchQuery,
-    db: AsyncSession = Depends(get_db),
-    current_user=Depends(require_user_or_admin),
-):
-    # The route returns the legacy result-list shape unchanged; the new
-    # attach_actions field is dispatcher-only (system jobs decide whether
-    # to auto-attach; the public search route never does).
-    result = await handle_search_mal_api_results(query=query, db=db)
-    return result.search_result_db_list
 
 
 @router.get("/media", response_model=list[MediaSearchResult])

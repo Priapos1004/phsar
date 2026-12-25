@@ -156,14 +156,14 @@ several `admin_*` modules). The live contract is FastAPI's own
 |---|---|
 | `/auth` | login, register, validate, refresh (sliding session) |
 | `/browse` | page carousels, one carousel with its filter sets switched, Discover's moods, the day's spin and an admin's preview of any mood, the galaxy map and a star's neighbours |
-| `/search` | `/media` per-entry, `/anime` aggregated, `/anime/uuids` every match, `/mal` |
+| `/search` | `/media` per-entry, `/anime` aggregated, `/anime/uuids` every match, `/anime/ranks` the galaxy's rankings |
 | `/media` | media + anime detail |
 | `/ratings` | rating CRUD, rewatch, scores projection, rated coverage, spoiler visibility, the recommender's history start |
 | `/watchlist` | entries + lists (a "list" is a tag) |
 | `/users` | settings, export, account deletion |
 | `/jobs` | user-triggered scrapes, own-job polling |
 | `/library`, `/filters` | recent additions; filter options + genres + the search-token pair |
-| `/save`, `/seed` | internal save + seed entry points (not frontend-consumed) |
+| `/seed` | internal seed entry point (not frontend-consumed) |
 | `/maintenance` | public status for the pre-warning banner |
 | `/admin*` | stats, jobs log, backups, registration tokens, merge/split/delete/completion curation, cron schedulers, galaxy rebuild + group names |
 

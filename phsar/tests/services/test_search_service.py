@@ -94,16 +94,17 @@ async def test_search_mal_api_seeded_weak_anchor_saves_as_new_anime(monkeypatch)
     movie_mal_id = 63606  # Zhe Tian Movie
 
     fake_graph = {
-        seed_mal_id: {
-            "mal_id": seed_mal_id,
-            "title": "Zhe Tian",
-            "aired_from": "2021-05-01T00:00:00+00:00",
-            "media_type": "ONA",
-        },
+        # Ahead of the anchor, so the graph's order can't put the anchor first by itself.
         movie_mal_id: {
             "mal_id": movie_mal_id,
             "title": "Zhe Tian Movie",
             "aired_from": "2026-04-01T00:00:00+00:00",
+            "media_type": "ONA",
+        },
+        seed_mal_id: {
+            "mal_id": seed_mal_id,
+            "title": "Zhe Tian",
+            "aired_from": "2021-05-01T00:00:00+00:00",
             "media_type": "ONA",
         },
     }
@@ -123,10 +124,7 @@ async def test_search_mal_api_seeded_weak_anchor_saves_as_new_anime(monkeypatch)
     assert len(result.search_result_db_list) == 1
     sr = result.search_result_db_list[0]
     # Tier-2 ONA, oldest aired → 51289 anchors.
-    assert sr.anime_mal_id == seed_mal_id
-    titles = [m.title for m in sr.unconnected_media_list]
-    assert titles[0] == "Zhe Tian"
-    assert "Zhe Tian Movie" in titles
+    assert [m.mal_id for m in sr.unconnected_media_list] == [seed_mal_id, movie_mal_id]
     assert result.attach_actions == []
 
 
@@ -165,7 +163,7 @@ async def test_search_mal_api_filters_unwanted_from_cross_links(monkeypatch):
 
     assert result.attach_actions == []
     assert len(result.search_result_db_list) == 1
-    assert result.search_result_db_list[0].anime_mal_id == seed_mal_id
+    assert result.search_result_db_list[0].unconnected_media_list[0].mal_id == seed_mal_id
 
 
 @pytest.mark.asyncio
@@ -244,7 +242,7 @@ async def test_search_mal_api_single_not_yet_aired_classified_and_saved_as_main(
     assert result.attach_actions == []
     assert len(result.search_result_db_list) == 1
     sr = result.search_result_db_list[0]
-    assert sr.anime_mal_id == mal_id
+    assert sr.unconnected_media_list[0].mal_id == mal_id
     assert sr.unconnected_media_list[0].relation_type == RelationType.Main
 
     # Handled end-to-end: persists with NULL episodes/duration intact.

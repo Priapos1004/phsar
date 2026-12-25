@@ -100,9 +100,8 @@ async def search_mal_api(
         #       anchor clears a keep-waiver: the popularity waiver (a
         #       widely-scored short-form show) or the feature-length-ONA
         #       waiver (a film MAL mislabeled ONA, e.g. "Bubble"). Either
-        #       is a substantial catalog addition — keep it. Shared
-        #       predicate with search_title's rollback so the two sites
-        #       can't drift; see `would_be_dropped_as_weak_anchor`.
+        #       is a substantial catalog addition — keep it. See
+        #       `would_be_dropped_as_weak_anchor`.
         #   (2) Single cross-link to an existing parent → attach instead
         #       of creating a duplicate anime row.
         #   (3) Seeded BFS mode (seasonal sweep picked this mal_id) OR a
@@ -165,9 +164,7 @@ async def search_mal_api(
         )
 
         result_list.append(SearchResultDB(
-            anime_mal_id=anime_mal_id,
             unconnected_media_list=unconnected_media_list,
-            cross_link_mal_ids=cross_link_mal_ids,
             edges=edges,
             disjoint_franchises=disjoint_franchises,
         ))
@@ -184,16 +181,7 @@ async def handle_search_mal_api_results(
     progress: ProgressReporter | None = None,
     seed_mal_id: int | None = None,
 ) -> SearchResultDBExtended:
-    """Run a MAL search/BFS, persist the unwanted_media side-table, and
-    return the full extended result so callers can route attach_actions
-    in addition to the regular search_result_db_list.
-
-    Return type changed from `list[SearchResultDB]` to the extended
-    object so the dispatcher path can attach orphan-side-story graphs to
-    existing parents (the new auto-attach behavior). Non-dispatcher
-    callers (`/search/mal` route, media seeder) just unwrap
-    `.search_result_db_list` and stay on the legacy path.
-    """
+    """Run a MAL search/BFS and persist the unwanted_media side-table."""
     existing_mal_ids = set(await media_dao.get_all_mal_ids(db))
     unwanted_ids = set(await media_unwanted_dao.get_all_mal_ids(db))
     all_excluded_ids = existing_mal_ids | unwanted_ids
@@ -212,7 +200,7 @@ async def handle_search_mal_api_results(
             logger.exception("Failed to save unwanted media")
 
     logger.info(
-        "/search/mal query=%r returned %d results, %d unwanted media, %d attach actions.",
+        "MAL search query=%r returned %d results, %d unwanted media, %d attach actions.",
         query,
         len(result.search_result_db_list),
         len(result.unwanted_media),

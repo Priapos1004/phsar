@@ -211,7 +211,7 @@ S5 (main)             → BLUR/HIDE
 **Who**: Any user except `restricted_user`.
 
 **Flow:**
-1. User searches MAL via existing `/search/mal` → selects anime to add
+1. User enters a title or a MAL id
 2. Server creates a job entry in DB, starts background processing
 3. Scraper BFS traverses MAL relations, fetching media details and generating embeddings
 4. User sees status in navbar bell/notification area
