@@ -29,9 +29,8 @@ class PendingReclassification(BaseModel):
 class MergeCandidateAnimeSummary(BaseModel):
     """Side-by-side card payload for the admin UI: just enough to compare
     two anime at a glance without round-tripping back to /anime?uuid=.
-    `earliest_aired_from` and `rating_count` drive the recommended-keep
-    ordering — admin sees them as visible justification for which side is
-    surfaced as A."""
+    `earliest_aired_from` (a `Media.premiere_day`, so not shown) and `rating_count`
+    drive the recommended-keep ordering: which side is surfaced as A."""
     uuid: str
     title: str
     name_eng: str | None = None

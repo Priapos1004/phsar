@@ -10,6 +10,7 @@ import {
 	formatPaddedAirDate,
 	formatScore,
 	formatScoreWithStep,
+	formatSeasonFilter,
 	watchStatusLabel,
 } from '#lib/utils/formatString.ts';
 
@@ -205,7 +206,7 @@ export const LIST_FILTERS: Record<ListFilterKey, ListFilter> = {
 			},
 		},
 	},
-	anime_season: { label: 'Season' },
+	anime_season: { label: 'Season', format: formatSeasonFilter },
 	studio_name: {
 		label: 'Studios',
 		mode: {
@@ -345,7 +346,7 @@ export function sameOrder(a: MediaSearchFilters, b: MediaSearchFilters): boolean
 
 /** The one season a search is pinned to, which a browse row names in a pill. */
 export function pinnedSeason(params: MediaSearchFilters): string | null {
-	return params.anime_season?.length === 1 ? params.anime_season[0] : null;
+	return params.anime_season?.length === 1 ? formatSeasonFilter(params.anime_season[0]) : null;
 }
 
 /** A poster tile's one line: what its list is ordered by, where the tile has no other
@@ -378,6 +379,7 @@ function lineText(
 			return row.sort_season ?? null;
 		case 'aired':
 			if (row.airing_now) return row.finale_on ? `Finale ${formatEndDate(row.finale_on, now)}` : 'Airing';
+			if (row.finale_year) return `Finished ${row.finale_year}`;
 			return row.finale_on ? `Finished ${formatPaddedAirDate(row.finale_on, now)}` : (row.sort_season ?? null);
 		case 'your_rating':
 			return row.your_rating != null ? `You: ${formatScoreWithStep(row.your_rating, ratingStep)}` : null;

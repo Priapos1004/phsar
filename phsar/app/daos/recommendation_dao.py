@@ -27,6 +27,7 @@ from app.daos.search_filters import (
     AWAITED_STORY,
     MAIN_STORY,
     SEASON_KEY,
+    TIMELINE_KEY,
     anime_genre_majority_relation,
     anime_mal_figures,
     display_title,
@@ -116,7 +117,7 @@ def for_you_key(*, per_anime: bool) -> tuple:
     if per_anime:
         return func.min(Recommendation.rank), ()
     ranked = Recommendation.rank.is_not(None)
-    return Recommendation.rank, (case((ranked, SEASON_KEY)).asc().nulls_last(), case((ranked, Media.mal_id)).asc())
+    return Recommendation.rank, (case((ranked, TIMELINE_KEY)).asc().nulls_last(), case((ranked, Media.mal_id)).asc())
 
 
 def personal_sort(
@@ -190,7 +191,7 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
                 Media.id, Media.anime_id, Media.mal_id, Media.relation_type, Media.media_type,
                 Media.episodes, Media.duration_seconds, Media.total_watch_time,
                 Media.anime_season_year, Media.anime_season_name, SEASON_KEY.label("season_key"),
-                Media.aired_from, Media.aired_to, Media.airing_status,
+                Media.aired_from, Media.premiere_day.label("premiere_day"), Media.aired_to, Media.airing_status,
                 AWAITED_STORY.label("awaited"),
             ).where(Media.anime_id.in_(on_map))
         )).all()
@@ -201,7 +202,7 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
                 episodes=m.episodes, duration_seconds=m.duration_seconds, total_watch_time=m.total_watch_time,
                 season_year=m.anime_season_year,
                 season_name=m.anime_season_name.value if m.anime_season_name else None,
-                season_key=m.season_key, aired_from=m.aired_from, aired_to=m.aired_to,
+                season_key=m.season_key, aired_from=m.aired_from, premiere_day=m.premiere_day, aired_to=m.aired_to,
                 unaired=m.airing_status == AIRING_STATUS_NOT_YET_AIRED,
                 airing=m.airing_status == AIRING_STATUS_CURRENTLY_AIRING,
                 awaited=m.awaited,
@@ -415,7 +416,7 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
         rule) and `listed` (any of its media on the user's watchlist). None when no anime has the
         uuid."""
         of_anime = Media.anime_id == Anime.id
-        aired = Media.is_rateable & func.coalesce(Media.aired_from <= utc_today(), true())
+        aired = Media.is_rateable & func.coalesce(Media.premiere_day <= utc_today(), true())
         stmt = select(
             Anime.id.label("anime_id"),
             exists().where(GalaxyStar.anime_id == Anime.id).label("on_map"),

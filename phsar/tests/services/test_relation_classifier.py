@@ -5,9 +5,11 @@ edges) graph that pass 1 of the scraper would produce, then assert the
 classifier's per-mal_id labels.
 """
 
+from datetime import date
+
 import pytest
 
-from app.models.media import RelationType
+from app.models.media import Media, MediaType, RelationType
 from app.services.relation_classifier import (
     FEATURE_LENGTH_ONA_MIN_DURATION_S,
     SUBSTANCE_MIN_EPISODES,
@@ -16,8 +18,10 @@ from app.services.relation_classifier import (
     SUBSTANCE_MIN_TV_TOTAL_S,
     SUBSTANCE_POPULAR_WAIVER_SCORED_BY,
     SUBSTANCE_SHORT_RUN_MIN_EPISODES,
+    build_classifier_nodes,
     classify_anime_relations,
     find_disjoint_franchises,
+    media_to_classifier_node,
     passes_feature_length_ona_waiver,
     passes_popularity_waiver,
     passes_substance,
@@ -1332,3 +1336,25 @@ def test_single_substance_orphan_below_threshold_not_flagged():
         "A lone substance-passing TV orphan (no sequel partner) is below "
         "the ≥2 threshold — must not flag"
     )
+
+
+@pytest.mark.parametrize("scraped", [True, False], ids=["scraped", "stored"])
+def test_a_first_season_with_only_a_year_still_anchors(scraped):
+    """MAL gives some old first seasons only a year. Read as undated, one would sort behind its
+    own sequel and hand it the anime's title."""
+    shared = {
+        "media_type": "TV", "episodes": 12, "duration_seconds": 1440, "scored_by": 100, "airing_status": "Finished Airing",
+    }
+    first = {**shared, "aired_from": None, "anime_season_year": 2005}
+    second = {**shared, "aired_from": "2008-04-01", "anime_season_year": 2008}
+    if scraped:
+        nodes = build_classifier_nodes({1: {}, 2: {}}, {1: first, 2: second})
+    else:
+        nodes = {
+            mal_id: media_to_classifier_node(Media(**{
+                **info, "media_type": MediaType.TV,
+                "aired_from": date.fromisoformat(info["aired_from"]) if info["aired_from"] else None,
+            }))
+            for mal_id, info in ((1, first), (2, second))
+        }
+    assert classify_anime_relations(nodes, [(1, 2, "sequel")])[1] == 1

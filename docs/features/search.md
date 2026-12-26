@@ -223,12 +223,13 @@ card shows ([main story only](#anime-score-is-main-story-only)); a key computed 
 the anime's media says so below; the rest read the anime's own row.
 
 **Release is one timeline.** An anime sits at its next announced season, else at
-`TBA_SEASON_KEY` if it has an announcement without a season, else at its latest aired
+`TBA_SEASON_KEY` if it has an announcement without even a year, else at its latest aired
 season, all read from its main-story media (`MAIN_STORY_RELATIONS`) alone: a recap or
 OVA neither announces a franchise nor makes it fresh. A media sits at its own
-season, side stories included, or at TBA while announced without one. TBA
-follows every real season, so ascending runs oldest → announced → TBA, and descending
-the reverse. A row with no season comes last either way. A media still "Not yet aired"
+season, side stories included, or at TBA while announced without a year. A year without a
+season sits where [the shared order](#ordering-media-within-an-anime) puts it. TBA
+follows every year, so ascending runs oldest → announced → TBA, and descending
+the reverse. A row with no year comes last either way. A media still "Not yet aired"
 after its season has passed sorts at that past season.
 
 **Latest aired says how fresh; release says what comes next.** Its key is one date. An
@@ -236,7 +237,9 @@ anime sits at the later of the day its main story last finished — an entry's `
 else its `aired_from`, the same day for a one-episode entry and the start of a series MAL
 gave no end — and the `aired_to` of a main entry airing now, a finale still to come
 included; else at today while it airs, else at its closest announced season's first day
-(January, April, July or October 1st), else TBA, after every date. So announcements count
+(January, April, July or October 1st), else TBA, after every date. A year alone stands for its
+December 31st, whether an announcement's or a finish's, though a finish never sits past
+today. So announcements count
 only for an anime with nothing aired, a season airing without an end date leaves the anime
 at its last finished one, and a status MAL hasn't caught up on, with a passed `aired_to`,
 can't pull an anime below a later finish. A tie at a date goes to `sort_order`'s
@@ -260,7 +263,8 @@ newest added — the anime's own `created_at` — can't surface it.
 
 **A result carries what its sort orders by**, where no other field does: the "Top N%"
 badge under top rated (relevance without a query included), the season a row sits at
-under release, `finale_on` and `airing_now` (else its announcement's season) under latest
+under release, `finale_on` and `airing_now` (`finale_year` for a finish known only by its
+year, else its announcement's season) under latest
 aired, the announcement's date and media type under newest
 announcement, the caller's rating under your rating.
 `filter_service.sort_values` reads it after the search, over the page of hits, from the
@@ -314,7 +318,9 @@ rated state from `/ratings/coverage`, which the client indexes by anime uuid.
 project-wide sort key. The backend spoiler-frontier walk, the anime-detail media
 table and timeline, and the related-media carousel all call it, so the order in
 the carousel matches the table matches what the frontier walks. Diverging keys
-would be a silent UX bug.
+would be a silent UX bug. A year without a season comes after that year's seasons, and no
+year at all last; `TIMELINE_KEY` is the SQL twin and `timelineKey` (`getSeason.ts`) the
+client's.
 
 The client-side frontier walk is the one sanctioned divergence — see
 [spoilers.md](spoilers.md).

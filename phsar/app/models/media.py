@@ -13,6 +13,7 @@ from sqlalchemy import (
     SQLColumnExpression,
     String,
     case,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -120,6 +121,8 @@ class OriginalSource(str, enum.Enum):
 # stepping from one season to the next.
 SEASONS_IN_ORDER = (SeasonType.Winter, SeasonType.Spring, SeasonType.Summer, SeasonType.Fall)
 SEASON_ORDER: dict[str, int] = {season: rank for rank, season in enumerate(SEASONS_IN_ORDER, start=1)}
+# Where a media sits in a year MAL names no season for: after every season it could still get.
+YEAR_ONLY_RANK = len(SEASON_ORDER) + 1
 
 # The sentinel `media.airing_status` values MAL returns. Here, beside the column
 # that stores them, for the same reason as SEASON_ORDER above: both layers read
@@ -177,6 +180,7 @@ class Media(BaseModel):
     anime_season_name: Mapped[SeasonType | None] = mapped_column(Enum(SeasonType), nullable=True)
     anime_season_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     airing_status: Mapped[str] = mapped_column(String, nullable=False)
+    # NULL where MAL gives only a year: docs/features/scraping.md, "Value translation".
     aired_from: Mapped[date | None] = mapped_column(Date, nullable=True)
     aired_to: Mapped[date | None] = mapped_column(Date, nullable=True)
     duration: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -214,6 +218,20 @@ class Media(BaseModel):
         )
 
     @hybrid_property
+    def premiere_day(self) -> date | None:
+        """The day this media premiered, else the first of its year. For ages, cadences and orders,
+        which need a day where MAL gives none; never shown, since that January 1st is no date
+        of MAL's."""
+        if self.aired_from or self.anime_season_year is None:
+            return self.aired_from
+        return date(self.anime_season_year, 1, 1)
+
+    @premiere_day.inplace.expression
+    @classmethod
+    def _premiere_day_expression(cls) -> SQLColumnExpression[date | None]:
+        return func.coalesce(cls.aired_from, func.make_date(cls.anime_season_year, 1, 1), type_=Date)
+
+    @hybrid_property
     def is_rateable(self) -> bool:
         """Whether this media can carry a rating at all — episode 1 has to have aired.
 
@@ -241,9 +259,12 @@ class Media(BaseModel):
             name="check_season_year_4_digits"
         ),
         CheckConstraint(
-            "(anime_season_name IS NULL AND anime_season_year IS NULL) "
-            "OR (anime_season_name IS NOT NULL AND anime_season_year IS NOT NULL)",
-            name="check_season_parts_both_or_none",
+            "anime_season_name IS NULL OR anime_season_year IS NOT NULL",
+            name="check_season_name_has_year",
+        ),
+        CheckConstraint(
+            "aired_from IS NULL OR anime_season_name IS NOT NULL",
+            name="check_aired_from_has_season",
         ),
     )
 
@@ -278,26 +299,17 @@ Index(
     Media.anime_season_name,
 )
 
-# The two indexes backing `AnimeDAO.select_due_media_for_sweep`'s tier atoms
-# (`_media_sweep_atoms`). They must be declared HERE, not only in the migration
-# that creates them: autogenerate proposes DROPping any index missing from the
-# metadata, so a migration-only index is one unread diff away from taking the
-# nightly sweep's access paths with it. `alembic check` (`tests/test_migrations.py`) enforces this.
-#
-# Partial on the airing tier — "Currently Airing" is a small slice of the
-# catalog, so the index stays a fraction of a full one on anime_id.
+# For `AnimeDAO.select_due_media_for_sweep`'s airing tier (`_media_sweep_atoms`), and
+# partial — "Currently Airing" is a small slice of the catalog, so the index stays a
+# fraction of a full one on anime_id.
 Index(
     "ix_media_airing_now",
     Media.anime_id,
     postgresql_where=text("airing_status = 'Currently Airing'"),
 )
-# Composite for the weekly tier's Main arm: anime_id groups, relation_type selects
-# Main, aired_from is the range bound.
-#
-# Its first two columns also serve `watchlist_dao.franchise_signals`, which asks the
-# same "this anime's main story" question without the date bound — so narrowing this
-# index (making it partial on `relation_type = 'Main'`, say) would cost the watchlist
-# page its access path too, not just the sweep's.
+# `anime_id` with `relation_type` is the access path for "this anime's main story" lookups
+# (`watchlist_dao.franchise_signals`, for one), so don't make it partial on Main. No query
+# bounds on the trailing `aired_from`.
 Index(
     "ix_media_main_aired_from",
     Media.anime_id,

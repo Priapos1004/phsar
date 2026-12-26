@@ -120,6 +120,8 @@ exclusion is scoped to that tier, so such a media falls through to the long-tail
 rather than out of the sweep. Only a `pending` decision gates — dismissing one rules on
 deletion, not on scheduling, so it returns the media here ([curation](curation.md)).
 
+Dated means `Media.premiere_day` ([scraping](scraping.md#value-translation)).
+
 An unaired media past its premiere date checks weekly, so a slipped date or a release MAL
 hasn't caught up on shows within a week rather than within months. Past the window it is a
 stub nobody updates, which the long tail covers.
@@ -150,7 +152,10 @@ refreshed.
 a transient omission would null a premiere. The exception is a media MAL still lists as not
 yet aired: an entry delayed without a new date loses its start date and season on MAL, and
 keeping ours would leave it reading as a premiere that passed, in the weekly tier and the
-release sort alike. Both have to be gone; one alone may be such an omission. Undated, it
+release sort alike. All of it has to be gone: a date missing beside the season we hold may be
+such an omission, though beside another season ours goes, since it belonged to the premiere
+MAL moved. A year alone is no omission but an answer, at any status, and replaces a
+date and season of ours. Undated, a withdrawn premiere
 waits on the long tail with the other undated announcements, so a new date shows within
 `SWEEP_LONG_TAIL_DAYS` rather than a week.
 

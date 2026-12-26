@@ -19,7 +19,6 @@ from sqlalchemy import (
     func,
     or_,
     select,
-    tuple_,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by, array
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +35,7 @@ from app.models.media import (
     RELATION_SCORE_WEIGHTS,
     SEASON_ORDER,
     SEASONS_IN_ORDER,
+    YEAR_ONLY_RANK,
     Media,
     MediaType,
     RelationType,
@@ -57,6 +57,7 @@ from app.schemas.media_filter_schema import (
     MatchMode,
     SortDir,
     SortKey,
+    SortValueFields,
 )
 
 
@@ -198,14 +199,18 @@ def _carrying_studios(credits, key, studio_names: list[str], mode: MatchMode):
     )
 
 
-def _parse_season_filters(anime_season: list[str]) -> list[tuple]:
-    """Parse 'Season Year' strings (`FilterSeason`) into (year, SeasonType) tuples."""
-    return [(int(year), SeasonType(season)) for season, year in map(str.split, anime_season)]
+def _season_condition(anime_season: list[str]):
+    """A media in any of the chosen seasons (`FilterSeason`). A bare year matches only the media
+    MAL names no season for, not that whole year."""
+    return or_(*(
+        (Media.anime_season_year == int(year)) & (Media.anime_season_name == (SeasonType(name) if name else None))
+        for name, _, year in (value.rpartition(" ") for value in anime_season)
+    ))
 
 
-def season_filter(season: SeasonType, year: int) -> str:
-    """The 'Season Year' value `_parse_season_filters` reads ("Fall 2026")."""
-    return f"{season.value} {year}"
+def season_filter(season: SeasonType | None, year: int) -> str:
+    """The value `_season_condition` reads: "Fall 2026", or "2026" without a season."""
+    return f"{season.value} {year}" if season else str(year)
 
 
 def _build_categorical_conditions(
@@ -231,9 +236,7 @@ def _build_categorical_conditions(
     if filters.original_source:
         conditions.append(Media.original_source.in_(filters.original_source))
     if filters.anime_season:
-        conditions.append(
-            tuple_(Media.anime_season_year, Media.anime_season_name).in_(_parse_season_filters(filters.anime_season))
-        )
+        conditions.append(_season_condition(filters.anime_season))
     return conditions
 
 
@@ -672,40 +675,45 @@ def description_passes(stmt, query: str, query_embedding, *, having: bool = Fals
 
 
 # Sortable season key: `year * 10 + rank`, so (2026, Fall) > (2026, Summer) and
-# (2027, Winter) > both with one integer comparison. The SQL twin of
-# `filter_service.chronological_media_key`'s first two components, and what every SQL
-# ordering by season reads.
-#
-# No `else_`: every SeasonType has a WHEN, and `check_season_parts_both_or_none` makes
-# a year without a season unstorable, so no fallback is reachable. Defaulting to NULL
-# rather than a rank of 0 is still the better shape for a season added to the enum
-# later — it drops out of the MIN instead of sorting ahead of Winter. Unreachable
-# today, so no test separates the two.
+# (2027, Winter) > both with one integer comparison. NULL without a season, a bare year
+# included: docs/features/readiness.md, "A year alone holds nothing back".
 #
 # Explicit WHEN comparisons, not the `case(mapping, value=...)` shorthand —
 # rules/database.md.
-SEASON_KEY = Media.anime_season_year * 10 + case(
-    *[(Media.anime_season_name == season, rank) for season, rank in SEASON_ORDER.items()],
-)
+_SEASON_RANKS = [(Media.anime_season_name == season, rank) for season, rank in SEASON_ORDER.items()]
+SEASON_KEY = Media.anime_season_year * 10 + case(*_SEASON_RANKS)
 
-# Where the release sort puts an announcement that has no season yet: after every real
+# `SEASON_KEY` with a bare year kept, after that year's seasons: what every SQL ordering by
+# season reads. The SQL twin of `filter_service.chronological_media_key`'s first two components.
+TIMELINE_KEY = Media.anime_season_year * 10 + case(*_SEASON_RANKS, else_=YEAR_ONLY_RANK)
+
+# Where the release sort puts an announcement that has no year yet: after every real
 # season, since `check_season_year_4_digits` caps the year at 2200.
 TBA_SEASON_KEY = 99_999
 
 
 def _season_start(key):
-    """The first day of the season a `SEASON_KEY` names, read off its `year * 10 + rank`
-    (Winter 1 → January, Fall 4 → October); the last date there is for TBA, NULL for NULL.
-    The SQL twin of `recommender_compute._start_day`'s season branch."""
+    """The first day of the season a `TIMELINE_KEY` names, read off its `year * 10 + rank`
+    (Winter 1 → January, Fall 4 → October); a bare year's last day, the last date there is for
+    TBA, NULL for NULL. The SQL twin of `recommender_compute._start_day`'s season branch."""
     first_day = func.make_date(key // 10, key % 10 * 3 - 2, 1, type_=Date)
-    return case((key == TBA_SEASON_KEY, date.max), else_=first_day)
+    return case(
+        (key == TBA_SEASON_KEY, date.max),
+        (key % 10 == YEAR_ONLY_RANK, _year_end(key // 10)),
+        else_=first_day,
+    )
+
+
+def _year_end(year):
+    """December 31st: where a sort by date places what MAL gives only a year for."""
+    return func.make_date(year, 12, 31, type_=Date)
 
 
 def _announced_keys() -> tuple:
     """An anime's announcement for every key on the season timeline: its closest announced
     main-story season, else TBA when it is announced only undated."""
     return (
-        func.min(SEASON_KEY).filter(ANNOUNCED_MAIN_STORY),
+        func.min(TIMELINE_KEY).filter(ANNOUNCED_MAIN_STORY),
         func.max(case((ANNOUNCED_MAIN_STORY & Media.anime_season_year.is_(None), TBA_SEASON_KEY))),
     )
 
@@ -715,27 +723,28 @@ def _release_key(*, having: bool):
     docs/features/search.md#sorting."""
     unaired = Media.airing_status == AIRING_STATUS_NOT_YET_AIRED
     if not having:
-        return func.coalesce(SEASON_KEY, case((unaired, TBA_SEASON_KEY)))
-    return func.coalesce(*_announced_keys(), func.max(SEASON_KEY).filter(MAIN_STORY & ~unaired))
+        return func.coalesce(TIMELINE_KEY, case((unaired, TBA_SEASON_KEY)))
+    return func.coalesce(*_announced_keys(), func.max(TIMELINE_KEY).filter(MAIN_STORY & ~unaired))
 
 
 def season_label(key: int | None) -> str | None:
-    """A season key as the `anime_season` value it encodes, or "TBA"."""
+    """A `TIMELINE_KEY` as the `anime_season` value it encodes, or "TBA"."""
     if key is None:
         return None
     if key == TBA_SEASON_KEY:
         return "TBA"
     year, rank = divmod(key, 10)
-    return season_filter(SEASONS_IN_ORDER[rank - 1], year)
+    return season_filter(None if rank == YEAR_ONLY_RANK else SEASONS_IN_ORDER[rank - 1], year)
 
 
 class _AiredParts(NamedTuple):
     """What the latest-aired sort reads off a media or an anime's main story:
     docs/features/search.md#sorting. Every reader takes them in `_aired_key`'s precedence."""
     dated: Any  # the date it sits at of its own: the later of its last finish and the finale
+    known: Any  # `dated` without what finished in a year alone: where they differ, `dated` stands for a year
     finale: Any  # the finale MAL dates for what airs now
     airing: Any  # whether anything airs now
-    announced: Any  # where its announcement sits on the season timeline: a `SEASON_KEY`, TBA included
+    announced: Any  # where its announcement sits on the season timeline: a `TIMELINE_KEY`, TBA included
 
 
 def _aired_parts(*, having: bool) -> _AiredParts:
@@ -744,23 +753,31 @@ def _aired_parts(*, having: bool) -> _AiredParts:
     finished = Media.airing_status == AIRING_STATUS_FINISHED_AIRING
     airing = Media.airing_status == AIRING_STATUS_CURRENTLY_AIRING
     finished_on = func.coalesce(Media.aired_to, Media.aired_from)
-    # (last finish, finale, airing, announced) at either grain.
-    grain: tuple[Any, Any, Any, Any]
+    # Capped at today: a finish in the running year is no later than that. `least` skips a NULL,
+    # so a media without even a year must not reach it.
+    finished_in = case((
+        finished_on.is_(None) & Media.anime_season_year.is_not(None),
+        func.least(_year_end(Media.anime_season_year), utc_today(), type_=Date),
+    ))
+    # (last finish, last finish by year alone, finale, airing, announced) at either grain.
+    grain: tuple[Any, Any, Any, Any, Any]
     if not having:
         unaired = Media.airing_status == AIRING_STATUS_NOT_YET_AIRED
         grain = (
-            case((finished, finished_on)), case((airing, Media.aired_to)), airing,
+            case((finished, finished_on)), case((finished, finished_in)), case((airing, Media.aired_to)), airing,
             case((unaired, _release_key(having=False))),
         )
     else:
         grain = (
             func.max(finished_on).filter(MAIN_STORY & finished),
+            func.max(finished_in).filter(MAIN_STORY & finished),
             func.max(Media.aired_to).filter(MAIN_STORY & airing),
             func.bool_or(MAIN_STORY & airing),
             func.coalesce(*_announced_keys()),
         )
-    last_finish, finale, airs, announced = grain
-    return _AiredParts(func.greatest(last_finish, finale, type_=Date), finale, airs, announced)
+    last_finish, last_year, finale, airs, announced = grain
+    known = func.greatest(last_finish, finale, type_=Date)
+    return _AiredParts(func.greatest(known, last_year, type_=Date), known, finale, airs, announced)
 
 
 def _aired_key(*, having: bool):
@@ -901,17 +918,19 @@ async def release_season_by_id(db: AsyncSession, ids: list[int], *, per_anime: b
 
 async def aired_by_id(
     db: AsyncSession, ids: list[int], *, per_anime: bool,
-) -> dict[int, tuple[date | None, bool, str | None]]:
-    """Each of `ids`' place under the latest-aired sort, as `SortValueFields` carries it:
-    `_aired_key`'s precedence, saying which part won. Its date is the key's own `dated`, so
-    the place shown is the one ordered by. A tie of the finale with the last finish reads as
+) -> dict[int, SortValueFields]:
+    """Each of `ids`' place under the latest-aired sort: `_aired_key`'s precedence, saying which
+    part won. Its date is the key's own `dated`, so the place shown is the one ordered by, or
+    the year alone where the date only stands for one. A tie of the finale with the last finish reads as
     airing: the date is the same either way, and that season still airs."""
-    def place(dated, finale, airing, key):
+    def place(dated, known, finale, airing, key) -> SortValueFields:
+        if dated and dated != known:
+            return SortValueFields(finale_year=dated.year, airing_now=False)
         if dated:
-            return dated, dated == finale, None
+            return SortValueFields(finale_on=dated, airing_now=dated == finale)
         if airing:
-            return None, True, None
-        return None, False, season_label(key)
+            return SortValueFields(airing_now=True)
+        return SortValueFields(sort_season=season_label(key), airing_now=False)
 
     stmt = per_owner(*_aired_parts(having=per_anime), ids=ids, per_anime=per_anime)
     return {id_: place(*row) for id_, *row in (await db.execute(stmt)).tuples().all()}

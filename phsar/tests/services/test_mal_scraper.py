@@ -759,6 +759,45 @@ def test_mal_date_to_iso_handles_partial_dates():
     assert _mal_date_to_iso("not-a-date") is None
 
 
+_WINTER = {"year": 2027, "season": "winter"}
+
+
+@pytest.mark.parametrize(("start", "start_season", "stored"), [
+    # A bare year is no date, and names no season MAL doesn't.
+    ("2027", None, (None, None, 2027)),
+    ("2001", {"year": 2001, "season": "winter"}, (None, "Winter", 2001)),
+    ("2027-01", None, ("2027-01-01", "Winter", 2027)),
+    ("2027-01-01", _WINTER, ("2027-01-01", "Winter", 2027)),
+    ("2027-07", None, ("2027-07-01", "Summer", 2027)),
+    # MAL's own season wins over the date's quarter.
+    ("2026-12-27", _WINTER, ("2026-12-27", "Winter", 2027)),
+    (None, None, (None, None, None)),
+])
+def test_a_premiere_is_stored_as_far_as_mal_knows_it(start, start_season, stored):
+    info = MalScraper().extract_information(
+        _make_anime(1, "X", media_type="Movie") | {"start_date": start, "start_season": start_season}
+    )
+    assert (info["aired_from"], info["anime_season_name"], info["anime_season_year"]) == stored
+
+
+@pytest.mark.parametrize(("media_type", "start", "end", "season"), [
+    ("TV", "2023-09-29", "2024-03-22", ("Fall", 2023)),
+    ("TV", "2020-12-07", None, ("Winter", 2021)),
+    # A bare end year says nothing about the quarter, so it counts as running on.
+    ("TV", "2016-03-28", "2016", ("Spring", 2016)),
+    # Over before the next quarter begins.
+    ("TV", "2022-03-28", "2022-03-30", ("Winter", 2022)),
+    # The month before the last is too early, even its last day.
+    ("TV", "2002-08-31", "2002-11-23", ("Summer", 2002)),
+    ("ONA", "2018-06-25", "2018-12-17", ("Spring", 2018)),
+])
+def test_a_date_without_a_season_takes_the_one_mal_would_give(media_type, start, end, season):
+    info = MalScraper().extract_information(
+        _make_anime(1, "X", media_type=media_type) | {"start_date": start, "end_date": end, "start_season": None}
+    )
+    assert (info["anime_season_name"], info["anime_season_year"]) == season
+
+
 def test_parse_relation_edges_aliases_spinoff_and_excludes_character():
     """`parse_relation_edges` normalizes MAL relation labels: `spin_off`
     aliases to the hyphenated catalog form, and `character` (the

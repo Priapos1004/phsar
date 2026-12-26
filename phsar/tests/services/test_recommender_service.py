@@ -15,8 +15,7 @@ import pytest
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.daos.recommendation_dao import ROW
-from app.daos.search_filters import SEASON_KEY
+from app.daos.recommendation_dao import ROW, for_you_key, recommendation_of
 from app.daos.user_dao import UserDAO
 from app.daos.watch_event_dao import WatchEventDAO
 from app.exceptions import DatabaseRestoredError, RecommenderRefreshStoppedError
@@ -52,7 +51,13 @@ from app.services import recommender_audit, recommender_dispatcher, recommender_
 from app.services import recommender_compute as rc
 from app.services.filter_service import chronological_media_key
 from tests._database import migration_module
-from tests._helpers import NoopProgressReporter, fake_job, make_user, media_kwargs
+from tests._helpers import (
+    NoopProgressReporter,
+    fake_job,
+    make_user,
+    media_kwargs,
+    premiere_columns,
+)
 
 # A refresh's audit where nothing it measures moved, for the stubs standing in for `refresh`.
 QUIET = recommender_audit.UserAudit("quiet", 0, 0, 1.0, {}, (0, 0), [])
@@ -507,7 +512,7 @@ async def test_an_anime_left_out_of_the_ranking_says_why(world, case, reason):
     if case.startswith("unaired"):
         await db.execute(update(Media).where(Media.id == m.id).values(airing_status=AIRING_STATUS_NOT_YET_AIRED))
     if "past its date" in case:
-        await db.execute(update(Media).where(Media.id == m.id).values(aired_from=date(2020, 1, 1)))
+        await db.execute(update(Media).where(Media.id == m.id).values(**premiere_columns(date(2020, 1, 1))))
     if "listed" in case:
         db.add(Watchlist(user_id=user.id, media_id=m.id, tag_id=tag.id, priority=2))
     status = {"finished": WatchStatus.completed, "dropped": WatchStatus.dropped, "on hold": WatchStatus.on_hold}
@@ -541,20 +546,35 @@ async def test_the_history_reads_the_watchlists_log(world):
     assert await recommender_service.load_log_start(db) == start.timestamp()
 
 
+async def test_the_catalogue_tells_a_date_from_a_year(world):
+    """A year MAL gives alone still ages an anime, by its January 1st, but is no day it aired:
+    read as one, a finished anime would be said to have ended so many days ago."""
+    db, _, _, anime, media, _ = world
+    await _on_map(db, anime[0])
+    await db.execute(update(Media).where(Media.id == media[0].id).values(anime_season_year=2006))
+    _, rows = await recommender_service.recommendation_dao.catalogue(db)
+    row = next(r for r in rows if r.media_id == media[0].id)
+    assert (row.aired_from, row.premiere_day, row.season_key) == (None, date(2006, 1, 1), None)
+
+
 async def test_the_sql_watching_order_matches_the_projects(db_session):
-    """`SEASON_KEY` with nulls last, then MAL id — the order `for_you_key` gives one anime's
-    media — orders as `chronological_media_key` does."""
+    """The order `for_you_key` gives one ranked anime's media is `chronological_media_key`'s."""
     anime = Anime(mal_id=-93000, title="A-93000-chrono")
     db_session.add(anime)
     await db_session.flush()
     seasons = [(2021, SeasonType.Spring, 5), (2020, SeasonType.Fall, 9), (None, None, 1), (2021, SeasonType.Winter, 7),
-               (2021, SeasonType.Spring, 3)]
+               (2021, SeasonType.Spring, 3), (2020, None, 4), (2021, None, 2)]
     for year, season, mal in seasons:
         db_session.add(Media(**media_kwargs(anime.id, -93000 - mal, anime_season_year=year, anime_season_name=season)))
+    user = await make_user(db_session, "rec-chrono")
+    db_session.add(Recommendation(
+        user_id=user.id, anime_id=anime.id, rank=1, verdict=RecommendationVerdict.RECOMMENDED, held=False, lines=[],
+    ))
     await db_session.flush()
     rows = (await db_session.execute(
         select(Media.anime_season_year, Media.anime_season_name, Media.mal_id)
-        .where(Media.anime_id == anime.id).order_by(SEASON_KEY.nulls_last(), Media.mal_id)
+        .join(Recommendation, recommendation_of(user.id, Media.anime_id))
+        .where(Media.anime_id == anime.id).order_by(*for_you_key(per_anime=False)[1])
     )).all()
     assert list(rows) == sorted(rows, key=lambda r: chronological_media_key(r[0], r[1], r[2]))
 

@@ -28,8 +28,8 @@ def summarize_anime(anime: Anime, rating_count: int) -> MergeCandidateAnimeSumma
                 studio_counts[ms.studio.name] += 1
         if media.anime_season_year is not None:
             years.append(media.anime_season_year)
-        if media.aired_from is not None:
-            aired_from_dates.append(media.aired_from)
+        if media.premiere_day is not None:
+            aired_from_dates.append(media.premiere_day)
     return MergeCandidateAnimeSummary(
         uuid=str(anime.uuid),
         title=anime.title,

@@ -36,8 +36,7 @@ const AIRING = 'Currently Airing';
 
 /** Where one watchlisted media sits relative to `now`.
  *
- *  Derived from the season, never from `aired_from`: a padded date claims a day-precision
- *  premiere it does not have. */
+ *  Derived from the season, never from `aired_from`: `readiness.md` owns why. */
 export function mediaClass(item: WatchlistItem, now: Date = new Date()): MediaClass {
 	if (item.airing_status === AIRED) return 'aired';
 	if (item.airing_status === AIRING) return 'airing';

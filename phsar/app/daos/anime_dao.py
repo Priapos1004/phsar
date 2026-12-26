@@ -120,17 +120,17 @@ class _MediaSweepAtoms(NamedTuple):
 def _on_weekly_cycle():
     """The tier-3 membership predicate, over media dated within `SWEEP_WEEKLY_YEARS`: a Main,
     or a media still "Not yet aired" after its premiere date (docs/features/jobs.md, "What
-    counts as due"). A year-only premiere pads to January 1st, so its media joins on that day.
+    counts as due").
 
     Shared verbatim by the media atoms and the anime roll-up (`_anime_sweep_cte` wraps it in
     `bool_or`), because the two grains have to agree on it by definition: an anime is in the
     weekly cycle exactly when one of its media is."""
     now = func.now()
     return and_(
-        Media.aired_from >= now - text(f"interval '{SWEEP_WEEKLY_YEARS} years'"),
+        Media.premiere_day >= now - text(f"interval '{SWEEP_WEEKLY_YEARS} years'"),
         or_(
             Media.relation_type == RelationType.Main,
-            and_(Media.airing_status == AIRING_STATUS_NOT_YET_AIRED, Media.aired_from <= now),
+            and_(Media.airing_status == AIRING_STATUS_NOT_YET_AIRED, Media.premiere_day <= now),
         ),
     )
 
@@ -143,7 +143,7 @@ def _media_sweep_atoms(mf_alias) -> _MediaSweepAtoms:
     now = func.now()
     week_ago = now - text(f"interval '{SWEEP_WEEKLY_DAYS} days'")
     archival_cutoff = now - text(f"interval '{SWEEP_ARCHIVAL_AGE_YEARS} years'")
-    archival = Media.aired_from < archival_cutoff
+    archival = Media.premiere_day < archival_cutoff
 
     return _MediaSweepAtoms(
         airing_now=Media.airing_status == AIRING_STATUS_CURRENTLY_AIRING,
@@ -192,7 +192,7 @@ def _anime_sweep_cte():
             ).label("airing_now"),
             func.bool_or(_on_weekly_cycle()).label("weekly_cycle"),
             # MAX, not an EXISTS pair — see `_sweep_atoms`' archival note.
-            func.max(Media.aired_from).label("newest_aired"),
+            func.max(Media.premiere_day).label("newest_aired"),
             # The anime's least-settled member. While the anime is in the
             # stabilizing tier this is < threshold, so it maps onto exactly one
             # `stabilizing_<n>` bucket.

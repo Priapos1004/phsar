@@ -24,7 +24,7 @@ from app.models.media import AIRING_STATUS_NOT_YET_AIRED
 
 class ClassifierNode(TypedDict):
     media_type: str | None
-    aired_from: str | None
+    aired_from: str | None  # `Media.premiere_day`, so a bare year still orders among its dates
     episodes: int | None
     duration_seconds: int | None
     scored_by: int
@@ -331,12 +331,18 @@ def media_to_classifier_node(media) -> ClassifierNode:
     """
     return {
         "media_type": media.media_type.value,
-        "aired_from": media.aired_from.isoformat() if media.aired_from else None,
+        "aired_from": media.premiere_day.isoformat() if media.premiere_day else None,
         "episodes": media.episodes,
         "duration_seconds": media.duration_seconds,
         "scored_by": media.scored_by or 0,
         "airing_status": media.airing_status,
     }
+
+
+def _premiere_iso(info: dict) -> str | None:
+    """`Media.premiere_day` for a media still a scraped dict."""
+    year = info.get("anime_season_year")
+    return info.get("aired_from") or (f"{year}-01-01" if year else None)
 
 
 def build_classifier_nodes(
@@ -348,7 +354,7 @@ def build_classifier_nodes(
     return {
         mal_id: {
             "media_type": all_info[mal_id].get("media_type"),
-            "aired_from": all_info[mal_id].get("aired_from"),
+            "aired_from": _premiere_iso(all_info[mal_id]),
             "episodes": all_info[mal_id].get("episodes"),
             "duration_seconds": all_info[mal_id].get("duration_seconds"),
             "scored_by": all_info[mal_id].get("scored_by") or 0,

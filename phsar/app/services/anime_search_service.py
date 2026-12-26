@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.daos.anime_dao import AnimeDAO
 from app.daos.rating_dao import RatingDAO
 from app.daos.recommendation_dao import RecommendationDAO
+from app.daos.search_filters import season_filter
 from app.daos.watchlist_dao import WatchlistDAO
 from app.exceptions import AnimeNotFoundByUuidError
 from app.models.media import (
@@ -17,8 +18,8 @@ from app.models.media import (
     AIRING_STATUS_NOT_YET_AIRED,
     MAIN_STORY_RELATIONS,
     RELATION_SCORE_WEIGHTS,
-    SEASON_ORDER,
     Media,
+    SeasonType,
 )
 from app.models.user_settings import NameLanguage
 from app.schemas.anime_schema import (
@@ -75,15 +76,15 @@ def _compute_airing_status(statuses: list[str]) -> tuple[str, bool]:
 
 
 def _compute_season_range(
-    seasons: list[tuple[str, int]],
+    seasons: list[tuple[SeasonType | None, int]],
 ) -> tuple[str | None, str | None]:
-    """Compute start and end season strings from a list of (season_name, year) tuples.
+    """Compute start and end season strings from a list of (season, year) tuples, the season None
+    where only the year is known.
     Returns (start, end) where end is None if same as start."""
     if not seasons:
         return None, None
-    sorted_seasons = sorted(seasons, key=lambda s: (s[1], SEASON_ORDER.get(s[0], 0)))
-    start = f"{sorted_seasons[0][0]} {sorted_seasons[0][1]}"
-    end = f"{sorted_seasons[-1][0]} {sorted_seasons[-1][1]}"
+    sorted_seasons = sorted(seasons, key=lambda s: chronological_media_key(s[1], s[0], 0))
+    start, end = season_filter(*sorted_seasons[0]), season_filter(*sorted_seasons[-1])
     if start == end:
         return start, None
     return start, end
@@ -127,7 +128,7 @@ def _compute_anime_aggregates(media_list: list[Media]) -> AnimeAggregates:
     studio_counts: Counter[str] = Counter()
     source_counts: Counter[str] = Counter()
     all_statuses: list[str] = []
-    all_seasons: list[tuple[str, int]] = []
+    all_seasons: list[tuple[SeasonType | None, int]] = []
     relation_type_counts: Counter[str] = Counter()
     # Relation-weighted score accumulators (RELATION_SCORE_WEIGHTS: Main+Alt only).
     # Python twin of search_filters.weighted_mean_score_expr / _votes_expr, so the
@@ -154,8 +155,8 @@ def _compute_anime_aggregates(media_list: list[Media]) -> AnimeAggregates:
         if m.relation_type:
             relation_type_counts[m.relation_type.value] += 1
 
-        if m.anime_season_name and m.anime_season_year:
-            all_seasons.append((m.anime_season_name.value, m.anime_season_year))
+        if m.anime_season_year:
+            all_seasons.append((m.anime_season_name, m.anime_season_year))
         if m.score is not None:
             w = RELATION_SCORE_WEIGHTS.get(m.relation_type, 0.0)
             if w > 0:

@@ -6,12 +6,13 @@ canonical version; new tests should import it instead of redeclaring.
 """
 
 import json
+from datetime import date
 from typing import Any, NamedTuple
 
 from sqlalchemy import select
 
 from app.models.anime_search import AnimeSearch
-from app.models.media import MediaType, RelationType, SeasonType
+from app.models.media import SEASONS_IN_ORDER, MediaType, RelationType, SeasonType
 from app.models.users import RoleType, Users
 
 
@@ -48,7 +49,8 @@ class SentinelSeason(NamedTuple):
 OUT_OF_BOUNDS_FILTERS = [
     ("episodes_min", 2**31), ("scored_by_max", -1), ("score_min", "nan"), ("score_max", 11), ("your_score_max", "inf"),
     ("studio_name", ["a\0b"]), ("studio_name", ["x" * 201]), ("airing_status", ["a\0b"]),
-    ("anime_season", ["Winter 1000000000000"]), ("anime_season", ["Foo 2022"]), ("top_percent", 0), ("top_percent", 101),
+    ("anime_season", ["Winter 1000000000000"]), ("anime_season", ["Foo 2022"]), ("anime_season", ["20222"]),
+    ("top_percent", 0), ("top_percent", 101),
 ]
 
 
@@ -57,9 +59,17 @@ def genres_param(*groups: dict, mode: str = "all") -> str:
     return json.dumps({"mode": mode, "groups": list(groups)})
 
 
+def premiere_columns(day: date) -> dict:
+    """A premiere on `day`, with its quarter's season: the table takes no date without one."""
+    return {
+        "aired_from": day, "anime_season_name": SEASONS_IN_ORDER[(day.month - 1) // 3], "anime_season_year": day.year,
+    }
+
+
 def media_kwargs(anime_id: int, mal_id: int, **overrides) -> dict:
     """Return a dict suitable for `Media(**...)` with all NOT-NULL columns
-    populated. Pass keyword overrides to customize specific fields."""
+    populated. Pass keyword overrides to customize specific fields. An `aired_from` brings its
+    season (`premiere_columns`) unless the overrides name one."""
     base = {
         "anime_id": anime_id,
         "mal_id": mal_id,
@@ -70,6 +80,8 @@ def media_kwargs(anime_id: int, mal_id: int, **overrides) -> dict:
         "scored_by": 0,
         "airing_status": "Finished Airing",
     }
+    if day := overrides.get("aired_from"):
+        base.update(premiere_columns(day))
     base.update(overrides)
     return base
 

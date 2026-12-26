@@ -213,6 +213,11 @@ def _mal_date_to_iso(value: str | None) -> str | None:
     return d.isoformat() if d else None
 
 
+def _dated(value: str | None) -> date | None:
+    """`parse_mal_date`, or None for a bare year: that is no date."""
+    return parse_mal_date(value) if value and "-" in value else None
+
+
 def _normalize_cover_url(url: str | None) -> str | None:
     """Pin a MAL cover to its `.webp` derivative — see `docs/features/scraping.md`
     (Value translation). Scoped to `/images/anime/` because that is the only path
@@ -260,6 +265,18 @@ def next_season(year: int, season: str) -> tuple[int, str]:
     if idx == len(_SEASON_ORDER) - 1:
         return year + 1, _SEASON_ORDER[0]
     return year, _SEASON_ORDER[idx + 1]
+
+
+def _season_of(premiere: date, end: date | None, media_type: str | None) -> tuple[int, str]:
+    """The season MAL would file a premiere under, for an entry it names none for: a TV show
+    that starts in a quarter's last month and runs past it belongs to the next one, everything
+    else to its own quarter. MAL documents no such rule; it is read off the seasons MAL does
+    send. An unknown end counts as running on."""
+    year, season = premiere.year, _month_to_season(premiere.month)
+    runs_past = end is None or (end.year, end.month) > (premiere.year, premiere.month)
+    if media_type == "TV" and premiere.month % 3 == 0 and runs_past:
+        return next_season(year, season)
+    return year, season
 
 
 # Relation labels MAL applies to identity-breaking derivatives. `spin_off` is
@@ -436,18 +453,20 @@ class MalScraper:
         return response.json()
 
     @staticmethod
-    def __get_anime_season(anime: dict) -> tuple[str | None, int | None]:
+    def __get_anime_season(anime: dict, media_type: str | None) -> tuple[str | None, int | None]:
+        """MAL's season, else the one `_season_of` reads off the date, else a bare year alone."""
         start_season = anime.get("start_season") or {}
         season = start_season.get("season")
         year = start_season.get("year")
         if season and year:
             return catalog_season_name(season), int(year)
 
-        # Fallback when MAL omits start_season: derive from the premiere date.
-        premiere = parse_mal_date(anime.get("start_date"))
-        if not premiere:
-            return None, None
-        return catalog_season_name(_month_to_season(premiere.month)), premiere.year
+        premiere = _dated(anime.get("start_date"))
+        if premiere:
+            year, season = _season_of(premiere, _dated(anime.get("end_date")), media_type)
+            return catalog_season_name(season), year
+        bare_year = parse_mal_date(anime.get("start_date"))
+        return None, bare_year.year if bare_year else None
 
     # MAL synopses commonly end with one or more credit tags
     # ("[Written by MAL Rewrite]", "[Source: AniDB]", "[Source: Anime News
@@ -478,12 +497,13 @@ class MalScraper:
     def extract_information(self, anime: dict[str, Any]) -> dict:
         alt_titles = anime.get("alternative_titles") or {}
         genres = [genre["name"] for genre in anime.get("genres", [])]
-        anime_season_name, anime_season_year = MalScraper.__get_anime_season(anime)
         scored_by = anime.get("num_scoring_users") or 0
         media_type = anime.get("media_type")
         # Only the 6 insertable enum types translate; music/cm/pv pass through
         # (lowercase) for the skip-rule to filter; unknown → None.
         media_type = _MEDIA_TYPE_MAP.get(media_type, media_type) if media_type is not None else None
+        anime_season_name, anime_season_year = MalScraper.__get_anime_season(anime, media_type)
+        aired_from = _dated(anime.get("start_date"))
         # average_episode_duration is already seconds — no string parsing. MAL
         # provides no human duration string, so the display column is dropped
         # (the frontend renders from duration_seconds via formatDuration).
@@ -507,7 +527,7 @@ class MalScraper:
             "episodes": anime.get("num_episodes") or None,
             "anime_season_name": anime_season_name,
             "anime_season_year": anime_season_year,
-            "aired_from": _mal_date_to_iso(anime.get("start_date")),
+            "aired_from": aired_from.isoformat() if aired_from else None,
             "aired_to": _mal_date_to_iso(anime.get("end_date")),
             "airing_status": _AIRING_STATUS_MAP.get(status, status) if (status := anime.get("status")) is not None else None,
             "duration": None,
@@ -782,8 +802,8 @@ class MalScraper:
         # ensures the TV-shaped chain root walks the franchise BEFORE any
         # side-story-shaped result iter does.
         def _search_result_tier_sort(payload: dict) -> tuple:
-            aired_from = _mal_date_to_iso(payload.get("start_date")) or ""
-            return (anchor_tier(payload.get("media_type")), aired_from)
+            # MAL's own text: a bare year sorts ahead of its dates, as the earliest it can be.
+            return (anchor_tier(payload.get("media_type")), payload.get("start_date") or "")
 
         results.sort(key=_search_result_tier_sort)
 
@@ -866,7 +886,6 @@ class MalScraper:
                     related_anime_graph[current_mal_id] = {
                         "mal_id": current_mal_id,
                         "title": anime_info["title"],
-                        "aired_from": anime_info["aired_from"],
                         "media_type": anime_info["media_type"],
                     }
 
@@ -943,11 +962,9 @@ class MalScraper:
                     continue
 
             if related_anime_graph:
+                # Undated last.
                 sorted_graph = dict(
-                    sorted(
-                        related_anime_graph.items(),
-                        key=lambda item: (item[1]["aired_from"] is None, item[1]["aired_from"]),
-                    )
+                    sorted(related_anime_graph.items(), key=lambda item: check_nodes[item[0]]["aired_from"] or "9999")
                 )
                 # Persist edges UNFILTERED, including targets outside
                 # this anime's graph. When the same media later sits

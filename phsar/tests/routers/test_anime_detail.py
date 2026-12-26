@@ -140,6 +140,26 @@ async def test_anime_detail_season_range(client, user_auth_headers, anime_for_de
     assert data["season_end"] == "Fall 2021"
 
 
+@pytest.mark.parametrize(("seasons", "expected"), [
+    ([(SeasonType.Fall, 2020), (None, 2027)], ("Fall 2020", "2027")),
+    ([(SeasonType.Fall, 2027), (None, 2027)], ("Fall 2027", "2027")),
+    ([(None, 2027)], ("2027", None)),
+    ([(None, None)], (None, None)),
+])
+async def test_anime_detail_season_range_keeps_a_bare_year(client, user_auth_headers, db_session, seasons, expected):
+    anime = Anime(mal_id=88600, title="BareYearRange")
+    db_session.add(anime)
+    await db_session.flush()
+    db_session.add_all([
+        Media(**media_kwargs(anime.id, 88610 + i, anime_season_name=name, anime_season_year=year))
+        for i, (name, year) in enumerate(seasons)
+    ])
+    await db_session.flush()
+
+    data = (await client.get(f"/media/anime?anime_uuid={anime.uuid}", headers=user_auth_headers)).json()
+    assert (data["season_start"], data["season_end"]) == expected
+
+
 async def test_anime_detail_avg_includes_alt_excludes_side(client, user_auth_headers, db_session):
     """Displayed avg score/votes cover Main + AlternativeVersion; side stories are
     excluded even when they carry the most votes."""

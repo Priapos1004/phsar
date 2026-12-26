@@ -126,7 +126,7 @@ class RatingScoreItem(RatingAttributes):
     # every status, so on-hold/dropped partials count). duration_seconds is carried
     # directly instead of the full-series total_watch_time so the stat still works for a
     # currently-airing show with no episode total (One Piece). anime_season_name + _year
-    # feed the season filter (and the by-year breakdown); both are null together.
+    # feed the season filter (and the by-year breakdown); a year can stand without a season.
     episodes: int | None
     duration_seconds: int | None
     anime_season_name: str | None

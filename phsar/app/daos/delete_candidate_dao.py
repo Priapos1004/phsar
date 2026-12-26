@@ -270,10 +270,9 @@ class DeleteCandidateDAO(MalIdDAO[DeleteCandidate]):
 
         The age floor is what stops the pass reading "too new to have votes" as
         "nobody wants this" — see `LOW_SIGNAL_MIN_AGE_YEARS`. An **undated**
-        media falls out with it, because a NULL `aired_from` fails the
-        comparison: we cannot age it, and proposing deletion is the wrong place
-        to guess. Same shape as the sweep's long-tail window, where an undated
-        media also lands on the conservative side of the CASE.
+        media falls out with it (docs/features/curation.md). Same shape as the
+        sweep's long-tail window, where an undated media also lands on the
+        conservative side of the CASE.
 
         Already-seen mal_ids are excluded by a NOT EXISTS against
         `delete_candidates` rather than a bind list of ids fetched up front: the
@@ -297,7 +296,7 @@ class DeleteCandidateDAO(MalIdDAO[DeleteCandidate]):
                 # Bound, not interpolated: the constant is module-scope today, so
                 # an f-string is safe today and stops being safe the moment it
                 # comes from anywhere else.
-                Media.aired_from
+                Media.premiere_day
                 < func.now() - text("make_interval(years => :min_age_years)").bindparams(
                     min_age_years=LOW_SIGNAL_MIN_AGE_YEARS
                 ),

@@ -36,6 +36,11 @@
 			"expected": "ready"
 		},
 		{
+			"label": "a listed season announced only for a year does not block, even once the year has passed",
+			"items": [{}, { "airing_status": "Not yet aired", "season": [null, 2025] }],
+			"expected": "ready"
+		},
+		{
 			"label": "dropping a season you listed does NOT unblock it",
 			"items": [{}, { "airing_status": "Currently Airing", "watch_status": "dropped" }],
 			"expected": "hot"

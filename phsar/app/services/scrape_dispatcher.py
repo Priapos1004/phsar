@@ -20,7 +20,7 @@ helpers and is purely a discovery pass that hands off to user_scrape.
 import logging
 import math
 from datetime import UTC, date, datetime, timedelta
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import httpx
 from sqlalchemy import delete
@@ -1186,21 +1186,21 @@ _EMBEDDING_TEXT_FIELDS = ("title", "name_eng", "name_jap", "other_names", "descr
 
 # Fields refreshed but not part of any embedding — pure DB updates.
 # Includes the v0.14.14 self-heal set: static columns set once at creation that
-# a sweep should be able to correct — an exact runtime (duration_seconds), a
-# season fix (from MAL), or `mal_url` (locally derived from mal_id, so this only
-# ever normalizes a Jikan-era slug URL `/anime/{id}/{slug}` to the canonical
-# `/anime/{id}` form — a no-op for MAL-era rows, never a MAL "correction").
+# a sweep should be able to correct — an exact runtime (duration_seconds) or
+# `mal_url` (locally derived from mal_id, so this only ever normalizes a Jikan-era
+# slug URL `/anime/{id}/{slug}` to the canonical `/anime/{id}` form — a no-op for
+# MAL-era rows, never a MAL "correction").
 # Handled in the metadata bucket (NOT the volatile one) so a late correction
 # lands WITHOUT resetting the stability counter — a settled anime shouldn't drop
-# back to weekly polling over a duration typo. All None-guarded in the loop below
-# so a MAL omission never nulls a populated value, save a season MAL withdrew
-# (`_withdrawn_on_mal`), cleared after the loop. media_type, anime_season_name
-# and aired_from are self-healed too but need special handling (enum coercion /
-# date parse) so they live outside this tuple. The translated enum columns need
-# none — extract_information already emits members — so they join it as listed.
+# back to weekly polling over a duration typo. All None-guarded where they are read
+# so a MAL omission never nulls a populated value. media_type and the premiere
+# (`_premiere_updates`) are self-healed too but need special handling (enum coercion,
+# columns that move together) so they live outside this tuple. The translated enum
+# columns need none — extract_information already emits members — so they join it as
+# listed.
 _METADATA_NONTEXT_FIELDS = (
     "cover_image", *_TRANSLATED_COLUMNS,
-    "duration_seconds", "anime_season_year", "mal_url",
+    "duration_seconds", "mal_url",
 )
 
 # Valid enum values — the guards for the media_type / anime_season_name
@@ -1211,15 +1211,22 @@ _VALID_MEDIA_TYPES = frozenset(mt.value for mt in MediaType)
 _VALID_SEASON_NAMES = frozenset(s.value for s in SeasonType)
 
 
-def _withdrawn_on_mal(payload: dict) -> bool:
-    """MAL lists the media as not yet aired with neither a premiere date nor a season; while it
-    does, both clear ours past the None-guards (docs/features/jobs.md, "A date MAL withdraws
-    clears ours")."""
-    return (
-        payload.get("airing_status") == AIRING_STATUS_NOT_YET_AIRED
-        and payload.get("aired_from") is None
-        and payload.get("anime_season_name") is None
-    )
+def _premiere_updates(media: Media, payload: dict) -> dict[str, Any]:
+    """The premiere's date, season and year as MAL now gives them, all three at once, since the
+    table's checks tie them; empty to leave ours. What clears ours and what is an omission:
+    docs/features/jobs.md, "A date MAL withdraws clears ours"."""
+    aired_from = parse_mal_date(payload.get("aired_from"))
+    season, year = payload.get("anime_season_name"), payload.get("anime_season_year")
+    if season in _VALID_SEASON_NAMES:
+        if aired_from is None and (season, year) == (media.anime_season_name, media.anime_season_year):
+            aired_from = media.aired_from
+    elif season or (year is None and payload.get("airing_status") != AIRING_STATUS_NOT_YET_AIRED):
+        return {}  # a season we don't know, or an omission
+    return {
+        "aired_from": aired_from,
+        "anime_season_name": SeasonType(season) if season else None,
+        "anime_season_year": year,
+    }
 
 
 def _jsonable(value: object) -> object:
@@ -1260,26 +1267,6 @@ async def _apply_metadata_diff(
         if diff_sink is not None:
             diff_sink.append({"field": field, "old": _jsonable(old), "new": _jsonable(new)})
 
-    def _heal_enum(field: str, enum_cls, valid_values: frozenset[str]) -> bool:
-        """Self-heal an Enum-typed column from the MAL payload, returning True
-        when a change landed. Coerce to the enum MEMBER, not the bare string:
-        SQLAlchemy only coerces an Enum column at flush, so a raw-string
-        assignment leaves the in-memory attribute a `str` — and
-        reclassify_anime (same savepoint, before commit) reads e.g.
-        `media.media_type.value`, which then blows up with "'str' object has
-        no attribute 'value'". The valid-values guard does double duty: it
-        rejects an untranslatable value (a freak music/cm/pv that
-        extract_information passes through un-translated for the scrape-time
-        skip rule) AND folds in the MAL-omitted (None) skip, so no separate
-        None guard is needed."""
-        new_val = payload.get(field)
-        current = getattr(media, field)
-        if new_val in valid_values and current != new_val:
-            _capture(field, current, new_val)
-            setattr(media, field, enum_cls(new_val))
-            return True
-        return False
-
     for field in _EMBEDDING_TEXT_FIELDS:
         new_val = payload.get(field)
         if field == "other_names":
@@ -1304,31 +1291,20 @@ async def _apply_metadata_diff(
             setattr(media, field, new_val)
             text_changed = True
 
-    for field in _METADATA_NONTEXT_FIELDS:
-        new_val = payload.get(field)
-        if new_val is None:
-            continue
+    updates: dict[str, Any] = {
+        field: value for field in _METADATA_NONTEXT_FIELDS if (value := payload.get(field)) is not None
+    }
+    # Enum columns take the member, not the string: SQLAlchemy coerces only at flush, and
+    # reclassify_anime reads `media_type.value` before that.
+    if payload.get("media_type") in _VALID_MEDIA_TYPES:
+        updates["media_type"] = MediaType(payload["media_type"])
+    updates |= _premiere_updates(media, payload)
+    for field, new_val in updates.items():
         current = getattr(media, field)
         if current != new_val:
             _capture(field, current, new_val)
             setattr(media, field, new_val)
             other_changed = True
-
-    # Enum-typed self-heals (v0.14.14): media_type (MAL reclassifies
-    # TV↔ONA↔Movie) and anime_season_name. Handled here rather than in the
-    # generic string loop above because Enum columns need coercion to a member
-    # (see _heal_enum). Feeds the reclassify step the sweep runs after the diffs.
-    other_changed |= _heal_enum("media_type", MediaType, _VALID_MEDIA_TYPES)
-    other_changed |= _heal_enum("anime_season_name", SeasonType, _VALID_SEASON_NAMES)
-
-    # The season goes with a withdrawn premiere date (`_withdrawn_on_mal`).
-    if _withdrawn_on_mal(payload):
-        for field in ("anime_season_name", "anime_season_year"):
-            current = getattr(media, field)
-            if current is not None:
-                _capture(field, current, None)
-                setattr(media, field, None)
-                other_changed = True
 
     if text_changed:
         # Same DELETE-then-INSERT discipline as anime-side regen: a new
@@ -1554,16 +1530,5 @@ def _apply_media_diff(
         _capture("aired_to", media.aired_to, new_aired_to)
         media.aired_to = new_aired_to
         changed = True
-
-    # aired_from self-heal (v0.14.14): the volatile bucket already refreshes
-    # aired_to; aired_from was asymmetric and never corrected. Write it too —
-    # but do NOT flip `changed`: a premiere-date correction is a rare
-    # structural fix, not the volatile churn the stability counter tracks.
-    # None-guarded so a MAL omission never nulls a populated premiere date,
-    # except a date MAL withdrew from a media still unaired (`_withdrawn_on_mal`).
-    new_aired_from = parse_mal_date(payload.get("aired_from"))
-    if (new_aired_from is not None or _withdrawn_on_mal(payload)) and media.aired_from != new_aired_from:
-        _capture("aired_from", media.aired_from, new_aired_from)
-        media.aired_from = new_aired_from
 
     return changed

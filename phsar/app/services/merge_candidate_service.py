@@ -48,7 +48,7 @@ _AIRED_FROM_NULL_SENTINEL = date.max
 
 
 def _rank_key(summary: MergeCandidateAnimeSummary, anime_id: int) -> tuple:
-    """Sort key for the recommended-keep ordering: earliest aired_from
+    """Sort key for the recommended-keep ordering: earliest premiere_day
     ASC (NULL sorts last), rating_count DESC, anime_id ASC as the stable
     fallback."""
     return (

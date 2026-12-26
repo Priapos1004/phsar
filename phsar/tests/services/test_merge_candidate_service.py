@@ -90,6 +90,18 @@ async def test_list_pending_orders_by_earliest_aired_from(db_session):
 
 
 @pytest.mark.asyncio
+async def test_a_side_dated_only_by_its_year_still_ranks_by_it(db_session):
+    _, b, _, media_b, candidate_uuid = await _make_pair(
+        db_session, a_mal=90105, b_mal=90106, a_aired_from=date(2018, 1, 1),
+    )
+    media_b.anime_season_year = 2010
+    await db_session.flush()
+
+    item = next(it for it in await list_pending(db_session) if it.uuid == str(candidate_uuid))
+    assert item.anime_a.uuid == str(b.uuid)
+
+
+@pytest.mark.asyncio
 async def test_list_pending_tiebreak_on_rating_count(db_session):
     """Same aired_from (both NULL): the side with more user ratings wins
     A — preserves more user data after the merge."""

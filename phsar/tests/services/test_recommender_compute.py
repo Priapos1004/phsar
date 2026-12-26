@@ -40,13 +40,13 @@ def _key(season, year):
 
 
 def _media(media_id, anime_id, *, main=True, episodes=12, duration=1440, year=2024, season="Winter",
-           unaired=False, airing=False, aired_from=None, aired_to=None, awaited=None):
+           unaired=False, airing=False, aired_from=None, premiere_day=None, aired_to=None, awaited=None):
     return rc.MediaRow(
         media_id=media_id, anime_id=anime_id, mal_id=media_id, main=main, media_type="TV",
         episodes=episodes, duration_seconds=duration,
         total_watch_time=episodes * duration if episodes and duration else None,
         season_year=year, season_name=season, season_key=_key(season, year),
-        aired_from=aired_from, aired_to=aired_to, unaired=unaired, airing=airing,
+        aired_from=aired_from, premiere_day=premiere_day or aired_from, aired_to=aired_to, unaired=unaired, airing=airing,
         awaited=main if awaited is None else awaited,
     )
 
@@ -654,18 +654,19 @@ def test_taste_reads_neutral_on_a_continuation():
 
 
 def test_an_airing_or_undated_finale_is_no_reason():
-    """A fresh start's finale curve reads ×1 on an airing or undated anime, its static λ and its
-    dueness alike, while a finished one reads its place on the curve (`_dated`). What it learns
+    """A fresh start's finale curve reads ×1 on an airing or undated anime, one MAL gives only a
+    year included, its static λ and its dueness alike, while a finished one reads its place on
+    the curve (`_dated`). What it learns
     goes through the same scope, so this pins that too. Fresh starts only: off a continuation the
     sequel curve is ×1 already."""
     media = [
         _media(10, 1, airing=True, aired_from=date(2026, 9, 20), aired_to=date(2026, 12, 6)), _media(20, 2),
-        _media(30, 3, aired_to=date(2026, 9, 21)),
+        _media(30, 3, aired_to=date(2026, 9, 21)), _media(40, 4, year=2026, season=None, premiere_day=date(2026, 1, 1)),
     ]
-    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3)], media)
+    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4)], media)
     m = rc._replay(cat, _ledger(cat, []), T0)[0]
-    airing, undated, finished = (m.M.C.tolist().index(cat.row_of[a]) for a in (1, 2, 3))
-    for i in (airing, undated):
+    airing, undated, finished, by_year = (m.M.C.tolist().index(cat.row_of[a]) for a in (1, 2, 3, 4))
+    for i in (airing, undated, by_year):
         assert m.static["finale_fresh"][i] == 0 and m.due["finale_fresh"][i] == 0
     assert m.static["finale_fresh"][finished] != 0
 

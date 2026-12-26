@@ -32,7 +32,7 @@ STANDALONE_SECONDS = 20 * 3600
 MEDIAN_EPISODES = {"TV": 13, "ONA": 12, "Movie": 1, "Special": 1, "OVA": 1, "TVSpecial": 1}
 MEDIAN_DURATION = {"TV": 1420, "Movie": 5160, "ONA": 641, "Special": 660, "OVA": 1500, "TVSpecial": 1441}
 
-VERSION = 11
+VERSION = 12
 EPOCH = date(1970, 1, 1)
 DAY = 86400.0
 
@@ -58,6 +58,7 @@ class MediaRow(NamedTuple):
     season_name: str | None
     season_key: int | None  # `search_filters.SEASON_KEY`
     aired_from: date | None
+    premiere_day: date | None  # `Media.premiere_day`
     aired_to: date | None
     unaired: bool  # airing_status is "Not yet aired"
     airing: bool  # airing_status is "Currently Airing"
@@ -128,16 +129,17 @@ def _day(t: float) -> int:
 
 
 def _start_day(m: MediaRow) -> float:
-    """The day a media's season starts, else the day it aired, else NaN."""
+    """The day a media's season starts, else its `premiere_day`, else NaN."""
     if m.season_key:
         year, rank = divmod(m.season_key, 10)
         return float((date(year, 3 * rank - 2, 1) - EPOCH).days)
-    return float((m.aired_from - EPOCH).days) if m.aired_from else math.nan
+    return float((m.premiere_day - EPOCH).days) if m.premiere_day else math.nan
 
 
 def _finale_day(m: MediaRow) -> float:
     """The day a media's last episode airs: MAL's end date, past or ahead; for an airing season
-    without one, inf (why: docs/features/recommender.md, "The ranking"); else the day it aired."""
+    without one, inf (why: docs/features/recommender.md, "The ranking"); else the day it aired, NaN
+    where MAL gives only a year."""
     if m.aired_to:
         return float((m.aired_to - EPOCH).days)
     if m.airing:
@@ -224,7 +226,7 @@ def catalogue(
     # MAL's status over its date: a premiere can slip, and a partial date is padded early
     # (docs/features/scraping.md).
     aired_day = np.array([
-        math.inf if m.unaired else float((m.aired_from - EPOCH).days) if m.aired_from else -math.inf for m in media
+        math.inf if m.unaired else float((m.premiere_day - EPOCH).days) if m.premiere_day else -math.inf for m in media
     ])
     first_aired = np.full(n, np.inf)
     np.minimum.at(first_aired, rows[main], aired_day[main])

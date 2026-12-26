@@ -65,6 +65,8 @@ export interface SortValues {
 	/** A calendar date, as `"2026-09-21"`; a passed one MAL may have padded. What it holds:
 	 * `SortValueFields.finale_on` in media_filter_schema.py. */
 	finale_on?: string | null;
+	/** `SortValueFields.finale_year` in media_filter_schema.py. */
+	finale_year?: number | null;
 	airing_now?: boolean | null;
 	announced_at?: string | null;
 	announced_type?: string | null;

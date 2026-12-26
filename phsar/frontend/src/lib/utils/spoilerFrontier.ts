@@ -7,7 +7,7 @@
  * alternative_version — retellings extend the story, so they gate too).
  */
 
-import { SEASON_ORDER } from '#lib/utils/getSeason.ts';
+import { timelineKey } from '#lib/utils/getSeason.ts';
 
 const ANCHOR_TYPES = new Set(['main', 'alternative_version']);
 
@@ -18,18 +18,11 @@ interface MediaForFrontier {
 	anime_season_name: string | null;
 }
 
-function chronologicalSortKey(m: MediaForFrontier): [number, number, string] {
-	return [
-		m.anime_season_year ?? 9999,
-		SEASON_ORDER[m.anime_season_name ?? ''] ?? 0,
-		m.uuid // Stable tiebreaker (backend uses mal_id, but UUID works for client-side)
-	];
-}
-
-function compareSortKeys(a: [number, number, string], b: [number, number, string]): number {
-	if (a[0] !== b[0]) return a[0] - b[0];
-	if (a[1] !== b[1]) return a[1] - b[1];
-	return a[2].localeCompare(b[2]);
+function byChronology(a: MediaForFrontier, b: MediaForFrontier): number {
+	return (
+		timelineKey(a.anime_season_name, a.anime_season_year) - timelineKey(b.anime_season_name, b.anime_season_year) ||
+		a.uuid.localeCompare(b.uuid) // Stable tiebreaker (backend uses mal_id, but UUID works for client-side)
+	);
 }
 
 /**
@@ -45,9 +38,7 @@ export function computeVisibleMediaUuids(
 ): Set<string> {
 	if (media.length === 0) return new Set();
 
-	const sorted = [...media].sort((a, b) =>
-		compareSortKeys(chronologicalSortKey(a), chronologicalSortKey(b))
-	);
+	const sorted = [...media].sort(byChronology);
 
 	// Anchor indices: main + alternative_version, in air-date order.
 	const anchorIndices = sorted

@@ -1,6 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { formatNumber, formatDuration, formatDurationCompact, formatDecimalDigits, clampAndSnapScore, roundScore, formatScore, formatScoreWithStep, escapeHtml, formatAirDate, formatPaddedAirDate, formatAiringStatus, airingStatusParts, airingTip, airingUntil, estimateFinale, describeFinale, resolveTitle } from '#lib/utils/formatString.ts';
+import { formatNumber, formatDuration, formatDurationCompact, formatDecimalDigits, clampAndSnapScore, roundScore, formatScore, formatScoreWithStep, escapeHtml, formatAirDate, formatPaddedAirDate, formatAiringStatus, airingStatusParts, airingTip, airingUntil, estimateFinale, describeFinale, formatSeason, resolveTitle } from '#lib/utils/formatString.ts';
 import { expectNoDateParsedFromString } from './fixtures/dates.ts';
+
+describe('formatSeason', () => {
+	it.each([
+		['Fall', 2026, 'Fall 2026'],
+		[null, 2027, '2027'],
+		[null, null, null],
+	])('%s %s reads %s', (name, year, shown) => {
+		expect(formatSeason(name, year)).toBe(shown);
+	});
+});
 
 describe('formatNumber', () => {
 	it('formats integers with commas', () => {

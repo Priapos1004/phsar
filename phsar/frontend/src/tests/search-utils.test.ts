@@ -124,6 +124,12 @@ describe('filterChips', () => {
 		expect(filterChips({ ...BASE, with_sequels: false }, 'media').map((c) => c.label)).toEqual(['With sequels: None']);
 	});
 
+	it('says that a bare year is a season unknown, not the whole year', () => {
+		expect(filterChips({ ...BASE, anime_season: ['2027', 'Fall 2026'] }, 'anime').map((c) => c.label)).toEqual([
+			'Season: 2027 (season unknown) or Fall 2026',
+		]);
+	});
+
 	it('names the main airing scope in the anime view alone, where it is read', () => {
 		const params = { ...BASE, airing_status: ['Finished Airing', 'Currently Airing'], airing_scope: 'main' as const };
 		expect(filterChips(params, 'anime').map((c) => [c.label, c.keys])).toEqual([
@@ -427,6 +433,7 @@ describe('sortLine', () => {
 	it.each([
 		['finished', { finale_on: '2019-03-28', airing_now: false }, 'Finished Mar 28, 2019', false],
 		['finished on a 1st', { finale_on: '2019-03-01', airing_now: false }, 'Finished Mar 2019', false],
+		['finished in a bare year', { finale_year: 2011, airing_now: false }, 'Finished 2011', false],
 		['finished this year', { finale_on: '2026-12-18', airing_now: false }, 'Finished Dec 18', false],
 		['coming finale', { finale_on: '2026-12-25', airing_now: true }, 'Finale Dec 25', true],
 		// A coming 1st keeps its day, padded or not: an airing end date may still move.

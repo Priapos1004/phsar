@@ -36,7 +36,7 @@ from app.services.delete_candidate_service import (
     list_pending,
     remove,
 )
-from tests._helpers import media_kwargs
+from tests._helpers import media_kwargs, premiere_columns
 
 ADMIN = "admin-user"
 
@@ -54,6 +54,12 @@ async def _make_anime_with_media(db_session, *, mal_base: int, count: int) -> An
         )
     await db_session.flush()
     return anime
+
+
+def _age(media: Media, aired_from: date | None) -> None:
+    if aired_from:
+        for column, value in premiere_columns(aired_from).items():
+            setattr(media, column, value)
 
 
 async def _candidate_for(db_session, media: Media, detected_by=DETECTED_BY_SWEEP_404):
@@ -235,7 +241,7 @@ async def test_dismissed_mal_id_is_not_re_raised_by_detection(db_session):
     media.score = None
     media.scored_by = 3
     # Old enough to clear the age floor; this test is about stickiness, not age.
-    media.aired_from = date.today() - timedelta(days=800)
+    _age(media, date.today() - timedelta(days=800))
     await db_session.flush()
 
     first = await detect_low_signal_candidates(db_session)
@@ -267,14 +273,19 @@ async def test_low_signal_skips_an_entry_too_young_to_have_votes(db_session):
     recent = await _make_anime_with_media(db_session, mal_base=971300, count=1)
     old = await _make_anime_with_media(db_session, mal_base=971400, count=1)
     undated = await _make_anime_with_media(db_session, mal_base=971500, count=1)
+    # MAL gives many obscure old entries only a year, which ages them as well as a date does.
+    old_year = await _make_anime_with_media(db_session, mal_base=971600, count=1)
+    (await _media_for(db_session, old_year.id))[0].anime_season_year = 2006
     today = date.today()
     for anime, aired in (
         (recent, today - timedelta(days=60)),
         (old, today - timedelta(days=800)),
         (undated, None),
+        (old_year, None),
     ):
         for media in await _media_for(db_session, anime.id):
-            media.score, media.scored_by, media.aired_from = None, 2, aired
+            media.score, media.scored_by = None, 2
+            _age(media, aired)
     await db_session.flush()
 
     await detect_low_signal_candidates(db_session)
@@ -284,14 +295,13 @@ async def test_low_signal_skips_an_entry_too_young_to_have_votes(db_session):
         for row in (
             await db_session.execute(
                 select(DeleteCandidate).where(
-                    DeleteCandidate.mal_id.in_([971300, 971400, 971500])
+                    DeleteCandidate.mal_id.in_([971300, 971400, 971500, 971600])
                 )
             )
         ).scalars().all()
     }
-    # The old one only. The undated one falls out with the young one: a NULL
-    # aired_from cannot be aged, and deletion is the wrong place to guess.
-    assert flagged == {971400}
+    # The old ones only: the undated one falls out with the young one.
+    assert flagged == {971400, 971600}
 
 
 async def test_low_signal_skips_a_no_score_entry_inside_a_real_franchise(db_session):
@@ -301,9 +311,11 @@ async def test_low_signal_skips_a_no_score_entry_inside_a_real_franchise(db_sess
     franchise = await _make_anime_with_media(db_session, mal_base=971100, count=3)
     aged = date.today() - timedelta(days=800)
     for media in await _media_for(db_session, solo.id):
-        media.score, media.scored_by, media.aired_from = None, 2, aged
+        media.score, media.scored_by = None, 2
+        _age(media, aged)
     for media in await _media_for(db_session, franchise.id):
-        media.score, media.scored_by, media.aired_from = None, 2, aged
+        media.score, media.scored_by = None, 2
+        _age(media, aged)
     await db_session.flush()
 
     await detect_low_signal_candidates(db_session)

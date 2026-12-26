@@ -34,8 +34,8 @@ relabels recaps.
 
 Relation types: `Main`, `Summary`, `SideStory`, `AlternativeVersion`.
 
-**Anchor choice**: substance gate, then tier (TV > ONA > Movie > other), then oldest
-`aired_from`.
+**Anchor choice**: substance gate, then tier (TV > ONA > Movie > other), then the
+oldest premiere (`Media.premiere_day`, so a first season with only a year keeps its place).
 
 ### The substance gate
 

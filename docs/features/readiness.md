@@ -38,13 +38,15 @@ keeps current, so it is correct the instant they are.
 | **airing** | `airing_status = 'Currently Airing'` | partly | **yes** |
 | **soon** | not yet aired, season is next season or earlier | no | **yes** |
 | **later** | not yet aired, season is beyond next | no | no |
-| **tba** | not yet aired, no announced season | no | no |
+| **tba** | not yet aired, no announced season, a year alone included | no | no |
 
-**Derived from the season, never from `aired_from`.** MAL often gives only a year for an
-unannounced title, which `parse_mal_date` pads to January 1st, so a padded date claims a
-day-precision premiere it does not have. The season comes from MAL's own `start_season`,
-is authoritative where the two disagree, and is present in exactly the same rows as the
-date, so consulting the date buys no coverage.
+**Derived from the season, never from `aired_from`.** The season is MAL's own where MAL
+names one, is authoritative where the two disagree, and is there for every media with a date
+([scraping](scraping.md#value-translation)), so consulting the date buys no coverage.
+
+**A year alone holds nothing back.** An entry announced only for "2027" may premiere in any
+of its quarters, so it waits like a tba one until MAL names a season. A main entry is
+rechecked weekly ([jobs](jobs.md#what-counts-as-due)), so that shows within about a week.
 
 **An overdue season still counts as soon.** A title whose season has already started but
 is still marked unaired is a scrape that has not caught up, not a title that skipped its

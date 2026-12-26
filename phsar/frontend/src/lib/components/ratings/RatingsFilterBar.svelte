@@ -10,7 +10,7 @@
 	import GrainToggle from '#lib/components/GrainToggle.svelte';
 	import ViewToggle from '#lib/components/ViewToggle.svelte';
 	import { ratingsFilter } from '#lib/stores/ratingsFilter.ts';
-	import { AGE_RATING_LABELS } from '#lib/utils/formatString.ts';
+	import { AGE_RATING_LABELS, formatSeasonFilter } from '#lib/utils/formatString.ts';
 	import * as cls from '#lib/styles/classes.ts';
 
 	interface Props {
@@ -117,6 +117,7 @@
 						placeholder="Filter by season…"
 						options={seasonOptions}
 						selectedItems={$ratingsFilter.seasons}
+						labelFor={formatSeasonFilter}
 						onAdd={(s) => ratingsFilter.update((f) => ({ ...f, seasons: [...f.seasons, s] }))}
 						onRemove={(s) => ratingsFilter.update((f) => ({ ...f, seasons: f.seasons.filter((x) => x !== s) }))}
 					/>

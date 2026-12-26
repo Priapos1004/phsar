@@ -14,7 +14,7 @@ from app.daos.media_projections import (
     media_studio_names,
 )
 from app.daos.rating_dao import rating_of
-from app.daos.search_filters import AWAITED_STORY, MAIN_STORY, SEASON_KEY
+from app.daos.search_filters import AWAITED_STORY, MAIN_STORY, SEASON_KEY, TIMELINE_KEY
 from app.models.anime import Anime
 from app.models.media import (
     AIRING_STATUS_CURRENTLY_AIRING,
@@ -157,7 +157,7 @@ class WatchlistDAO(BaseDAO[Watchlist]):
             # `filter_service.chronological_media_key`, so a caller walking these rows
             # sees the same order as the media table. NULLS LAST because that key maps a
             # missing year to 9999, putting an undated media at the end.
-            .order_by(SEASON_KEY.nulls_last(), Media.mal_id)
+            .order_by(TIMELINE_KEY.nulls_last(), Media.mal_id)
         )
         return list((await db.execute(stmt)).scalars().all())
 

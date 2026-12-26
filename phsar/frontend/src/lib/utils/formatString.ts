@@ -191,14 +191,20 @@ export function percentOf(value: number, total: number): number {
 	return total > 0 ? (value / total) * 100 : 0;
 }
 
-/**
- * Format anime season name and year into a display string.
- * Returns null if either part is missing.
- */
+/** "Fall 2026", the year alone where MAL names no season, or null without a year. */
 export function formatSeason(name: string | null, year: number | null): string | null {
-	if (name && year) return `${name} ${year}`;
-	return null;
+	if (!year) return null;
+	return name ? `${name} ${year}` : `${year}`;
 }
+
+/** A season as a filter names it. A bare year finds only what MAL names no season for, which
+ *  "2027" alone would hide: it reads as the whole year. */
+export function formatSeasonFilter(season: string): string {
+	return season.includes(' ') ? season : `${season} (season unknown)`;
+}
+
+/** Text a line can't break inside. */
+export const glued = (text: string) => text.replaceAll(' ', '\u00a0');
 
 /**
  * Format a season range string from start and end seasons.
@@ -209,7 +215,6 @@ export function formatSeason(name: string | null, year: number | null): string |
 export function formatSeasonRange(start: string | null, end: string | null): string | null {
 	if (!start) return null;
 	if (!end || end === start) return start;
-	const glued = (season: string) => season.replaceAll(' ', '\u00a0');
 	return `${glued(start)}\u00a0- ${glued(end)}`;
 }
 

@@ -70,7 +70,7 @@ The age floor is what separates "nobody wanted this" from "nobody has seen it
 yet". MAL votes accumulate for months after a premiere, so without it the pass
 reads a current-season entry's empty vote count as a verdict, and the queue fills
 with shows that simply have not been seen yet. An **undated** media is excluded
-too: a NULL `aired_from` fails the comparison, and
+too: without even a year its `premiere_day` is NULL and fails the comparison, and
 proposing deletion is the wrong place to guess at an age.
 
 *Standalone* is the gate that carries the rule. Plenty of real franchises carry

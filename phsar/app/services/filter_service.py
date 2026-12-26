@@ -21,6 +21,7 @@ from app.daos.studio_dao import StudioDAO
 from app.models.media import (
     AGE_RATING_TIERS,
     SEASON_ORDER,
+    YEAR_ONLY_RANK,
     Media,
     MediaType,
     RelationType,
@@ -67,10 +68,10 @@ async def sort_values(
 
     def fields(id_: int) -> SortValueFields:
         at, kind = announced.get(id_, (None, None))
-        finale_on, airing_now, aired_season = aired.get(id_, (None, None, None))
+        if id_ in aired:
+            return aired[id_]
         return SortValueFields(
-            score_top_percent=top.get(id_), sort_season=season.get(id_, aired_season),
-            finale_on=finale_on, airing_now=airing_now,
+            score_top_percent=top.get(id_), sort_season=season.get(id_),
             announced_at=at, announced_type=kind, your_rating=yours.get(id_),
             recommendation=reasons.get(id_),
         )
@@ -92,7 +93,7 @@ def chronological_media_key(
     on order, which reads as a bug to users."""
     return (
         season_year or 9999,
-        SEASON_ORDER.get(season_name or "", 0),
+        SEASON_ORDER.get(season_name or "", YEAR_ONLY_RANK),
         mal_id,
     )
 
@@ -164,17 +165,6 @@ async def own_scored_ids(
         db, user_id, per_anime=per_anime,
         score_min=filters.your_score_min, score_max=filters.your_score_max, top_percent=filters.your_top_percent,
     )
-
-
-def sort_seasons(seasons: list[str]) -> list[str]:
-    def season_sort_key(item):
-        parts = item.split()
-        if len(parts) == 2:
-            season, year = parts
-            return (int(year), SEASON_ORDER.get(season, 99))
-        return (9999, 99)  # Put unparseable items at the end
-
-    return sorted(seasons, key=season_sort_key, reverse=True)
 
 
 async def _get_anime_majority_genres(db: AsyncSession) -> list[str]:
@@ -249,8 +239,11 @@ async def _fetch_shared_filter_values(db: AsyncSession) -> dict:
 
     airing_status = sorted(await media_dao.get_unique_in_field(db, field_name="airing_status"), key=str.casefold)
 
-    anime_seasons_tuple = await media_dao.get_unique_in_fields(db, field_names=["anime_season_name", "anime_season_year"])
-    anime_seasons = sort_seasons([season_filter(name, year) for name, year in anime_seasons_tuple if name and year])
+    seasons = await media_dao.get_unique_in_fields(db, field_names=["anime_season_name", "anime_season_year"])
+    newest_first = sorted(
+        ((name, year) for name, year in seasons if year),
+        key=lambda s: chronological_media_key(s[1], s[0], 0), reverse=True,
+    )
 
     studio_names = await studio_dao.get_distinct_used_studios(db)
 
@@ -261,7 +254,7 @@ async def _fetch_shared_filter_values(db: AsyncSession) -> dict:
         "media_type": media_types,
         "age_rating": age_rating_values,
         "airing_status": airing_status,
-        "anime_season": anime_seasons,
+        "anime_season": [season_filter(name, year) for name, year in newest_first],
         "studio_name": studio_names,
         "original_source": sorted((s for s in sources if s is not None), key=str.casefold),
         "score_min": 0.0,

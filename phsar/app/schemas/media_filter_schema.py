@@ -25,8 +25,9 @@ from app.schemas.recommendation_schema import RecommendationOut
 
 # What a search filter's value may be, wherever the filters come from.
 FilterName = Annotated[DbText, Field(max_length=200)]
+# A season, or a bare year for what MAL names no season for.
 FilterSeason = Annotated[
-    str, StringConstraints(pattern=rf"^({'|'.join(SeasonType)}) [0-9]{{4}}$", max_length=11)
+    str, StringConstraints(pattern=rf"^(({'|'.join(SeasonType)}) )?[0-9]{{4}}$", max_length=11)
 ]
 FilterPercent = Annotated[int, Field(ge=1, le=100)]
 
@@ -81,7 +82,7 @@ class SortValueFields(BaseModel):
     """What a search result's sort orders it by, on both grains' results — each set only
     under that sort (`filter_service.sort_values`)."""
     score_top_percent: int | None = None
-    # A season or "TBA": where release places a row, or where latest aired places one that
+    # A season, a bare year or "TBA": where release places a row, or where latest aired places one that
     # neither finished nor airs.
     sort_season: str | None = None
     # Under `aired`, what places the row: the day the season it sits at ends or ended, and
@@ -89,6 +90,8 @@ class SortValueFields(BaseModel):
     # tell a finale to come from a past one: a status MAL hasn't caught up on leaves a passed
     # `aired_to` on an airing media.
     finale_on: date | None = None
+    # In place of `finale_on` where MAL dates the last finish by its premiere's year alone.
+    finale_year: int | None = None
     airing_now: bool | None = None
     announced_at: datetime | None = None
     announced_type: MediaType | None = None

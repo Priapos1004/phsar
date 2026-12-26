@@ -6,7 +6,7 @@ import { buildDetailHref } from '#lib/utils/navigation.ts';
 import { formatDurationCompact, formatRelationType, resolveTitle } from '#lib/utils/formatString.ts';
 import { entriesAddedLabel, listLines, priorityLabel, watchtimeTint, type ListLine } from '#lib/utils/watchlist.ts';
 import { MAIN_RELATIONS, mainSideLabel } from '#lib/utils/relations.ts';
-import { SEASON_ORDER } from '#lib/utils/getSeason.ts';
+import { timelineKey } from '#lib/utils/getSeason.ts';
 import { isAvailable, isReady, matchesFilter, statusByAnime, type ReadyFilterKey, type ReadyStatus } from '#lib/utils/watchlistReady.ts';
 import type { WatchlistItem } from '#lib/types/api.ts';
 
@@ -259,13 +259,7 @@ function byChronoKey(
 	a: { year: number | null; season: string | null; mal_id: number },
 	b: { year: number | null; season: string | null; mal_id: number }
 ): number {
-	const ay = a.year ?? 9999,
-		by = b.year ?? 9999;
-	if (ay !== by) return ay - by;
-	const as = SEASON_ORDER[a.season ?? ''] ?? 0,
-		bs = SEASON_ORDER[b.season ?? ''] ?? 0;
-	if (as !== bs) return as - bs;
-	return a.mal_id - b.mal_id;
+	return timelineKey(a.season, a.year) - timelineKey(b.season, b.year) || a.mal_id - b.mal_id;
 }
 
 /** Keep only rows whose priority band is in the selected set. Empty = all (a union,
