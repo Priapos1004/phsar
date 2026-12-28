@@ -204,10 +204,13 @@ async def test_a_changed_split_supersedes_the_one_still_pending(db_session):
     )
 
     rows = (await db_session.execute(
-        select(SplitCandidate.uuid, SplitCandidate.status).where(SplitCandidate.anime_id == bnha.id)
+        select(SplitCandidate.uuid, SplitCandidate.status, SplitCandidate.notes)
+        .where(SplitCandidate.anime_id == bnha.id)
     )).tuples().all()
     assert len(rows) == 2
-    assert [uuid for uuid, status in rows if status == SplitCandidateStatus.dismissed] == [older_uuid]
+    assert [(uuid, notes) for uuid, status, notes in rows if status == SplitCandidateStatus.dismissed] == [
+        (older_uuid, "[auto-superseded]"),
+    ]
 
 
 @pytest.mark.asyncio

@@ -720,6 +720,23 @@ def test_unmapped_mal_code_is_stored_as_none_and_reported():
     assert unknown_mal_codes(raw) == {"original_source": "web_comic"}
 
 
+def test_text_is_stored_without_the_spaces_and_invisible_characters_around_it():
+    info = MalScraper().extract_information(_make_anime(1, "\u200bOne  Piece ") | {
+        "alternative_titles": {"en": " \u200b", "ja": "\x90薄桜鬼　黎明録　", "synonyms": ["OP\u200b", "\u200eOP", " "]},
+        "genres": [{"id": 1, "name": "Action "}],
+        "studios": [{"id": 1, "name": "SAMG Entertainment "}, {"id": 2, "name": "SAMG Entertainment\xa0"}],
+        "synopsis": "\u200bA plot.\n\n[Written by MAL Rewrite]",
+    })
+
+    assert info["title"] == "One  Piece"
+    assert info["name_eng"] is None
+    assert info["name_jap"] == "薄桜鬼　黎明録"
+    assert info["other_names"] == ["OP"]
+    assert info["genres"] == ["Action"]
+    assert info["studio"] == ["SAMG Entertainment"]
+    assert info["description"] == "A plot."
+
+
 def test_extract_information_pins_cover_extension_to_webp():
     """MAL v2 answers the same CDN path with a non-deterministic extension
     depending on which backend serves it, so the two payload forms must
@@ -892,6 +909,8 @@ SYNOPSIS_CLEAN_PAIRS = [
     # Only-credit content collapses to None so the column stays clean.
     ("[Written by MAL Rewrite]", None),
     ("   [Source: AniDB]   ", None),
+    # An invisible character after a tag, which the pattern's `\s` doesn't match.
+    ("Plot.\n\n[Source: AniDB]\u200b\n\n[Written by MAL Rewrite]\u200b", "Plot."),
 ]
 
 
@@ -1017,7 +1036,7 @@ async def test_fetch_season_paginates(monkeypatch):
             return {
                 "data": [
                     {"node": {"id": 1, "title": "Show A"}},
-                    {"node": {"id": 2, "title": "Show B"}},
+                    {"node": {"id": 2, "title": "Show B "}},
                 ],
                 "paging": {"next": "https://api.myanimelist.net/v2/anime/season/2020/spring?offset=100"},
             }

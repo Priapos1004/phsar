@@ -68,6 +68,8 @@ format — the DB enums, and literals such as the `ix_media_airing_now` partial 
   code outside any map `_TRANSLATED_COLUMNS` lists is stored as None, never written
   raw; `unknown_mal_codes` names it for the update sweep
   ([jobs](jobs.md#unmapped-mal-codes)).
+- **Text is trimmed at both ends**, of spaces and of invisible characters such as the
+  zero-width space. Names equal once trimmed count as one.
 - Relation labels normalize via `normalize_relation` (lowercase, spaces →
   underscores) plus a `spin_off` → `spin-off` alias, so a sweep re-fetch doesn't
   rewrite every spin-off edge.

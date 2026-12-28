@@ -2,8 +2,9 @@ import asyncio
 import enum
 import logging
 import re
+import unicodedata
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime
 from time import monotonic
 from typing import TYPE_CHECKING, Any
@@ -203,6 +204,24 @@ def _bare_year(value: str | None) -> int | None:
     """The year of a MAL date that is nothing more, None for any other value. Only 1900 to 2199: a
     year the table's checks refuse would abort the save."""
     return int(value) if value and re.fullmatch(r"(19|20|21)\d\d", value) else None
+
+
+# The spaces, control and format characters. A bare `strip()` keeps the zero-width spaces and direction
+# marks MAL's text also starts or ends with.
+_EDGE_CHARS = "".join(
+    char for char in map(chr, range(0x10000)) if unicodedata.category(char) in {"Zs", "Zl", "Zp", "Cc", "Cf"}
+)
+
+
+def _trim(text: str | None) -> str | None:
+    """MAL's text without the spaces and invisible characters around it, None when nothing is left."""
+    return (text or "").strip(_EDGE_CHARS) or None
+
+
+def _trim_all(names: Iterable[str]) -> list[str]:
+    """The names trimmed, without blanks and repeats: a studio or genre named twice would link the
+    media to it twice, which the table refuses."""
+    return list(dict.fromkeys(filter(None, map(_trim, names))))
 
 
 def _normalize_cover_url(url: str | None) -> str | None:
@@ -468,19 +487,15 @@ class MalScraper:
     def _clean_synopsis(synopsis: str | None) -> str | None:
         if not synopsis:
             return synopsis
-        cleaned = synopsis
-        # Loop to peel stacked tags ("...\n\n[Source: A]\n\n[Written by MAL Rewrite]").
-        while True:
-            stripped = MalScraper._SYNOPSIS_CREDIT_TAG_RE.sub("", cleaned)
-            if stripped == cleaned:
-                break
-            cleaned = stripped
-        cleaned = cleaned.strip()
-        return cleaned or None
+        cleaned = _trim(synopsis)
+        # Loop to peel stacked tags ("...\n\n[Source: A]\n\n[Written by MAL Rewrite]"), trimming
+        # each time: an invisible character after a tag hides it from the pattern.
+        while cleaned and (peeled := _trim(MalScraper._SYNOPSIS_CREDIT_TAG_RE.sub("", cleaned))) != cleaned:
+            cleaned = peeled
+        return cleaned
 
     def extract_information(self, anime: dict[str, Any]) -> dict:
         alt_titles = anime.get("alternative_titles") or {}
-        genres = [genre["name"] for genre in anime.get("genres", [])]
         scored_by = anime.get("num_scoring_users") or 0
         media_type = anime.get("media_type")
         # Only the 6 insertable enum types translate; music/cm/pv pass through
@@ -496,13 +511,13 @@ class MalScraper:
         return {
             "mal_id": anime_id,
             "mal_url": f"https://myanimelist.net/anime/{anime_id}" if anime_id else None,
-            "title": anime.get("title"),
-            "name_eng": alt_titles.get("en") or None,
-            "name_jap": alt_titles.get("ja") or None,
-            "other_names": alt_titles.get("synonyms") or [],
+            "title": _trim(anime.get("title")),
+            "name_eng": _trim(alt_titles.get("en")),
+            "name_jap": _trim(alt_titles.get("ja")),
+            "other_names": _trim_all(alt_titles.get("synonyms") or []),
             "media_type": media_type,
-            "genres": genres,
-            "studio": [studio["name"] for studio in anime.get("studios", [])],
+            "genres": _trim_all(genre["name"] for genre in anime.get("genres", [])),
+            "studio": _trim_all(studio["name"] for studio in anime.get("studios", [])),
             **{column: table.get(anime.get(key, "")) for column, (key, table) in _TRANSLATED_COLUMNS.items()},
             "description": MalScraper._clean_synopsis(anime.get("synopsis")),
             "cover_image": _normalize_cover_url((anime.get("main_picture") or {}).get("large")),
@@ -652,7 +667,7 @@ class MalScraper:
             entries = payload.get("data", []) or []
             for entry in entries:
                 node = entry.get("node") or {}
-                results.append({"mal_id": node.get("id"), "title": node.get("title")})
+                results.append({"mal_id": node.get("id"), "title": _trim(node.get("title"))})
             if not payload.get("paging", {}).get("next"):
                 break
             offset += limit

@@ -2,7 +2,13 @@ from datetime import UTC, datetime
 from typing import Annotated, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 from pydantic_core import PydanticCustomError
 
 # Postgres text holds no null byte. Any constraint also makes Pydantic refuse a lone surrogate,
@@ -23,7 +29,10 @@ _T = TypeVar("_T")
 # the query as too complex.
 CappedList = Annotated[list[_T], Field(max_length=100)]
 
-NoteText = Annotated[DbText, Field(max_length=1000)]
+# A blank note is none: a query for notes counts every one that isn't null.
+NoteText = Annotated[
+    DbText, StringConstraints(strip_whitespace=True, max_length=1000), AfterValidator(lambda note: note or None),
+]
 # Typed by the caller to confirm an action.
 ConfirmText = Annotated[DbText, Field(max_length=200)]
 

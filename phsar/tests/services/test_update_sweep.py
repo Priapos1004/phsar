@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
@@ -51,6 +51,7 @@ from app.services.scrape_dispatcher import (
     _refresh_one_anime,
     update_sweep_dispatcher,
 )
+from tests._database import migration_module
 from tests._helpers import NoopProgressReporter, fake_job, media_kwargs
 
 
@@ -846,6 +847,31 @@ async def test_delete_orphaned_removes_only_unlinked_studios(db_session):
         select(MediaStudio).where(MediaStudio.media_id == media.id)
     )).scalars().all()
     assert len(rows) == 1
+
+
+async def test_the_migration_trims_studios_into_one(db_session):
+    """Two spellings become one studio, linked once to a media that had both and still to one that
+    had only the untrimmed."""
+    both = await _build_media_with_taxonomy(
+        db_session, mal_id=-96020, studio_names=["SD_Trim_20", "SD_Trim_20 ", "SD_Kept_20"],
+    )
+    untrimmed = await db_session.scalar(select(Studio.id).where(Studio.name == "SD_Trim_20 "))
+    one = await _build_media_with_taxonomy(db_session, mal_id=-96021, studio_names=["\u200bSD_Alone_21\u3000"])
+    db_session.add(MediaStudio(media_id=one.id, studio_id=untrimmed))
+    await db_session.flush()
+
+    for statement in migration_module("d6e1a4c08b39").STUDIOS:
+        await db_session.execute(text(statement))
+
+    links = (await db_session.execute(
+        select(MediaStudio.media_id, Studio.name).join(Studio, Studio.id == MediaStudio.studio_id)
+        .where(MediaStudio.media_id.in_([both.id, one.id]))
+    )).tuples().all()
+    assert sorted(links) == sorted([
+        (both.id, "SD_Trim_20"), (both.id, "SD_Kept_20"), (one.id, "SD_Trim_20"), (one.id, "SD_Alone_21"),
+    ])
+    names = (await db_session.scalars(select(Studio.name).where(Studio.name.contains("SD_Trim_20", autoescape=True)))).all()
+    assert names == ["SD_Trim_20"]
 
 
 # ---------------------------------------------------------------------------

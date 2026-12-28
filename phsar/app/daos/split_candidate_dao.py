@@ -144,7 +144,7 @@ class SplitCandidateDAO(BaseDAO[SplitCandidate]):
         )
         if existing_pending is not None:
             existing_pending.status = SplitCandidateStatus.dismissed
-            existing_pending.notes = (existing_pending.notes or "") + " [auto-superseded]"
+            existing_pending.notes = "[auto-superseded]"
             await db.flush()
 
         stmt = pg_insert(SplitCandidate).values(

@@ -14,6 +14,8 @@ from app.core.maintenance import set_maintenance
 from app.exceptions import BackupNotFoundError
 from app.models.users import RoleType, Users
 from app.schemas.common_schema import BULK_MEDIA_LIMIT
+from app.schemas.rating_schema import RatingBulkCreate, RatingCreate
+from app.schemas.watchlist_schema import WatchlistBulkCreate, WatchlistCreate
 from app.services import backup_service
 from app.services.backup_service import UPLOAD_MAX_BYTES
 
@@ -124,6 +126,13 @@ async def test_a_body_value_past_its_limit_is_refused(admin, method, url, field,
     # Not httpx's `json=`, which can't send a surrogate or a NaN.
     body = json.dumps({field: value})
     _refused(await admin.request(method, url, content=body, headers={"Content-Type": "application/json"}), field)
+
+
+@pytest.mark.parametrize("body", [RatingCreate, RatingBulkCreate, WatchlistCreate, WatchlistBulkCreate])
+@pytest.mark.parametrize(("sent", "stored"), [("  Great\n", "Great"), ("   ", None), ("", None), (None, None)])
+def test_a_note_is_trimmed_and_a_blank_one_is_none(body, sent, stored):
+    data = body.model_validate({"rating": 8, "tag_uuid": ID, "media_uuids": [ID], "note": sent})
+    assert data.note == stored
 
 
 @pytest.mark.parametrize(("method", "url", "field", "value"), _cases(PARAMS))
