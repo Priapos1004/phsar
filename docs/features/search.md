@@ -339,3 +339,4 @@ The client-side frontier walk is the one sanctioned divergence — see
 - [Search UI](../../compound-docs/2026-10-09-v0.16.1-search-ui.md) — the notes cutoff study and why the anime grain takes the nearest note
 - [Galaxy](../../compound-docs/2026-10-30-v0.16.5-galaxy.md) — why the model is multilingual-e5-small, and the margin re-measured on it
 - [Small fixes](../../compound-docs/2026-12-12-v0.16.8-small-fixes.md) — why latest aired orders by the day a main story finished
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md) — why the airing status takes a main-story scope, why With sequels is a filter of its own, and why Latest aired places an airing season at its finale

@@ -276,3 +276,4 @@ selected but never refreshed.
 - [Media-level sweep](../../compound-docs/2026-06-17-v0.14.8-media-level-sweep.md) — anime → media selection
 - [Reliability fixes](../../compound-docs/2026-07-17-v0.14.13-bug-fixes.md) — the circuit breaker and maintenance bracketing
 - [Content pipeline](../../compound-docs/2026-05-09-v0.14.0-content-pipeline.md) — the original worker design
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md) — why the sweep checks airing media first, and why a date MAL withdraws is cleared

@@ -135,3 +135,4 @@ in. See [relations](relations.md) for what happens to the graph after capture.
 - [MAL API v2 migration](../../compound-docs/2026-07-18-v0.14.14-mal-api-migration.md) — endpoint/field mapping, ACL rationale, and the empty-`relation_cache` regression
 - [Scraper quirks and field notes](../../compound-docs/2026-05-11-jikan-scraper-quirks.md) — upstream data oddities
 - [Content pipeline](../../compound-docs/2026-05-09-v0.14.0-content-pipeline.md) — the original design
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md) — why a bare year is stored as a year, and why an id scrape that adds nothing says why

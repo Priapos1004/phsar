@@ -272,6 +272,8 @@ Tag any commit with `v*` (stable `v0.13.0` or preview `v0.13.0-rc1`) and push. `
 
 Move the backend and frontend to the same tag whenever a release changes an API **path or response shape** rather than only adding to it. The frontend is typed against the backend's DTOs with no version negotiation between them, so a mixed pair breaks the affected page outright instead of degrading. An addition is safe in one direction only — a frontend reading a new field breaks against the old backend — so deploy the backend before the frontend.
 
+Deploy with no job running: a migration that waits for a table a scrape is reading can block every page until the scrape ends. Rolling back past a migration starts with `alembic downgrade <the older release's revision>` run from the newer image, because the older image doesn't know the newer revisions and won't start.
+
 ### Backups — operations
 
 Behaviour (retention pools, the restorability verdict, restart-triggered dumps) is in

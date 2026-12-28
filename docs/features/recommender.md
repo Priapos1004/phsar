@@ -362,3 +362,4 @@ heading family.
 - [Recommender study](../../compound-docs/2026-11-12-v0.16.6-recommender-study.md): the
   measurements behind them — the watchlist rebuilt from the backups, the logit's fits, the
   per-user model's replays, and each constant's tuning
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md): why the hot tier has levels, and why the week before a finale counts as finale day

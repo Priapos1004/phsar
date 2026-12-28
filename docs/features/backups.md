@@ -186,3 +186,4 @@ are dismissed as false positives.
 - [Deployment](../../compound-docs/2026-04-19-v0.13.0-deployment.md) — the original design
 - [Backup retention refinement](../../compound-docs/2026-06-16-v0.14.6-backup-refinement.md) — the three pools
 - [Quality-of-life upgrades](../../compound-docs/2026-07-27-v0.15.3-quality-of-life.md) — revision stamping and the composite status
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md) — why the upload reads its form in the handler, and why the routes close their session first

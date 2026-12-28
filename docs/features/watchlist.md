@@ -108,3 +108,4 @@ shape on purpose.
 - [Ratings ↔ watchlist coupling](../../compound-docs/2026-07-26-v0.15.1-ratings-watchlist-coupling.md) — why the two stay independent
 - [Quality-of-life upgrades](../../compound-docs/2026-08-29-v0.15.5-quality-of-life.md) — readiness and watchtime
 - [Tests, CI, typing, rated coverage](../../compound-docs/2026-09-19-v0.15.6-test-and-ci-setup.md) — the whole-anime update form, and why its note target is picked over the selection
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md) — why a save waits for the user's lock rather than retrying

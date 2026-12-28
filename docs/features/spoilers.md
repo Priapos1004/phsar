@@ -97,3 +97,4 @@ Watchlist writes never touch the frontier. An entry is "want to watch", not
 - [Content pipeline](../../compound-docs/2026-05-09-v0.14.0-content-pipeline.md) — the frontier algorithm and cache
 - [Little fixes](../../compound-docs/2026-06-17-v0.14.7-little-fixes.md) — scoping the recompute to changed anime
 - [Watchlist](../../compound-docs/2026-07-23-v0.15.0-watchlist.md) — why watchlist stays out of it
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md) — why every boot rechecks every user, and why a recompute reads under the lock

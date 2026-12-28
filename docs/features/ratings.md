@@ -162,3 +162,4 @@ Notes are embedded for search — see [search.md](search.md#notes-search).
 - [Ratings page](../../compound-docs/2026-06-23-v0.14.12-ratings-page.md) — the one-fetch page and its projection
 - [Ratings ↔ watchlist coupling](../../compound-docs/2026-07-26-v0.15.1-ratings-watchlist-coupling.md) — why the two stay independent
 - [Recommender](../../compound-docs/2026-11-12-v0.16.6-recommender.md) — why the watch-status log merges what it does, and why its events go with their rating
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md) — why a user's writes queue behind one lock

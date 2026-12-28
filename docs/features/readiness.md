@@ -193,3 +193,4 @@ by a test on each side pinning the same season to the same number.
 **Why it is this way**
 - [Quality-of-life upgrades](../../compound-docs/2026-08-29-v0.15.5-quality-of-life.md) — the season-over-date choice, the per-media threshold and the catalogue shapes behind it, and the case table A/B1/B2 came from
 - [Watchlist](../../compound-docs/2026-07-23-v0.15.0-watchlist.md) — one list per entry, and why storage is media-grain while the default view is not
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md) — why an announced retelling doesn't hold its franchise back
