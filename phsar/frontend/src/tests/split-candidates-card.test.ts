@@ -148,7 +148,7 @@ describe('SplitCandidatesCard', () => {
 		await vi.waitFor(() => expect(screen.queryByText('Bundled Source')).not.toBeInTheDocument());
 	});
 
-	it('loads the newer split when an action elsewhere superseded the one on screen', async () => {
+	it('loads the newer split when the one on screen was decided elsewhere', async () => {
 		const detail = 'Split candidate is already dismissed — cannot resolve again.';
 		mount(() => {
 			const newer = makeCandidate();

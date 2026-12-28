@@ -11,9 +11,9 @@ disjoint cluster can be a judgment call, and a 404 can be MAL having a bad
 minute. What the detectors produce is a proposal.
 
 How the relation graph produces the merge and split signals is in
-[relations](relations.md); this doc owns what happens to a candidate afterwards. The
-pass that works through the queues, and the rules it decides by, are the
-[curation skill](../../.claude/skills/curation/SKILL.md).
+[relations](relations.md); this doc owns what happens to a candidate afterwards, and when
+split detection runs. The pass that works through the queues, and the rules it decides by,
+are the [curation skill](../../.claude/skills/curation/SKILL.md).
 
 ## The shared lifecycle
 
@@ -31,10 +31,19 @@ so it has to be the one that actually ran.
 
 **A dismissal is sticky, and the row itself is the mechanism.** Each detector
 pre-fetches the identities it has already seen — merge by anime pair, split by
-cluster signature, delete by mal_id — and skips them before computing any signal.
+cluster signature, delete by mal_id — and skips them.
 Without that, the next run re-raises what the admin just rejected, every night,
 forever. A split's signature is its whole set of clusters, so one dismissed on its own is
 raised again beside a new one.
+
+**A pending split follows the catalogue.** Detection refreshes it while its members stay the
+same, replaces it when they change, and deletes it when the split it now finds was already
+decided or nothing is left to split. The deleted row held no decision, and dismissing it
+instead would keep its clusters from being raised again. Detection covers the anime a
+scrape adds, a merge's survivor and both sides of a split, and the whole catalogue at boot,
+from the card's re-run button and when a dismissed split is resurfaced. Anything else that
+changes a stored anime's media or links runs none, so what it changes waits for the next of
+those.
 
 **The delete detectors skip a *live* decision only** — `pending` or `dismissed`.
 An applied row is an audit record that nothing in the API or the UI can clear, so

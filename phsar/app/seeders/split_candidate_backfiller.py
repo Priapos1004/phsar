@@ -2,9 +2,7 @@
 chains under one row (the BNHA→Vigilante / Toaru Index→Railgun shape).
 
 Two entry points:
-- `detect_split_candidates_for_anime` — per-anime helper called from
-  inside relation_backfiller's existing SAVEPOINT loop so reclassify +
-  split-detect commit atomically per row.
+- `detect_split_candidates_for_anime` — one anime, loaded by the caller.
 - `backfill_split_candidates` — standalone seeder that walks every
   Anime in the catalog. Used by lifespan + the admin re-trigger
   endpoint. Caller commits.
@@ -38,56 +36,56 @@ split_candidate_dao = SplitCandidateDAO()
 class SplitBackfillSummary(TypedDict):
     anime_scanned: int
     candidates_inserted: int
-    candidates_unchanged: int
 
 
-async def detect_split_candidates_for_anime(
-    db: AsyncSession, anime: Anime, detected_by: str,
-) -> bool:
-    """Run find_disjoint_franchises against the anime's current graph
-    state and upsert a SplitCandidate if disjoint chains are detected.
-    Returns True if a row was inserted or superseded; False if the
-    payload matches an already-pending row (idempotent re-detect) OR no
-    contamination was found.
-
-    Requires `anime.media` + each media's `relation_edges` sidecar to be
-    loaded by the caller (typical pattern is selectinload during the
-    enclosing query). Caller commits.
-    """
+def _clusters_of(anime: Anime) -> list[dict]:
+    """The disjoint chains to split off the anime in its current graph state,
+    as SplitCandidate stores them. Empty when there is nothing to split."""
     if not anime.media:
-        return False
+        return []
 
     graph, edges = build_classifier_graph(anime.media)
     _, anchor = classify_anime_relations(graph, edges)
     if anchor is None:
-        return False
+        return []
 
-    franchises = find_disjoint_franchises(graph, edges, anchor)
-    if not franchises:
-        return False
-
-    # Re-shape edge tuples to lists so the JSONB roundtrip is stable
-    # (tuples serialize as arrays, deserialize as lists — pre-flattening
-    # makes the upsert_pending signature compare deterministic).
-    payload = [
+    # Edges as lists, the way JSONB reads them back, so refreshing a pending
+    # row that hasn't changed usually writes nothing.
+    return [
         {
             "member_mal_ids": list(f["member_mal_ids"]),
             "substance_member_mal_ids": list(f["substance_member_mal_ids"]),
             "suggested_anchor_mal_id": f["suggested_anchor_mal_id"],
             "bridge_edges": [list(e) for e in f["bridge_edges"]],
         }
-        for f in franchises
+        for f in find_disjoint_franchises(graph, edges, anchor)
     ]
-    return await split_candidate_dao.upsert_pending(
-        db, anime_id=anime.id, clusters=payload, detected_by=detected_by,
-    )
+
+
+async def detect_split_candidates_for_anime(
+    db: AsyncSession, anime: Anime, detected_by: str,
+) -> None:
+    """Bring the anime's pending SplitCandidate in line with its current graph
+    state.
+
+    Requires `anime.media` + each media's `relation_edges` sidecar to be
+    loaded by the caller (typical pattern is selectinload during the
+    enclosing query). Caller commits.
+    """
+    if clusters := _clusters_of(anime):
+        await split_candidate_dao.upsert_pending(
+            db, anime_id=anime.id, clusters=clusters, detected_by=detected_by,
+        )
+    else:
+        await split_candidate_dao.withdraw_pending(db, [anime.id])
 
 
 async def backfill_split_candidates(
     db: AsyncSession, anime_ids: set[int] | None = None,
 ) -> SplitBackfillSummary:
-    """Walk every Anime (or `anime_ids` subset) and emit SplitCandidates
-    for any that contain disjoint substance-passing main chains.
+    """Walk every Anime (or `anime_ids` subset), emit SplitCandidates for any
+    that contain disjoint substance-passing main chains, and withdraw the
+    pending ones of the rest.
 
     Used at lifespan startup (after relation_backfiller lands TERMINAL
     sidecars) and by the admin re-trigger endpoint. Pure structural
@@ -104,23 +102,25 @@ async def backfill_split_candidates(
     all_anime = (await db.execute(stmt)).scalars().all()
 
     inserted = 0
-    unchanged = 0
+    nothing_to_split = []
     for anime in all_anime:
-        if await detect_split_candidates_for_anime(
-            db, anime, detected_by="backfill",
+        clusters = _clusters_of(anime)
+        if not clusters:
+            nothing_to_split.append(anime.id)
+        elif await split_candidate_dao.upsert_pending(
+            db, anime_id=anime.id, clusters=clusters, detected_by="backfill",
         ):
             inserted += 1
-        else:
-            unchanged += 1
+    # At once: a statement per anime takes seconds over the whole catalogue.
+    withdrawn = await split_candidate_dao.withdraw_pending(db, nothing_to_split)
 
-    if inserted:
+    if inserted or withdrawn:
         logger.info(
-            "Split-candidate backfill: %d anime scanned, %d new/updated candidates",
-            len(all_anime), inserted,
+            "Split-candidate backfill: %d anime scanned, %d new candidates, %d withdrawn",
+            len(all_anime), inserted, withdrawn,
         )
 
     return {
         "anime_scanned": len(all_anime),
         "candidates_inserted": inserted,
-        "candidates_unchanged": unchanged,
     }

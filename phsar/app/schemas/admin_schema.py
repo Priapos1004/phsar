@@ -214,7 +214,7 @@ class SplitResult(BaseModel):
 
 class SplitBackfillResult(BaseModel):
     """Returned by the manual re-detect trigger for SplitCandidates.
-    `inserted` counts new or updated rows; idempotent on no-change reruns."""
+    `inserted` counts new rows; idempotent on no-change reruns."""
     inserted: int
 
 

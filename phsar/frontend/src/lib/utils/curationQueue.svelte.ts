@@ -91,8 +91,8 @@ export class CurationQueue<T extends { uuid: string }> {
 			return answer;
 		} catch (err) {
 			const { status, detail } = err instanceof ApiError ? err : { status: 0, detail: `Failed to ${verb}` };
-			// The list can be out of date: the row was withdrawn (404), or decided or superseded
-			// elsewhere (one of the reasons for a 409).
+			// The list can be out of date: the row is gone (404), or was decided elsewhere (one of
+			// the reasons for a 409).
 			if (status === 404 || status === 409) bumpCurationRefresh();
 			this.error = status === 404 ? 'That candidate is no longer pending.' : detail;
 			return null;

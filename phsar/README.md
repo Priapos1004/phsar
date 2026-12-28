@@ -947,7 +947,6 @@ erDiagram
         float similarity_score
         varchar(32) detected_by
         mergecandidatestatus status
-        varchar notes
     }
     rating_search {
         integer id PK
@@ -1028,7 +1027,6 @@ erDiagram
         jsonb clusters
         splitcandidatestatus status
         varchar(32) detected_by
-        varchar notes
     }
     studio {
         integer id PK

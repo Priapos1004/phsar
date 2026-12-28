@@ -44,7 +44,6 @@ class MergeCandidate(BaseModel):
         nullable=False,
         default=MergeCandidateStatus.pending,
     )
-    notes: Mapped[str | None] = mapped_column(String, nullable=True)
 
     anime_a: Mapped["Anime"] = relationship("Anime", foreign_keys=[anime_a_id], lazy="raise")
     anime_b: Mapped["Anime"] = relationship("Anime", foreign_keys=[anime_b_id], lazy="raise")

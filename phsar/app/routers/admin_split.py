@@ -1,10 +1,9 @@
 """Admin split-candidate review endpoints.
 
 Powered by find_disjoint_franchises (in app/services/relation_classifier.py)
-and the SplitCandidate row queue. Detection runs at three call sites
-(scrape, relation-backfiller's per-anime loop, merge survivor);
-admins use these endpoints to triage the flagged anime — execute the
-split or dismiss.
+and the SplitCandidate row queue (docs/features/curation.md says when
+detection runs). Admins use these endpoints to triage the flagged
+anime — execute the split or dismiss.
 
 Mounted under `/admin` by the parent router. Router-level admin dep so
 each handler doesn't repeat `Depends(require_admin)`.

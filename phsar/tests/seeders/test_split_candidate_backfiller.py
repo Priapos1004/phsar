@@ -18,13 +18,17 @@ classifier anchors on the offshoot, finds one connected chain, and flags nothing
 a green test asserting zero.
 """
 
+import pytest
 from sqlalchemy import select
 
 from app.models.anime import Anime
 from app.models.media import Media, RelationType
 from app.models.media_relation_edges import MediaRelationEdges
 from app.models.split_candidate import SplitCandidate, SplitCandidateStatus
-from app.seeders.split_candidate_backfiller import backfill_split_candidates
+from app.seeders.split_candidate_backfiller import (
+    backfill_split_candidates,
+    detect_split_candidates_for_anime,
+)
 from tests._helpers import media_kwargs
 
 
@@ -96,6 +100,25 @@ async def test_backfill_is_idempotent(db_session):
     # caller runs on every boot.
     assert second["candidates_inserted"] == 0
     assert len(await _candidates_for(db_session, source.id)) == 1
+
+
+@pytest.mark.parametrize("detect", [
+    lambda db, anime: backfill_split_candidates(db, anime_ids={anime.id}),
+    lambda db, anime: detect_split_candidates_for_anime(db, anime, detected_by="merge_survivor"),
+], ids=["catalogue", "one-anime"])
+async def test_a_pending_split_goes_when_nothing_is_left_to_split(db_session, detect):
+    """MAL linked the offshoot into the main chain since it was flagged."""
+    source = await _contaminated_anime(db_session, base=-82499)
+    await backfill_split_candidates(db_session, anime_ids={source.id})
+    anchor = (await db_session.scalars(
+        select(MediaRelationEdges).join(Media, Media.id == MediaRelationEdges.media_id).where(Media.mal_id == -82499)
+    )).one()
+    anchor.edges = [[-82498, "sequel"]]
+    await db_session.flush()
+
+    await detect(db_session, source)
+
+    assert await _candidates_for(db_session, source.id) == []
 
 
 async def test_backfill_leaves_a_clean_anime_alone(db_session):

@@ -114,10 +114,7 @@ async def _post_yield_backfills() -> None:
             # Split-detection runs LAST so it sees the rewritten relation
             # types from relation_backfiller AND any merges resolved by
             # backfill_merge_candidates collapsed pairs (which removes
-            # would-be duplicate split-candidates). When the per-anime
-            # hook inside relation_backfiller already covered every row,
-            # this is a no-op pass — upsert_pending is idempotent on
-            # identical cluster payloads.
+            # would-be duplicate split-candidates).
             await backfill_split_candidates(session)
             await session.commit()
     except asyncio.CancelledError:

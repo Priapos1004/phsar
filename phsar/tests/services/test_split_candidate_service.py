@@ -85,6 +85,14 @@ async def _make_bnha_with_vigilante_candidate(db_session):
     return bnha, [bnha_s1, vig_s1, vig_s2], candidate.uuid
 
 
+async def _splits_of(db_session, anime):
+    """Every candidate of the anime, as its status and its first cluster's mal_ids."""
+    rows = await db_session.execute(
+        select(SplitCandidate.status, SplitCandidate.clusters).where(SplitCandidate.anime_id == anime.id)
+    )
+    return sorted((status, sorted(clusters[0]["member_mal_ids"])) for status, clusters in rows.tuples())
+
+
 @pytest.mark.asyncio
 async def test_execute_split_creates_new_anime_and_reparents_media(db_session):
     """Splitting the Vigilante cluster: a new Anime row appears for
@@ -196,20 +204,74 @@ async def test_dismiss_is_sticky_against_re_detection(db_session):
     assert pending_count == []
 
 
-async def test_a_changed_split_supersedes_the_one_still_pending(db_session):
-    bnha, _, older_uuid = await _make_bnha_with_vigilante_candidate(db_session)
+async def test_a_changed_split_replaces_the_one_still_pending(db_session):
+    """Nobody decided on the replaced one, so its clusters can be raised again."""
+    bnha, _, _ = await _make_bnha_with_vigilante_candidate(db_session)
+    first, changed = [960593, 961942], [960593, 961942, 961943]
 
-    assert await SplitCandidateDAO().upsert_pending(
-        db_session, bnha.id, [split_cluster(960593, [960593, 961942, 961943])], detected_by="scrape",
+    for members in (changed, first):
+        assert await SplitCandidateDAO().upsert_pending(
+            db_session, bnha.id, [split_cluster(960593, members)], detected_by="scrape",
+        )
+        assert await _splits_of(db_session, bnha) == [(SplitCandidateStatus.pending, members)]
+
+
+async def test_a_pending_split_takes_the_anchor_detection_now_picks(db_session):
+    """With the old one, executing it fails as stale and asks for the detection that just ran."""
+    bnha, _, candidate_uuid = await _make_bnha_with_vigilante_candidate(db_session)
+
+    assert not await SplitCandidateDAO().upsert_pending(
+        db_session, bnha.id, [split_cluster(961942, [960593, 961942])], detected_by="scrape",
     )
 
-    rows = (await db_session.execute(
-        select(SplitCandidate.uuid, SplitCandidate.status, SplitCandidate.notes)
-        .where(SplitCandidate.anime_id == bnha.id)
-    )).tuples().all()
-    assert len(rows) == 2
-    assert [(uuid, notes) for uuid, status, notes in rows if status == SplitCandidateStatus.dismissed] == [
-        (older_uuid, "[auto-superseded]"),
+    [(uuid, clusters)] = (await db_session.execute(
+        select(SplitCandidate.uuid, SplitCandidate.clusters).where(SplitCandidate.anime_id == bnha.id)
+    )).tuples()
+    assert (uuid, clusters[0]["suggested_anchor_mal_id"]) == (candidate_uuid, 961942)
+
+
+async def test_a_pending_split_goes_when_detection_finds_one_already_decided(db_session):
+    bnha, _, candidate_uuid = await _make_bnha_with_vigilante_candidate(db_session)
+    decided, changed = [960593, 961942], [960593, 961942, 961943]
+    await dismiss(db_session, candidate_uuid)
+
+    async def detects(members):
+        return await SplitCandidateDAO().upsert_pending(
+            db_session, bnha.id, [split_cluster(960593, members)], detected_by="scrape",
+        )
+
+    assert await detects(changed)
+    assert not await detects(changed)
+    assert await _splits_of(db_session, bnha) == [
+        (SplitCandidateStatus.dismissed, decided), (SplitCandidateStatus.pending, changed),
+    ]
+    assert not await detects(decided)
+    assert await _splits_of(db_session, bnha) == [(SplitCandidateStatus.dismissed, decided)]
+
+
+async def test_a_split_that_leaves_another_behind_keeps_its_own_row(db_session):
+    """Detection runs on the source again within the split and raises what is left there. The split's
+    own candidate is the record of what was done, so it must not be the one replaced."""
+    bnha, _, candidate_uuid = await _make_bnha_with_vigilante_candidate(db_session)
+    others = [
+        Media(**media_kwargs(
+            bnha.id, mal_id, title=f"Other {mal_id}",
+            relation_type=RelationType.SideStory, episodes=13, duration_seconds=1440,
+        ))
+        for mal_id in (962001, 962002)
+    ]
+    db_session.add_all(others)
+    await db_session.flush()
+    db_session.add_all([
+        MediaRelationEdges(media_id=others[0].id, edges=[[931964, "parent_story"], [962002, "sequel"]]),
+        MediaRelationEdges(media_id=others[1].id, edges=[[962001, "prequel"]]),
+    ])
+    await db_session.flush()
+
+    await execute_split(db_session, candidate_uuid)
+
+    assert await _splits_of(db_session, bnha) == [
+        (SplitCandidateStatus.pending, [962001, 962002]), (SplitCandidateStatus.split, [960593, 961942]),
     ]
 
 

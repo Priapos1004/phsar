@@ -9,8 +9,7 @@ franchises.
 `services/merge_detection_service.py`, `services/merge_candidate_service.py`,
 `services/split_candidate_service.py` (admin queues).
 
-Three passes run at three sites: on scrape, on merge (over the consolidated set),
-and in the relation backfiller (per catalogue row).
+When pass 3 runs is in [curation](curation.md#the-shared-lifecycle).
 
 ## Pass 1 — capture
 

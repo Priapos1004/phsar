@@ -10,12 +10,12 @@ from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnExpressionArgument, func, select
+from sqlalchemy import ColumnExpressionArgument, delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.daos.base_dao import BaseDAO, recency_order
+from app.daos.base_dao import BaseDAO, recency_order, rows_affected
 from app.models.anime import Anime
 from app.models.media import Media
 from app.models.media_studio import MediaStudio
@@ -25,12 +25,9 @@ type ClusterSignature = list[list[int]]
 
 
 def cluster_signature(clusters: Iterable[Mapping[str, Any]]) -> ClusterSignature:
-    """Sorted-cluster-mal_id-lists as the natural key for idempotent
-    detection. If a re-run produces the same clusters (same anime, same
-    mal_ids per cluster), the existing pending row stands — no
-    duplicate. If the payload changes (new media absorbed into the
-    contaminated row since last detection), it's a different signature
-    and the caller decides whether to supersede.
+    """The natural key that makes detection idempotent: each cluster's member
+    mal_ids, sorted. What a same or a changed one does to a pending row: "A
+    pending split follows the catalogue" in docs/features/curation.md.
     """
     return sorted(sorted(c["member_mal_ids"]) for c in clusters)
 
@@ -113,39 +110,23 @@ class SplitCandidateDAO(BaseDAO[SplitCandidate]):
         clusters: list[dict],
         detected_by: str,
     ) -> bool:
-        """Insert a pending split_candidate for `anime_id`, OR supersede
-        an existing one if its cluster signature has changed.
-
-        Returns True if a row was inserted or superseded; False if a
-        prior candidate with this exact cluster signature already exists,
-        whatever its status — admin's previous decision sticks and
-        re-detection is a no-op (the common case after a sweep or a
-        backfill pass).
-
-        Supersede semantics: dismissing the old pending row and inserting
-        a new one preserves admin's prior decisions on other anime (the
-        dismissed status survives) while ensuring the live queue always
-        reflects the latest detection. Two pending rows for the same
-        anime should never coexist — the index `ix_split_candidates_pending`
-        scans the pending partition only, but enforcing one-pending-per-
-        anime via DAO logic avoids needing a partial-unique-constraint
-        migration (PostgreSQL doesn't make those cheap in Alembic).
+        """Make `clusters` the anime's one pending split, unless the admin already
+        decided on it: that sticks, and a pending row with other clusters goes
+        all the same. Returns True if a row was inserted.
         """
-        # See "A dismissal is sticky" in docs/features/curation.md.
-        already_raised = await self.signatures_by_anime(db, [anime_id])
-        if cluster_signature(clusters) in already_raised[anime_id]:
-            return False
-
-        # Different signature than any historical row: this is genuinely new
-        # contamination. Supersede the currently-pending row (if any) so
-        # the queue surfaces only the latest shape.
-        existing_pending = await self.get_by_field(
+        signature = cluster_signature(clusters)
+        pending = await self.get_by_field(
             db, anime_id=anime_id, status=SplitCandidateStatus.pending
         )
-        if existing_pending is not None:
-            existing_pending.status = SplitCandidateStatus.dismissed
-            existing_pending.notes = "[auto-superseded]"
-            await db.flush()
+        if pending is not None:
+            if cluster_signature(pending.clusters) == signature:
+                # The anchor or the bridges can change under the same members.
+                pending.clusters = clusters
+                return False
+            await self.withdraw_pending(db, [anime_id])
+        # See "A dismissal is sticky" in docs/features/curation.md.
+        if signature in (await self.signatures_by_anime(db, [anime_id]))[anime_id]:
+            return False
 
         stmt = pg_insert(SplitCandidate).values(
             anime_id=anime_id,
@@ -155,6 +136,19 @@ class SplitCandidateDAO(BaseDAO[SplitCandidate]):
         )
         await db.execute(stmt)
         return True
+
+    async def withdraw_pending(self, db: AsyncSession, anime_ids: Collection[int]) -> int:
+        """Delete these anime's pending rows, because detection no longer finds
+        their splits, and return how many went. Why not dismiss them: "A pending
+        split follows the catalogue" in docs/features/curation.md. A row an admin
+        is just deciding is safe, as in `DeleteCandidateDAO.withdraw_outdated`.
+        """
+        return rows_affected(await db.execute(
+            delete(SplitCandidate).where(
+                SplitCandidate.anime_id.in_(anime_ids),
+                SplitCandidate.status == SplitCandidateStatus.pending,
+            )
+        ))
 
     async def signatures_by_anime(
         self, db: AsyncSession, anime_ids: Collection[int]
