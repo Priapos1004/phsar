@@ -36,6 +36,7 @@ from app.services.anime_relation_service import (
     reclassify_anime,
 )
 from app.services.anime_summary import summarize_anime
+from app.services.delete_candidate_service import detect_low_signal_candidates
 from app.services.merge_detection_service import detect_merge_candidates
 from app.services.spoiler_service import refresh_spoiler_cache_for_anime_ids
 
@@ -109,9 +110,11 @@ async def _ensure_pending(db: AsyncSession, uuid: UUID) -> MergeCandidate:
 
 
 async def dismiss(db: AsyncSession, uuid: UUID) -> None:
-    """Mark a candidate as reviewed-but-not-merged. No DB mutation otherwise."""
+    """Mark a candidate as reviewed-but-not-merged. The catalogue stays as it is, but a
+    low-signal entry the pair kept out of the delete queue goes there now."""
     candidate = await _ensure_pending(db, uuid)
     candidate.status = MergeCandidateStatus.dismissed
+    await detect_low_signal_candidates(db)
     await db.commit()
 
 
@@ -187,12 +190,10 @@ async def merge(
     its media re-parented onto the survivor.
 
     Cascade kills the candidate row + every other pending candidate that
-    referenced the deleted anime on either side. Re-detection runs against
-    the survivor afterwards: if the merged-in media surfaces a fresh
-    similarity against some third anime that wasn't flagged before, it
-    gets pushed into the queue for admin review (e.g. A-B and B-C were
-    pending; merging A-B should re-evaluate A-C). Spoiler cache is
-    recomputed scoped to the survivor (frontiers run per-anime, and B's
+    referenced the deleted anime on either side. Re-detection runs
+    afterwards: for merges against the survivor, and for the delete queue,
+    where the cascade can free an entry that a pair with B held back.
+    Spoiler cache is recomputed scoped to the survivor (frontiers run per-anime, and B's
     media are now under A so that one anime covers every moved row).
 
     Fail-loud on shared mal_ids: per-design assumption is that Media.mal_id
@@ -265,8 +266,10 @@ async def merge(
     if anime_a is not None:
         # Re-run detection against the survivor: B's old pairs are gone, but
         # B's media is now under A and may match against a third anime that
-        # didn't trigger before. seen_pairs short-circuits anything admin
-        # already decided, so this only adds genuinely new candidates.
+        # didn't trigger before (A-B and B-C were pending: is A-C one now?).
+        # seen_pairs short-circuits anything admin already decided, so this only
+        # adds genuinely new candidates. A dismissed B-C can come back as A-C on
+        # purpose: docs/features/relations.md, "Executing a merge or split".
         #
         # Use SAVEPOINT instead of session.rollback(): a rollback would
         # expire `anime_a`, and the `str(anime_a.uuid)` return line below
@@ -274,6 +277,7 @@ async def merge(
         try:
             async with db.begin_nested():
                 await detect_merge_candidates(db, new_anime_ids=[anime_a.id])
+                await detect_low_signal_candidates(db)
             await db.commit()
         except Exception:
             logger.exception("Post-merge re-detection failed; merge itself succeeded")

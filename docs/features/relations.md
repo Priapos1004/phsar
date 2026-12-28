@@ -137,15 +137,15 @@ cross-anime edges. The allowlist is shared with the classifier's alt-chain edge
 set, since both ask "does MAL say these belong together?". Extend with care.
 
 `detect_merge_candidates` runs the title signals itself via `_flag_if_similar`,
-and takes the relation-link signal as `cross_link_pairs` computed outside it by
-`find_cross_anime_relation_pairs`. Scopes differ per call site: on save, the new
-anime; on sweep, the cross-link query widens to every sidecar-touched anime —
-a refresh alone rewrites sidecars and can surface a fresh pair — while detection
-stays on the narrower probe-attached set. Callers that pass no `cross_link_pairs`
-(the post-merge and post-split re-runs) get title signals only; backfill is the
-mirror case, running its own whole-catalogue `_flag_if_similar` pass and then
-calling `detect_merge_candidates` with an empty `new_anime_ids`, which makes that
-call relation-link only.
+and looks the relation links up through `find_cross_anime_relation_pairs`, both for
+the anime it is given: the new ones on save, the survivor after a merge, the
+split-off ones after a split. A caller whose two scopes differ passes its own
+`cross_link_pairs` instead. On sweep, the cross-link query widens to every
+sidecar-touched anime — a refresh alone rewrites sidecars and can surface a fresh
+pair — while detection stays on the narrower probe-attached set. Backfill runs its
+own whole-catalogue `_flag_if_similar` pass and then calls
+`detect_merge_candidates` with an empty `new_anime_ids`, which makes that call
+relation-link only.
 
 A `seen_pairs` pre-fetch short-circuits already-flagged and admin-resolved pairs
 before any signal is computed — the pair-shaped instance of the skip-set every
@@ -164,7 +164,9 @@ flips), so the admin sees the consequence before clicking merge rather than afte
 **Merge** re-parents B's media onto A, deletes B, reclassifies the
 consolidated set, re-runs detection against the survivor, and recomputes the
 spoiler cache. The delete is explicit; the cascade on
-`merge_candidates.anime_b_id` is what clears the candidate rows pointing at B.
+`merge_candidates.anime_b_id` is what clears the candidate rows pointing at B. That
+takes a dismissed B–C along, so the pair can come back as A–C: a new question, since
+A–C can be the merge a split depends on.
 `keep_uuid` swaps which side survives — the DB invariant
 `anime_a_id < anime_b_id` is unchanged, A/B is presentation only. A shared
 `Media.mal_id` between the two sides **fails loud**: a global unique violation
@@ -176,13 +178,16 @@ per cluster, re-parents media by FK assignment, expires the source's cached
 collection, reclassifies both sides, then re-runs split *and* merge detection on
 the results — a freshly-split franchise may match an existing parallel row.
 
+Both end by updating the [delete queue](curation.md#the-delete-queue).
+
 **A merge can be the way to a split.** When one season of a spin-off sits in its parent's
 row and the rest have a row of their own, no split can come up: the parent's row holds too
 little of the series, and the other row holds nothing else. Merging the two brings the
 seasons together, and the split it raises moves them out as one series. Dismissing the pair
 instead leaves that season stranded, since [a dismissal is
-sticky](curation.md#the-shared-lifecycle). After the split, halves with similar titles can come
-back as a merge candidate on a title signal.
+sticky](curation.md#the-shared-lifecycle). After the split, the halves can come back as a merge
+candidate, by similar titles or where MAL calls an entry of one an `alternative_version` of the
+other's.
 
 **Rating safety**: media UUIDs are stable across re-parenting, so every
 `Ratings.media_id` stays attached to the same media. Only the anime aggregation

@@ -627,6 +627,9 @@ async def test_user_scrape_attaches_orphan_graph_to_existing_parent(
     )
     refresh = AsyncMock()
     monkeypatch.setattr("app.services.scrape_dispatcher.refresh_spoiler_cache_for_anime_ids", refresh)
+    # It covers the whole catalogue, and this session commits for real.
+    detect_low_signal = AsyncMock()
+    monkeypatch.setattr("app.services.delete_candidate_service.detect_low_signal_candidates", detect_low_signal)
     monkeypatch.setattr(
         "app.services.scrape_dispatcher.ProgressReporter", NoopProgressReporter,
     )
@@ -646,6 +649,8 @@ async def test_user_scrape_attaches_orphan_graph_to_existing_parent(
     assert summary["attached_count"] == 1
     # Without it, `hide` leaves the new media out of everyone's search.
     refresh.assert_awaited_once_with(session, {parent_anime_id})
+    # An entry that was proposed for deletion as standalone isn't any more.
+    detect_low_signal.assert_awaited_once_with(session)
 
 
 @pytest.mark.asyncio

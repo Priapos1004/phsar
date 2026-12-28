@@ -13,7 +13,13 @@ from app.schemas.media_schema import MediaUnconnected
 from app.schemas.search_schema import SearchResultDB
 from app.services.save_service import save_search_results
 from app.services.spoiler_service import get_visible_media_ids
-from tests._helpers import make_user, media_kwargs, split_cluster
+from tests._helpers import (
+    low_signal_columns,
+    make_user,
+    media_kwargs,
+    queued_for_deletion,
+    split_cluster,
+)
 
 
 def _media(mal_id: int, title: str, relation: RelationType) -> MediaUnconnected:
@@ -181,3 +187,16 @@ async def test_a_new_anime_reaches_an_existing_users_spoiler_cache(db_session):
 
     media_id = (await db_session.execute(select(Media.id).where(Media.mal_id == 900_042))).scalar_one()
     assert media_id in await get_visible_media_ids(db_session, user.id)
+
+
+async def test_a_save_updates_the_delete_queue(db_session):
+    """An old entry nobody voted on is proposed by the scrape that adds it. One that MAL links to
+    another anime waits for that merge, and so does the entry it is linked to, which was already
+    proposed: the merge pair has to exist before the low-signal pass runs."""
+    await save_search_results(db_session, [_single(900_050, **low_signal_columns())])
+    assert set(await queued_for_deletion(db_session, [900_050])) == {900_050}
+
+    sequel = _single(900_051, **low_signal_columns())
+    sequel.edges = [(900_051, 900_050, "prequel")]
+    await save_search_results(db_session, [sequel])
+    assert await queued_for_deletion(db_session, [900_050, 900_051]) == {}

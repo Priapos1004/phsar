@@ -1,19 +1,28 @@
 from collections.abc import Collection, Sequence
 from uuid import UUID
 
-from sqlalchemy import ColumnExpressionArgument, func, select, text
+from sqlalchemy import (
+    ColumnElement,
+    ColumnExpressionArgument,
+    delete,
+    func,
+    select,
+    text,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.daos.base_dao import recency_order
+from app.daos.base_dao import recency_order, rows_affected
 from app.daos.base_mal_id_dao import MalIdDAO
 from app.models.delete_candidate import (
+    DETECTED_BY_LOW_SIGNAL,
     LIVE_DECISION_STATUSES,
     DeleteCandidate,
     DeleteCandidateStatus,
 )
 from app.models.media import AIRING_STATUS_FINISHED_AIRING, Media
+from app.models.merge_candidate import MergeCandidate, MergeCandidateStatus
 from app.models.ratings import Ratings
 from app.models.watchlist import Watchlist
 
@@ -72,6 +81,43 @@ def awaiting_review_mal_ids():
     it is a scrape-side `gone_upstream` flag, not a broader read of this table.
     """
     return _mal_ids_with_status((DeleteCandidateStatus.pending,))
+
+
+def _low_signal_rule() -> list[ColumnElement[bool]]:
+    """What makes a media low-signal, as conditions on `Media`. One list for raising
+    a candidate and for withdrawing it, so a pass never leaves a row in the queue that
+    it wouldn't raise.
+
+    Why each condition is there: docs/features/curation.md, "The delete queue". Only here:
+    `Finished Airing` excludes the far larger not-yet-aired cohort, which has no score for
+    the obvious reason and would swamp the queue, and both id columns of a merge candidate
+    are NOT NULL, so `NOT IN` carries no null trap.
+    """
+    solo = (
+        select(Media.anime_id)
+        .group_by(Media.anime_id)
+        .having(func.count(Media.id) == 1)
+        .scalar_subquery()
+    )
+    pending_merge = MergeCandidate.status == MergeCandidateStatus.pending
+    merging = (
+        select(MergeCandidate.anime_a_id).where(pending_merge)
+        .union_all(select(MergeCandidate.anime_b_id).where(pending_merge))
+    )
+    return [
+        Media.anime_id.in_(solo),
+        Media.anime_id.not_in(merging),
+        Media.score.is_(None),
+        Media.scored_by < LOW_SIGNAL_MAX_SCORED_BY,
+        Media.airing_status == AIRING_STATUS_FINISHED_AIRING,
+        # Bound, not interpolated: the constant is module-scope today, so
+        # an f-string is safe today and stops being safe the moment it
+        # comes from anywhere else.
+        Media.premiere_day
+        < func.now() - text("make_interval(years => :min_age_years)").bindparams(
+            min_age_years=LOW_SIGNAL_MIN_AGE_YEARS
+        ),
+    ]
 
 
 class DeleteCandidateDAO(MalIdDAO[DeleteCandidate]):
@@ -256,53 +302,47 @@ class DeleteCandidateDAO(MalIdDAO[DeleteCandidate]):
         return dict((await db.execute(stmt)).tuples().all())
 
     async def select_low_signal_media(self, db: AsyncSession) -> list[Media]:
-        """Standalone entries that never gained MAL traction — the `low_signal`
-        detector's input.
+        """The media `_low_signal_rule` describes — the `low_signal` detector's
+        input.
 
-        "Standalone" is the gate that matters, and it is why this is not simply
-        "every media with no score". Plenty of legitimate franchises carry an
-        unrated OVA or special; those are side-entries of something real and
-        must not be flagged. An anime whose ONLY media never drew votes is the
-        seasonal sweep having picked up noise.
-
-        `Finished Airing` excludes the far larger not-yet-aired cohort, which has
-        no score for the obvious reason and would swamp the queue.
-
-        The age floor is what stops the pass reading "too new to have votes" as
-        "nobody wants this" — see `LOW_SIGNAL_MIN_AGE_YEARS`. An **undated**
-        media falls out with it (docs/features/curation.md). Same shape as the
-        sweep's long-tail window, where an undated media also lands on the
-        conservative side of the CASE.
-
-        Already-seen mal_ids are excluded by a NOT EXISTS against
+        Already-seen mal_ids are excluded by a subquery against
         `delete_candidates` rather than a bind list of ids fetched up front: the
         set of resolved candidates only grows, and passing it as `NOT IN` would
         grow the statement's parameter list with it forever.
         """
-        solo = (
-            select(Media.anime_id)
-            .group_by(Media.anime_id)
-            .having(func.count(Media.id) == 1)
-            .scalar_subquery()
-        )
-        already_seen = Media.mal_id.in_(live_decision_mal_ids())
         stmt = (
             select(Media)
-            .where(
-                Media.anime_id.in_(solo),
-                Media.score.is_(None),
-                Media.scored_by < LOW_SIGNAL_MAX_SCORED_BY,
-                Media.airing_status == AIRING_STATUS_FINISHED_AIRING,
-                # Bound, not interpolated: the constant is module-scope today, so
-                # an f-string is safe today and stops being safe the moment it
-                # comes from anywhere else.
-                Media.premiere_day
-                < func.now() - text("make_interval(years => :min_age_years)").bindparams(
-                    min_age_years=LOW_SIGNAL_MIN_AGE_YEARS
-                ),
-                ~already_seen,
-            )
+            .where(*_low_signal_rule(), ~Media.mal_id.in_(live_decision_mal_ids()))
             .order_by(Media.scored_by.asc(), Media.id.asc())
         )
         result = await db.execute(stmt)
         return list(result.scalars().all())
+
+    async def withdraw_outdated(self, db: AsyncSession) -> int:
+        """Delete the pending `low_signal` rows whose media `_low_signal_rule` no longer
+        describes, and return how many went.
+
+        `NOT EXISTS` on `media_id`, never `NOT IN`: a row whose media is already gone
+        holds NULL there, which `NOT IN` would keep.
+
+        An admin resolving one of these rows holds its lock, so this waits for them, and
+        the status condition then leaves the decided row alone.
+        """
+        still_fits = select(Media.id).where(
+            Media.id == DeleteCandidate.media_id, *_low_signal_rule()
+        )
+        return await self._withdraw_low_signal(db, ~still_fits.exists())
+
+    async def withdraw_low_signal(self, db: AsyncSession, mal_id: int) -> None:
+        """Delete this mal_id's pending `low_signal` row, if there is one."""
+        await self._withdraw_low_signal(db, DeleteCandidate.mal_id == mal_id)
+
+    async def _withdraw_low_signal(self, db: AsyncSession, condition: ColumnElement[bool]) -> int:
+        """Only ever pending rows."""
+        return rows_affected(await db.execute(
+            delete(DeleteCandidate).where(
+                DeleteCandidate.status == DeleteCandidateStatus.pending,
+                DeleteCandidate.detected_by == DETECTED_BY_LOW_SIGNAL,
+                condition,
+            )
+        ))

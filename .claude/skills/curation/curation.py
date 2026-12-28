@@ -285,7 +285,8 @@ def apply(args: argparse.Namespace) -> None:
 def finish(args: argparse.Namespace) -> None:
     opening = args.out / "pre-curation.txt"
     if not opening.exists():
-        print("no closing backup: the pass only dismissed candidates")
+        print("no closing backup: this script merged, split or deleted nothing since the last one. "
+              "If the user did in the app, ask them to create a backup on the admin page.")
         return
     back_up(connect(args.api), "post-curation")
     print(f"to undo the whole pass, restore {opening.read_text()}")

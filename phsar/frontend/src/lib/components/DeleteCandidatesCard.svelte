@@ -14,7 +14,7 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Search from '@lucide/svelte/icons/search';
 	import TriangleExclamationPoint from '@lucide/svelte/icons/triangle-exclamation-point';
-	import { bumpCatalogueChanged, bumpCurationRefresh } from '#lib/stores/jobs.ts';
+	import { bumpCatalogueChanged, bumpCurationRefresh, curationRefresh, onBump } from '#lib/stores/jobs.ts';
 	import { buildDetailHref } from '#lib/utils/navigation.ts';
 	import { formatMediaType, formatShortDate, resolveTitle } from '#lib/utils/formatString.ts';
 	import { userSettings } from '#lib/stores/userSettings.ts';
@@ -53,6 +53,10 @@
 		loading = false;
 	});
 
+	// Merging, splitting or dismissing on the cards above can withdraw a row here or raise
+	// one, so every curation action reloads the list, this card's own included.
+	$effect(() => onBump(curationRefresh, () => void fetchCandidates()));
+
 	async function refreshCandidates() {
 		// Manual user-initiated refresh — clear the stale re-detect summary so
 		// it doesn't outlive the run that produced it.
@@ -60,15 +64,21 @@
 		await fetchCandidates();
 	}
 
+	// Two quick actions overlap their reloads, and the older answer still lists the row the
+	// second one decided, so only the latest one lands.
+	let fetchId = 0;
+
 	async function fetchCandidates() {
+		const thisFetch = ++fetchId;
 		refreshing = true;
 		error = '';
 		try {
-			candidates = await api.get<DeleteCandidateListItem[]>('/admin/delete-candidates');
+			const pending = await api.get<DeleteCandidateListItem[]>('/admin/delete-candidates');
+			if (thisFetch === fetchId) candidates = pending;
 		} catch (err) {
-			error = err instanceof ApiError ? err.detail : 'Failed to load delete candidates';
+			if (thisFetch === fetchId) error = err instanceof ApiError ? err.detail : 'Failed to load delete candidates';
 		} finally {
-			refreshing = false;
+			if (thisFetch === fetchId) refreshing = false;
 		}
 	}
 
@@ -82,8 +92,8 @@
 				result.inserted === 0
 					? 'No new candidates found.'
 					: `Flagged ${result.inserted} new candidate${result.inserted === 1 ? '' : 's'}.`;
-			await fetchCandidates();
-			if (result.inserted > 0) bumpCurationRefresh();
+			// Even with nothing new: the run also withdraws rows that no longer fit.
+			bumpCurationRefresh();
 		} catch (err) {
 			error = err instanceof ApiError ? err.detail : 'Failed to re-run detection';
 		} finally {
@@ -130,9 +140,6 @@
 				{ params: { uuid } },
 			);
 			removeUuid = null;
-			// Refetch rather than filtering locally: removing the last media of
-			// an anime deletes the anime, which can resolve sibling candidates.
-			await fetchCandidates();
 			bumpCurationRefresh();
 			bumpCatalogueChanged();
 		} catch (err) {
@@ -311,15 +318,12 @@
 			</div>
 		{/if}
 
-		<!-- onResurfaced refreshes rather than re-detecting: `/backfill` runs the
-		     low-signal pass only, so resurfacing a `sweep_404` decision would report
-		     "No new candidates found" and read as a failure. Resurfacing clears the
-		     dismissal; what brings the row back is the next detection to reach it. -->
+		<!-- No onResurfaced: the backend re-detects as it deletes the decision, and the
+		     section's bump reloads the list. -->
 		<DismissedDecisionsSection
 			kind="delete"
 			listUrl="/admin/delete-candidates/dismissed"
 			basePath="/admin/delete-candidates"
-			onResurfaced={refreshCandidates}
 		>
 			{#snippet row(item: DeleteCandidateListItem)}
 				<div class="min-w-0">

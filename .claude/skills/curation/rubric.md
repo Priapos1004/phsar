@@ -20,6 +20,8 @@ Two series that belong apart can still need the merge
   [what detection wants](../../../docs/features/relations.md#pass-3--split-detection) and
   [what was already decided](../../../docs/features/curation.md#the-shared-lifecycle). Where it
   would stay quiet, the merge leaves the spin-off inside the parent, so ask the user first.
+  If that is for want of a season MAL has and the catalogue lacks, ask them to scrape it and
+  merge it into the spin-off before the parent (Revelation in Qin's Moon).
 - **Flag a stranded season without a candidate too.** A row in `queue.md` can hold one season
   of another series whose rest isn't in the catalogue. Scraping that series raises the merge.
 
@@ -52,7 +54,7 @@ Taka no Tsume XX), so it is no reason to dismiss.
 - **Read what would stay.** Films or specials left behind that belong to the leaving chain
   speak against a split, unless they are minor.
 
-**Dismiss the merge candidate a title signal raises between the halves of a split**, as between My
+**Dismiss a merge candidate between the halves of a split**, whatever raised it, as between My
 Hero Academia and Vigilante: neither holds a season of the other any more.
 
 ## Delete: does it matter outside MAL?
@@ -63,7 +65,6 @@ A low vote count is why the entry is in the queue, so it is no evidence. Look it
 **Keep** when one of these holds:
 
 - **It belongs to a franchise**, including one MAL doesn't link: Pororo, Doraemon, GG Bond.
-  If a pending merge takes it into one, merge first and keep it.
 - **A series had a real run:** a national broadcaster, a big platform's own production, a later
   season, or a dozen or more full-length episodes.
 - **A film found an audience or recognition:** a box office of about 10M CNY or the local
@@ -98,3 +99,9 @@ Delete it after checking whether MAL replaced it with another entry; whether to 
 
 Cite the figure with its source, and write "nothing found" where there is none: a blocked page
 is not a zero.
+
+### Sources not to query
+
+| Source | Why |
+|---|---|
+| Jikan | It mirrors MAL, so it has nothing that the catalogue or the entry's MAL page lacks |

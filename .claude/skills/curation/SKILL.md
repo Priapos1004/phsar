@@ -20,9 +20,6 @@ credentials in `phsar/.env`.
 2. **Fetch** into a scratch directory of this pass's own; each fetch opens a `round-<n>` in it:
    `.venv/bin/python .claude/skills/curation/curation.py fetch --api <url> --out <dir>`.
    It only reads, and it refuses while a job is unfinished.
-   - **After a season was added,** ask the user to re-run detection on the delete card
-     ([why](../../../docs/features/curation.md#the-delete-queue)) once its scrapes have ended,
-     which a fetch that isn't refused shows, then fetch again.
    - **If nothing is pending,** say so and stop on the first fetch; on a later one go to step 7.
    - A pasted queue names the same candidates; the fetched one also has their entries, ratings
      and native titles.
@@ -60,13 +57,10 @@ credentials in `phsar/.env`.
 6. **Go again from step 2** until only what the user kept for themselves is pending. A split the
    user agreed to as part of a merge to split goes ahead when exactly the entries named in the
    table would leave. Any other new candidate goes through step 4.
-   - **A merge skipped as "no longer pending"** lost one side to an earlier merge. Ask the user to
-     re-run detection on the merge card before the next fetch
-     ([why](../../../docs/features/relations.md#merge-detection)).
    - **A candidate skipped twice for the same reason** leaves the loop: report it with the app's
      message.
 7. **Finish** with the same command's `finish --api <url> --out <dir>`, which backs up the
-   result. Then **report** what was merged, split, deleted, blocked, kept and skipped, how each
-   merge to split ended, and both backups' filenames. If the user settled a kind of case the
-   rubric doesn't cover, add the pattern there, not the single decision, and run `/ship-block`
-   over it.
+   result or says what to ask the user for. Then **report** what was merged, split, deleted,
+   blocked, kept and skipped, how each merge to split ended, and both backups' filenames. If the
+   user settled a kind of case the rubric doesn't cover, add the pattern there, not the single
+   decision, and run `/ship-block` over it.

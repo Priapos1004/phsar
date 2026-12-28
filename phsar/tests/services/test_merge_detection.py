@@ -4,7 +4,7 @@ import logging
 from typing import NamedTuple
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.models.anime import Anime
 from app.models.media import Media
@@ -13,6 +13,7 @@ from app.models.media_studio import MediaStudio
 from app.models.media_unwanted import MediaUnwanted
 from app.models.merge_candidate import MergeCandidate, MergeCandidateStatus
 from app.models.studio import Studio
+from app.services.delete_candidate_service import detect_low_signal_candidates
 from app.services.merge_detection_service import (
     DESC_THRESHOLD,
     DETECTOR_RELATION_LINK,
@@ -26,7 +27,7 @@ from app.services.merge_detection_service import (
     normalize_title,
 )
 from app.services.vector_embedding_service import cosine_similarity, encode_description
-from tests._helpers import media_kwargs
+from tests._helpers import low_signal_columns, media_kwargs, queued_for_deletion
 
 logger = logging.getLogger(__name__)
 
@@ -752,3 +753,20 @@ async def test_backfill_surfaces_relation_link_from_sidecar(db_session):
     row = await _our_pair_exists(db_session, a.id, b.id)
     assert row is not None
     assert row.detected_by == DETECTOR_RELATION_LINK
+
+
+async def test_backfill_withdraws_the_deletion_of_an_entry_it_pairs(db_session):
+    entry, other = [
+        await _make_anime_with_studio(db_session, mal_id=mal_id, title=f"Queue {mal_id}", studio_name=f"Studio {mal_id}")
+        for mal_id in (80091, 80092)
+    ]
+    entry_media = await _media_for_anime(db_session, entry.id)
+    other_media = await _media_for_anime(db_session, other.id)
+    await db_session.execute(update(Media).where(Media.id == entry_media.id).values(**low_signal_columns()))
+    await detect_low_signal_candidates(db_session)
+    assert await queued_for_deletion(db_session, [entry_media.mal_id])
+
+    await _attach_relation_edges(db_session, other_media.id, [[entry_media.mal_id, "sequel"]])
+    await backfill_merge_candidates(db_session)
+
+    assert await queued_for_deletion(db_session, [entry_media.mal_id]) == {}

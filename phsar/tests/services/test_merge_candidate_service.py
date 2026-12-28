@@ -11,6 +11,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy import select
 
+from app.daos.merge_candidate_dao import MergeCandidateDAO
 from app.exceptions import (
     InvalidMergeKeepError,
     MergeCandidateNotFoundError,
@@ -23,6 +24,7 @@ from app.models.merge_candidate import MergeCandidate, MergeCandidateStatus
 from app.models.ratings import Ratings
 from app.models.studio import Studio
 from app.models.users import RoleType, Users
+from app.services.delete_candidate_service import detect_low_signal_candidates
 from app.services.merge_candidate_service import (
     delete_decision,
     dismiss,
@@ -30,7 +32,14 @@ from app.services.merge_candidate_service import (
     list_pending,
     merge,
 )
-from tests._helpers import media_kwargs
+from app.services.merge_detection_service import DETECTOR_RELATION_LINK
+from tests._helpers import (
+    low_signal_columns,
+    media_kwargs,
+    pending_merge,
+    queued_for_deletion,
+    standalone,
+)
 
 
 async def _make_pair(
@@ -502,3 +511,60 @@ async def test_delete_decision_rejects_non_dismissed(db_session):
         select(MergeCandidate).where(MergeCandidate.uuid == candidate_uuid)
     )).scalars().first()
     assert row is not None
+
+
+async def test_merge_carries_a_relation_link_over_to_the_survivor(db_session):
+    """MAL links B to C, and that pair goes with B. Without studios no title signal can fire, so
+    A-C comes back by the link alone."""
+    a, _ = await standalone(db_session, 960010)
+    b, media_b = await standalone(db_session, 960020)
+    c, media_c = await standalone(db_session, 960030)
+    db_session.add(MediaRelationEdges(media_id=media_b.id, edges=[[media_c.mal_id, "sequel"]]))
+    await pending_merge(db_session, b.id, c.id)
+    pair = await pending_merge(db_session, a.id, b.id)
+
+    await merge(db_session, uuid=pair.uuid, keep_uuid=a.uuid)
+
+    fresh = await MergeCandidateDAO().get_by_field(db_session, anime_a_id=a.id, anime_b_id=c.id)
+    assert fresh is not None
+    assert (fresh.status, fresh.detected_by) == (MergeCandidateStatus.pending, DETECTOR_RELATION_LINK)
+
+
+async def test_merge_withdraws_the_deletion_of_what_it_took_in(db_session):
+    a, _ = await standalone(db_session, 960040)
+    b, media_b = await standalone(db_session, 960050, **low_signal_columns())
+    await detect_low_signal_candidates(db_session)
+    assert await queued_for_deletion(db_session, [media_b.mal_id])
+    pair = await pending_merge(db_session, a.id, b.id)
+
+    await merge(db_session, uuid=pair.uuid, keep_uuid=a.uuid)
+
+    assert await queued_for_deletion(db_session, [media_b.mal_id]) == {}
+
+
+async def test_dismissing_the_last_merge_of_a_low_signal_entry_proposes_its_deletion(db_session):
+    entry, media = await standalone(db_session, 960060, **low_signal_columns())
+    first = await pending_merge(db_session, entry.id, (await standalone(db_session, 960070))[0].id)
+    second = await pending_merge(db_session, entry.id, (await standalone(db_session, 960080))[0].id)
+
+    await dismiss(db_session, first.uuid)
+    assert await queued_for_deletion(db_session, [media.mal_id]) == {}, "the second merge could still take it in"
+
+    await dismiss(db_session, second.uuid)
+    assert set(await queued_for_deletion(db_session, [media.mal_id])) == {media.mal_id}
+
+
+async def test_merge_raises_an_entry_only_the_absorbed_side_held_back(db_session):
+    """B's pending pair with C goes with B, and A-C was already dismissed, so nothing holds C now."""
+    a, _ = await standalone(db_session, 960090)
+    b, _ = await standalone(db_session, 960100)
+    c, media_c = await standalone(db_session, 960110, **low_signal_columns())
+    await dismiss(db_session, (await pending_merge(db_session, a.id, c.id)).uuid)
+    await pending_merge(db_session, b.id, c.id)
+    pair = await pending_merge(db_session, a.id, b.id)
+    await detect_low_signal_candidates(db_session)
+    assert await queued_for_deletion(db_session, [media_c.mal_id]) == {}
+
+    await merge(db_session, uuid=pair.uuid, keep_uuid=a.uuid)
+
+    assert set(await queued_for_deletion(db_session, [media_c.mal_id])) == {media_c.mal_id}

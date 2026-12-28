@@ -45,8 +45,9 @@ removal stay gone.
 
 The consequence is that un-dismissing means **deleting the decision**, not
 flipping it back: once the row is gone the identity leaves the skip-set and the
-next detection re-raises it naturally. It accepts only `dismissed` rows — a
-`pending` row belongs to the live queue, and an applied one is an audit record.
+next detection re-raises it naturally, which runs at once for everything but a 404.
+It accepts only `dismissed` rows — a `pending` row belongs to the live queue, and an
+applied one is an audit record.
 
 **Resurfacing is deliberately ungated** beyond admin, unlike the destructive
 curation actions: it frees a decision rather than destroying anything, so a
@@ -61,13 +62,27 @@ Merge is the exception to that table: applying one deletes anime B, whose cascad
 The detectors, both in `delete_candidate_service`:
 
 **`sweep_404`** — the update sweep got a 404 refreshing a media, meaning MAL
-deleted the entry upstream. Raised per media, during the sweep.
+deleted the entry upstream. Raised per media, during the sweep. It replaces a
+`low_signal` row still waiting for the same entry: gone from MAL is the stronger
+finding, and that row could be withdrawn (below), which would lose the 404 with it.
 
 **`low_signal`** — a standalone anime whose only media never gained MAL traction:
 no published score, under 50 votes, finished airing, and **premiered over a year
 ago**. These are what the seasonal sweep drags in when MAL lists an obscure entry
-for a season. A scrape does not run it, so what one has just added waits for the next
-update sweep or the admin's re-run.
+for a season. An entry in a **pending merge**, on either side, waits for that decision,
+because merged it is no longer standalone.
+
+**Its rows follow the catalogue.** Every pass covers all of it, raising what fits and
+**withdrawing** each pending row that no longer does, for instance because its anime
+grew, it entered a pending merge or it gained votes. Withdrawing deletes the row, which
+holds no decision yet; a decided row and a `sweep_404` one are never touched. A pass
+runs after whatever can change the answer:
+
+- a scrape that saved or attached something, and the end of the update sweep
+- a merge, a dismissed merge, a split and a removal
+- a resurfaced delete decision
+- a merge backfill, at boot or on demand, that found a new pair
+- the admin's re-run, which a restored catalogue needs, since a restore runs none
 
 The age floor is what separates "nobody wanted this" from "nobody has seen it
 yet". MAL votes accumulate for months after a premiere, so without it the pass

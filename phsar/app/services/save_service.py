@@ -9,14 +9,12 @@ from app.models.anime_freshness import AnimeFreshness
 from app.schemas.search_schema import SearchResultDB
 from app.services.anime_search_service import anime_title_texts
 from app.services.anime_service import create_anime_from_media
+from app.services.delete_candidate_service import detect_low_signal_candidates
 from app.services.media_service import (
     media_unconnected_from_info,
     persist_media_with_links,
 )
-from app.services.merge_detection_service import (
-    detect_merge_candidates,
-    find_cross_anime_relation_pairs,
-)
+from app.services.merge_detection_service import detect_merge_candidates
 from app.services.progress_reporter import ProgressReporter
 from app.services.relation_classifier import outgoing_edges
 from app.services.spoiler_service import refresh_spoiler_cache_for_anime_ids
@@ -87,10 +85,8 @@ async def save_search_results(
     # something goes wrong; either both land or neither. relation_link pairs
     # come from the sidecars written above in this transaction.
     if new_anime_ids:
-        cross_link_pairs = await find_cross_anime_relation_pairs(
-            db, scope_anime_ids=new_anime_ids,
-        )
-        await detect_merge_candidates(db, new_anime_ids, cross_link_pairs)
+        await detect_merge_candidates(db, new_anime_ids)
+        await detect_low_signal_candidates(db)
 
     await db.commit()
 

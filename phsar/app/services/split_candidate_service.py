@@ -49,6 +49,7 @@ from app.services.anime_relation_service import reclassify_anime
 from app.services.anime_search_service import anime_title_texts
 from app.services.anime_service import strip_season_suffix
 from app.services.anime_summary import summarize_anime
+from app.services.delete_candidate_service import detect_low_signal_candidates
 from app.services.merge_detection_service import detect_merge_candidates
 from app.services.relation_classifier import (
     classify_anime_relations,
@@ -368,6 +369,8 @@ async def execute_split(db: AsyncSession, uuid: UUID) -> tuple[str, list[str]]:
     # re-pulled Vigilante in).
     if new_anime_ids:
         await detect_merge_candidates(db, new_anime_ids=new_anime_ids)
+    # The source can be down to one entry.
+    await detect_low_signal_candidates(db)
 
     await db.commit()
 

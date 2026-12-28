@@ -14,14 +14,13 @@ Three detectors feed the merge_candidates table:
   connection. No score gate, no studio gate; admin still reviews.
 
 `relation_link` reads the persisted sidecar table (single source of truth)
-via `find_cross_anime_relation_pairs`. All three trigger sites — save,
-update_sweep, backfill — converge through that helper so the signal fires
-identically regardless of which job created the anime rows or when.
+via `find_cross_anime_relation_pairs`. Every trigger site converges through
+that helper so the signal fires identically regardless of which job created
+the anime rows or when.
 
-Detection is run from save_search_results (new × existing), from the
-update_sweep finalization (changed × catalog), and from a startup +
-admin-triggered backfill (catalog-wide). Tunables are deliberately
-module-level — there's no use case for varying them per call.
+What triggers detection, and over which anime, is in docs/features/relations.md,
+"Merge detection". Tunables are deliberately module-level — there's no use case
+for varying them per call.
 """
 
 import logging
@@ -32,6 +31,7 @@ from typing import NamedTuple
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.daos.merge_candidate_dao import MergeCandidateDAO
+from app.services.delete_candidate_service import detect_low_signal_candidates
 
 # Strong-link MAL relations that count as "these belong together" signals
 # for the relation_link detector. Reuses the classifier's same-chain edge
@@ -223,8 +223,9 @@ async def detect_merge_candidates(
 
     `cross_link_pairs` carries the relation_link signal — pairs flag with
     detected_by="relation_link" regardless of title or studio similarity,
-    MAL is asserting the connection. Callers derive these from sidecars
-    via `find_cross_anime_relation_pairs`.
+    MAL is asserting the connection. Left out, they are looked up for
+    `new_anime_ids`, so no caller loses the signal by forgetting it; pass a
+    list for another scope.
 
     Returns the number of *new* rows inserted across all detectors. Pairs
     that already have a row (pending, dismissed, merged) are skipped before
@@ -233,11 +234,15 @@ async def detect_merge_candidates(
     if not new_anime_ids and not cross_link_pairs:
         return 0
 
+    if cross_link_pairs is None:
+        cross_link_pairs = await find_cross_anime_relation_pairs(
+            db, scope_anime_ids=new_anime_ids,
+        )
     seen_pairs = await merge_candidate_dao.get_existing_pairs(db)
     inserted = 0
 
     # Relation-graph cross-links: highest-trust signal, no score gate.
-    for new_id, existing_id in cross_link_pairs or []:
+    for new_id, existing_id in cross_link_pairs:
         pair = (new_id, existing_id) if new_id < existing_id else (existing_id, new_id)
         if pair in seen_pairs:
             continue
@@ -335,6 +340,7 @@ async def backfill_merge_candidates(db: AsyncSession) -> int:
         )
 
     if inserted:
+        await detect_low_signal_candidates(db)
         await db.commit()
         logger.info("Merge-candidate backfill flagged %d new pair(s)", inserted)
     return inserted
@@ -346,8 +352,7 @@ async def find_cross_anime_relation_pairs(
     scope_anime_ids: list[int] | None = None,
 ) -> list[tuple[int, int]]:
     """Pins the `ALT_CHAIN_EDGES` allowlist for the relation_link signal so
-    save, sweep, and backfill paths don't thread the policy through every
-    site. See DAO method for query implementation."""
+    callers don't thread the policy through every site. See DAO method for query implementation."""
     return await merge_candidate_dao.get_cross_anime_relation_pairs(
         db,
         scope_anime_ids=scope_anime_ids,

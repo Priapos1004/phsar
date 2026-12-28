@@ -325,6 +325,8 @@ async def _route_attach_actions(
             attached_total += attached
             grown_anime_ids.add(parent.id)
     if grown_anime_ids:
+        # An anime that grew is no longer standalone.
+        await delete_candidate_service.detect_low_signal_candidates(session)
         # Committed first: the refresh rolls back when a user's recompute fails.
         await session.commit()
         await refresh_spoiler_cache_for_anime_ids(session, grown_anime_ids)
@@ -678,11 +680,11 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
 
     await refresh_spoilers()
 
-    # Low-signal detection, coalesced at sweep end like merge detection above:
-    # it is one catalogue-wide query with no MAL calls, and the sweep is the
-    # only thing that changes what it would find (a refresh can move a media
-    # over or under the vote floor). Soft-warn — the catalogue work has already
-    # committed, and a detection failure must not fail an otherwise-clean sweep.
+    # Low-signal detection, coalesced at sweep end like merge detection above: a
+    # refresh can move a media over or under the vote floor, and only the nightly run
+    # is sure to come for an entry that merely aged. Soft-warn — the catalogue work has
+    # already committed, and a detection failure must not fail an otherwise-clean
+    # sweep.
     try:
         low_signal_raised = await delete_candidate_service.detect_low_signal_candidates(
             session

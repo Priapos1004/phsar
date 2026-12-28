@@ -6,13 +6,23 @@ canonical version; new tests should import it instead of redeclaring.
 """
 
 import json
-from datetime import date
+from collections.abc import Collection
+from datetime import date, timedelta
 from typing import Any, NamedTuple
 
 from sqlalchemy import select
 
+from app.models.anime import Anime
 from app.models.anime_search import AnimeSearch
-from app.models.media import SEASONS_IN_ORDER, MediaType, RelationType, SeasonType
+from app.models.delete_candidate import DeleteCandidate, DeleteCandidateStatus
+from app.models.media import (
+    SEASONS_IN_ORDER,
+    Media,
+    MediaType,
+    RelationType,
+    SeasonType,
+)
+from app.models.merge_candidate import MergeCandidate, MergeCandidateStatus
 from app.models.users import RoleType, Users
 
 
@@ -84,6 +94,44 @@ def media_kwargs(anime_id: int, mal_id: int, **overrides) -> dict:
         base.update(premiere_columns(day))
     base.update(overrides)
     return base
+
+
+def low_signal_columns() -> dict:
+    """What makes a standalone media one the low-signal pass raises: old enough, with next to no votes."""
+    return {"score": None, "scored_by": 2, **premiere_columns(date.today() - timedelta(days=800))}
+
+
+async def standalone(db, mal_id: int, **fields) -> tuple[Anime, Media]:
+    """An anime whose only media carries `fields`."""
+    anime = Anime(mal_id=mal_id, title=f"A{mal_id}")
+    db.add(anime)
+    await db.flush()
+    media = Media(**media_kwargs(anime.id, mal_id, **fields))
+    db.add(media)
+    await db.flush()
+    return anime, media
+
+
+async def pending_merge(db, one_id: int, other_id: int) -> MergeCandidate:
+    """The pending merge candidate of two anime."""
+    a_id, b_id = sorted((one_id, other_id))
+    row = MergeCandidate(
+        anime_a_id=a_id, anime_b_id=b_id, similarity_score=1.0, detected_by="relation_link",
+        status=MergeCandidateStatus.pending,
+    )
+    db.add(row)
+    await db.flush()
+    return row
+
+
+async def queued_for_deletion(db, mal_ids: Collection[int]) -> dict[int, str]:
+    """Which of `mal_ids` wait in the delete queue, and the detector that raised each."""
+    rows = await db.execute(
+        select(DeleteCandidate.mal_id, DeleteCandidate.detected_by).where(
+            DeleteCandidate.mal_id.in_(mal_ids), DeleteCandidate.status == DeleteCandidateStatus.pending,
+        )
+    )
+    return dict(rows.tuples().all())
 
 
 async def default_tag_uuid(client, headers) -> str:

@@ -41,10 +41,9 @@ async def list_delete_candidates(db: AsyncSession = Depends(get_db)):
     response_model=admin_schema.DeleteBackfillResult,
 )
 async def rerun_delete_detection(db: AsyncSession = Depends(get_db)):
-    """Re-run the low-signal pass on demand. The sweep runs it nightly, but a
-    restore doesn't bounce the container, so a freshly-restored catalogue would
-    otherwise show an empty queue until the next sweep. Idempotent: mal_ids
-    carrying a live decision are skipped.
+    """Re-run the low-signal pass on demand, which a restored catalogue needs
+    (docs/features/curation.md, "The delete queue"). Idempotent: mal_ids carrying a
+    live decision are skipped.
 
     The 404 detector is not re-runnable here — it only observes what a live MAL
     refresh returns, so it belongs to the sweep.
@@ -91,7 +90,7 @@ async def dismiss_delete_candidate(uuid: UUID, db: AsyncSession = Depends(get_db
 )
 async def list_dismissed_delete_candidates(db: AsyncSession = Depends(get_db)):
     """Past keep-it decisions, newest first. Deleting one (below) lets the entry
-    resurface on the next detection."""
+    resurface."""
     return await delete_candidate_service.list_dismissed(db)
 
 
@@ -102,5 +101,5 @@ async def list_dismissed_delete_candidates(db: AsyncSession = Depends(get_db)):
 async def delete_delete_decision(
     uuid: UUID, db: AsyncSession = Depends(get_db),
 ):
-    """Delete a dismissed decision so it can resurface on the next detection."""
+    """Delete a dismissed decision so the entry can resurface."""
     await delete_candidate_service.delete_decision(db, uuid)
