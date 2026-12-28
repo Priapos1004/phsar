@@ -176,6 +176,14 @@ per cluster, re-parents media by FK assignment, expires the source's cached
 collection, reclassifies both sides, then re-runs split *and* merge detection on
 the results — a freshly-split franchise may match an existing parallel row.
 
+**A merge can be the way to a split.** When one season of a spin-off sits in its parent's
+row and the rest have a row of their own, no split can come up: the parent's row holds too
+little of the series, and the other row holds nothing else. Merging the two brings the
+seasons together, and the split it raises moves them out as one series. Dismissing the pair
+instead leaves that season stranded, since [a dismissal is
+sticky](curation.md#the-shared-lifecycle). After the split, halves with similar titles can come
+back as a merge candidate on a title signal.
+
 **Rating safety**: media UUIDs are stable across re-parenting, so every
 `Ratings.media_id` stays attached to the same media. Only the anime aggregation
 shifts. Deleting a media has no such safety — see [curation](curation.md).

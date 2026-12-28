@@ -11,7 +11,9 @@ disjoint cluster can be a judgment call, and a 404 can be MAL having a bad
 minute. What the detectors produce is a proposal.
 
 How the relation graph produces the merge and split signals is in
-[relations](relations.md); this doc owns what happens to a candidate afterwards.
+[relations](relations.md); this doc owns what happens to a candidate afterwards. The
+pass that works through the queues, and the rules it decides by, are the
+[curation skill](../../.claude/skills/curation/SKILL.md).
 
 ## The shared lifecycle
 
@@ -64,7 +66,8 @@ deleted the entry upstream. Raised per media, during the sweep.
 **`low_signal`** — a standalone anime whose only media never gained MAL traction:
 no published score, under 50 votes, finished airing, and **premiered over a year
 ago**. These are what the seasonal sweep drags in when MAL lists an obscure entry
-for a season.
+for a season. A scrape does not run it, so what one has just added waits for the next
+update sweep or the admin's re-run.
 
 The age floor is what separates "nobody wanted this" from "nobody has seen it
 yet". MAL votes accumulate for months after a premiere, so without it the pass
