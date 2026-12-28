@@ -22,6 +22,7 @@ from app.daos.watch_event_dao import WatchEventDAO
 from app.daos.watchlist_dao import WatchlistDAO
 from app.exceptions import (
     DuplicateTagNameError,
+    RatingNotFoundError,
     RewatchNotAllowedError,
     TagLimitError,
     TagNotFoundError,
@@ -30,6 +31,7 @@ from app.models.anime import Anime
 from app.models.media import Media
 from app.models.ratings import WatchStatus
 from app.models.tag import Tag
+from app.models.user_settings import UserSettings
 from app.models.users import Users
 from app.schemas.rating_schema import RatingBulkCreate, RatingCreate
 from app.schemas.tag_schema import TagCreate, TagUpdate
@@ -38,6 +40,7 @@ from app.seeders import embedding_backfiller
 from app.services import (
     auth_service,
     rating_service,
+    recommender_service,
     spoiler_service,
     tag_service,
     watchlist_service,
@@ -64,6 +67,7 @@ async def shelf():
         pytest.skip("commits rows; the suite's own database runs it")
     async with async_session_maker() as s:
         user = await make_user(s, "concurrent-user")
+        s.add(UserSettings(user_id=user.id))
         anime = Anime(mal_id=-93000, title="A-concurrent")
         s.add(anime)
         await s.flush()
@@ -222,6 +226,15 @@ async def test_a_rewatch_during_a_downgrade_is_refused(shelf, race):
     rewatch = _refused(_rewatch(shelf, rating.uuid), RewatchNotAllowedError)
     await race(_save(shelf, None, status=WatchStatus.on_hold), rewatch, rating_service, "_upsert_single_rating")
     assert await _log(shelf) == [WatchStatus.on_hold]
+
+
+async def test_choosing_a_rating_being_deleted_as_the_history_start_is_refused(shelf, race):
+    rating = await _save(shelf, None)
+    choose = _run(recommender_service.choose_history_start, shelf.user_id, rating.uuid)
+    await race(
+        _delete(shelf, rating.uuid), _refused(choose, RatingNotFoundError),
+        rating_service, "recompute_visibility_for_anime",
+    )
 
 
 async def test_two_media_of_one_anime_both_move_the_spoiler_frontier(shelf, race):

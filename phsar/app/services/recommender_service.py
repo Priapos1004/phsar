@@ -22,6 +22,7 @@ from app.daos.job_dao import JobDAO
 from app.daos.rating_dao import RatingDAO
 from app.daos.recommendation_dao import CATALOGUE_INPUTS, RecommendationDAO
 from app.daos.search_filters import utc_today
+from app.daos.user_dao import UserDAO
 from app.daos.watch_event_dao import WatchEventDAO
 from app.exceptions import AnimeNotFoundByUuidError, RatingNotFoundError
 from app.models.job import JobKind, JobStatus
@@ -40,6 +41,7 @@ from app.services.user_settings_service import settings_row
 logger = logging.getLogger(__name__)
 rating_dao = RatingDAO()
 recommendation_dao = RecommendationDAO()
+user_dao = UserDAO()
 watch_event_dao = WatchEventDAO()
 # The hidden-gem bonus reads the Hidden gems carousel's own thresholds, and a test pins the filters
 # it checks to the carousel's, so the two can't drift.
@@ -305,6 +307,7 @@ async def history_start(db: AsyncSession, user_id: int) -> HistoryStart:
 
 async def choose_history_start(db: AsyncSession, user_id: int, rating_uuid: UUID | None) -> None:
     """Start the user's own order at one of their ratings, or, with None, at the detected one."""
+    await user_dao.lock(db, user_id)
     settings = await settings_row(db, user_id)
     rating_id = None
     if rating_uuid is not None:
