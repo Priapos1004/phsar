@@ -49,13 +49,16 @@ async def sort_values(
     db: AsyncSession, sort: SortKey, query: str, ids: list[int], user_id: int, *, per_anime: bool,
     name_language: NameLanguage,
 ) -> dict[int, SortValueFields]:
-    """Each of `ids`' value under the search's sort: docs/features/search.md#sorting."""
+    """Each of `ids`' value under the search's sort: docs/features/search.md#sorting. An empty one
+    for a row deleted since the search read it."""
     ranked = ranked_by(sort, query)
     if not ids:
         return {}
+    if ranked == SortKey.AIRED:
+        aired = await aired_by_id(db, ids, per_anime=per_anime)
+        return {id_: aired.get(id_, SortValueFields()) for id_ in ids}
     top = await top_percents(db, ids, per_anime=per_anime) if ranked == SortKey.TOP_RATED else {}
     season = await release_season_by_id(db, ids, per_anime=per_anime) if ranked == SortKey.RELEASE else {}
-    aired = await aired_by_id(db, ids, per_anime=per_anime) if ranked == SortKey.AIRED else {}
     announced = await announcements_by_id(db, ids, per_anime=per_anime) if ranked == SortKey.ANNOUNCED else {}
     yours = (
         await rating_dao.your_rating_by_id(db, user_id, ids, per_anime=per_anime)
@@ -68,8 +71,6 @@ async def sort_values(
 
     def fields(id_: int) -> SortValueFields:
         at, kind = announced.get(id_, (None, None))
-        if id_ in aired:
-            return aired[id_]
         return SortValueFields(
             score_top_percent=top.get(id_), sort_season=season.get(id_),
             announced_at=at, announced_type=kind, your_rating=yours.get(id_),

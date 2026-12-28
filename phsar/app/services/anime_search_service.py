@@ -79,11 +79,15 @@ def _compute_season_range(
     seasons: list[tuple[SeasonType | None, int]],
 ) -> tuple[str | None, str | None]:
     """Compute start and end season strings from a list of (season, year) tuples, the season None
-    where only the year is known.
+    where only the year is known. Such a year counts only where no season of it is known: beside
+    Winter 2012 it would read as a range within the year ("Winter 2012 - 2012").
     Returns (start, end) where end is None if same as start."""
     if not seasons:
         return None, None
-    sorted_seasons = sorted(seasons, key=lambda s: chronological_media_key(s[1], s[0], 0))
+    named = {year for season, year in seasons if season}
+    sorted_seasons = sorted(
+        (s for s in seasons if s[0] or s[1] not in named), key=lambda s: chronological_media_key(s[1], s[0], 0),
+    )
     start, end = season_filter(*sorted_seasons[0]), season_filter(*sorted_seasons[-1])
     if start == end:
         return start, None
@@ -214,6 +218,7 @@ def _media_to_anime_media_item(m: Media) -> AnimeMediaItem:
         airing_status=m.airing_status,
         aired_from=m.aired_from,
         aired_to=m.aired_to,
+        aired_to_year=m.aired_to_year,
         anime_season_name=m.anime_season_name.value if m.anime_season_name else None,
         anime_season_year=m.anime_season_year,
         total_watch_time=m.total_watch_time,

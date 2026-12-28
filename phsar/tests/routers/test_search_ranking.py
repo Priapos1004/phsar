@@ -64,14 +64,18 @@ from app.models.ratings import Ratings
 from app.models.recommendation import HotReason, Recommendation, RecommendationVerdict
 from app.models.studio import Studio
 from app.models.tag import Tag
+from app.models.user_settings import NameLanguage
 from app.routers.search import MAX_SEARCH_LIMIT
 from app.schemas.media_filter_schema import (
     ASCENDING_SORTS,
     MAX_GENRE_GROUPS,
     UNDIRECTED_SORTS,
+    SortKey,
+    SortValueFields,
 )
 from app.seeders.browse_seeder import CAROUSELS, CONTINUATIONS
 from app.services import anime_search_service, media_search_service, recommender_service
+from app.services.filter_service import sort_values
 from app.services.media_search_service import media_title_texts
 from app.services.vector_embedding_service import (
     create_media_embedding,
@@ -1071,6 +1075,63 @@ async def test_a_finish_in_the_running_year_sits_no_later_than_today(
     )
     assert [(row["title"], row["finale_on"], row["finale_year"]) for row in rows] == [
         ("Zqy Tomorrow", "2026-12-14", None), ("Zqy This Year", None, 2026), ("Zqy Yesterday", "2026-12-12", None),
+    ]
+
+
+@_BOTH_VIEWS
+async def test_an_end_given_only_as_a_year_places_a_finish_there(client, user_auth_headers, db_session, pinned_today, url):
+    """At the year's last day, or today in the running one, and never at the premiere, dated or a
+    year itself. A season still airing sits at today, as without any end."""
+    await _make_franchises(db_session, {
+        "Zqw Tomorrow": [("Zqw Tomorrow", {**_AIRING, **_ran(date(2026, 10, 1), date(2026, 12, 14))})],
+        "Zqw Airing": [("Zqw Airing", {**_AIRING, **_ran(date(2026, 10, 5)), "aired_to_year": 2027})],
+        "Zqw This Year": [("Zqw This Year", {**_ran(date(2026, 1, 9)), "aired_to_year": 2026})],
+        "Zqw Yesterday": [("Zqw Yesterday", _ran(date(2026, 10, 1), date(2026, 12, 12)))],
+        "Zqw Spring": [("Zqw Spring", {**_ran(date(2023, 4, 27)), "aired_to_year": 2023})],
+        "Zqw Winter": [("Zqw Winter", _ran(date(2023, 10, 1), date(2023, 12, 20)))],
+        "Zqw Long": [("Zqw Long", {**_season(None, 1995), "aired_to_year": 2002})],
+        "Zqw Short": [("Zqw Short", _ran(date(2002, 1, 10), date(2002, 3, 28)))],
+    }, mal_id=87741, in_season=False)
+    expected = [
+        ("Zqw Tomorrow", "2026-12-14", None, True), ("Zqw This Year", None, 2026, False), ("Zqw Airing", None, None, True),
+        ("Zqw Yesterday", "2026-12-12", None, False),
+        ("Zqw Spring", None, 2023, False), ("Zqw Winter", "2023-12-20", None, False),
+        ("Zqw Long", None, 2002, False), ("Zqw Short", "2002-03-28", None, False),
+    ]
+    rows = await _fixture_rows(
+        client, user_auth_headers, url=url, expect={title for title, *_ in expected}, in_season=False, query="zqw", sort="aired",
+    )
+    assert [(row["title"], row["finale_on"], row["finale_year"], row["airing_now"]) for row in rows] == expected
+
+
+@pytest.mark.parametrize("sort", [s for s in SortKey if s != SortKey.RELEVANCE])
+async def test_a_row_deleted_since_the_search_has_an_empty_sort_value(db_session, sort):
+    """The search reads each hit's value by its id, so a missing one would end in a 500."""
+    values = await sort_values(db_session, sort, "", [-1], -1, per_anime=True, name_language=NameLanguage.english)
+    assert values == {-1: SortValueFields()}
+
+
+async def test_within_one_year_a_dated_finish_beats_a_year(client, user_auth_headers, db_session, pinned_today):
+    """An anime sits at the date where MAL gives one in the latest year, a passed finale of a season
+    still airing included, and at a year only when that is later."""
+    await _make_franchises(db_session, {
+        "Zqu Lagging": [
+            ("Zqu Lagging", {**_AIRING, **_ran(date(2026, 7, 1), date(2026, 9, 20))}),
+            ("Zqu Lagging 2", {**_ran(date(2026, 2, 1)), "aired_to_year": 2026}),
+        ],
+        "Zqu Later": [
+            ("Zqu Later", _ran(date(2021, 1, 5), date(2021, 3, 20))), ("Zqu Later 2", {**_ran(date(2021, 4, 1)), "aired_to_year": 2022}),
+        ],
+        "Zqu Same": [
+            ("Zqu Same", _ran(date(2022, 1, 5), date(2022, 3, 20))), ("Zqu Same 2", {**_ran(date(2021, 4, 1)), "aired_to_year": 2022}),
+        ],
+    }, mal_id=87751, in_season=False)
+    rows = await _fixture_rows(
+        client, user_auth_headers, url=ANIME_SEARCH_URL, expect={"Zqu Lagging", "Zqu Later", "Zqu Same"}, in_season=False,
+        query="zqu", sort="aired",
+    )
+    assert [(row["title"], row["finale_on"], row["finale_year"], row["airing_now"]) for row in rows] == [
+        ("Zqu Lagging", "2026-09-20", None, True), ("Zqu Later", None, 2022, False), ("Zqu Same", "2022-03-20", None, False),
     ]
 
 

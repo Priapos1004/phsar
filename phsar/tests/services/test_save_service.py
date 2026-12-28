@@ -24,7 +24,7 @@ def _media(mal_id: int, title: str, relation: RelationType) -> MediaUnconnected:
         age_rating=None, description=None, original_source=None,
         cover_image=None, score=None, scored_by=0,
         episodes=12, anime_season_name=None, anime_season_year=None,
-        airing_status="Finished Airing", aired_from=None, aired_to=None,
+        airing_status="Finished Airing", aired_from=None, aired_to=None, aired_to_year=None,
         duration=None, duration_seconds=1440,
         genres=[], studio=[],
     )

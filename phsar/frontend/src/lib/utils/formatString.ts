@@ -171,9 +171,8 @@ export function formatJobDuration(
  * Subset of update_sweep `dynamic` fields that churn nightly on
  * popular anime — split out from the rest of the dynamic bucket on
  * the admin detail page so vote-count noise doesn't drown the
- * genuinely-interesting volatile fields (episodes, airing_status,
- * aired_to). Single source of truth so MediaChangeCard's tone
- * classifier and the page's filter chip stay in sync.
+ * genuinely-interesting volatile fields. Single source of truth so
+ * MediaChangeCard's tone classifier and the page's filter chip stay in sync.
  */
 const RATING_FIELD_NAMES = new Set(['score', 'scored_by']);
 
@@ -254,9 +253,7 @@ export function airingStatusParts(
 	// `until` qualifies "Currently Airing", so it belongs beside it — "Currently
 	// Airing until Sep 19 + upcoming content", never trailing the suffix, which
 	// would read as though the upcoming content ends on that date. Returning
-	// early above is also what keeps the date off finished and unaired titles,
-	// where MAL's padded partial dates make a day-precision render a lie — as they do on an
-	// "until" already passed, a status MAL hasn't caught up on.
+	// early above is also what keeps the date off finished and unaired titles.
 	const main = until ? `${status} until ${formatEndDate(until, now)}` : status;
 	return { main, upcoming: hasUpcoming ? '+ upcoming content' : null, tone: 'airing' };
 }
@@ -267,35 +264,43 @@ export interface FinaleMedia {
 	episodes: number | null;
 	aired_from: string | null;
 	aired_to: string | null;
+	aired_to_year: number | null;
 }
+
+/** The end MAL gives: a `YYYY-MM-DD`, else a bare `YYYY`, else nothing. As strings the two compare
+ *  as they should, a date ahead of its own year alone. */
+const endOf = (m: FinaleMedia) => m.aired_to ?? m.aired_to_year?.toString();
+
+/** Whether an `endOf` is a year alone. */
+const isYear = (end: string) => !end.includes('-');
 
 /** A media `airingUntil` and `airingTip` read: its dates, and whether and where it airs. */
 type AiringMedia = FinaleMedia & { airing_status: string; relation_type: string };
 
 const isAiring = (m: AiringMedia) => m.airing_status === 'Currently Airing';
 
-/** The status's "until": the most relevant end date MAL gives among the media airing now — a
- *  main-story finale still ahead, else the latest still ahead. A passed date is a status MAL
- *  hasn't caught up on: it stands in only when every airing media is dated, since beside an
- *  undated one it would claim the airing ended. An undated media holds nothing back otherwise,
+/** The status's "until": the most relevant end MAL gives among the media airing now — a
+ *  main-story finale still ahead, else the latest still ahead. A passed end is a status MAL
+ *  hasn't caught up on: it stands in only when every airing media has an end, since beside one
+ *  without, it would claim the airing ended. A media without an end holds nothing back otherwise,
  *  so an estimate in the tooltip may run later: the badge states only what MAL says. */
 export function airingUntil(media: AiringMedia[], now: Date = new Date()): string | null {
-	const latest = (ms: AiringMedia[]) => ms.reduce<string | null>((until, m) => (!until || m.aired_to! > until ? m.aired_to : until), null);
+	const endsOf = (ms: AiringMedia[]) => ms.flatMap((m) => endOf(m) ?? []).sort();
+	const latestAhead = (ms: AiringMedia[]) => endsOf(ms).findLast((end) => !isPast(end, now));
 	const airing = media.filter(isAiring);
-	const dated = airing.filter((m) => m.aired_to);
-	const ahead = dated.filter((m) => !isPast(m.aired_to!, now));
+	const ends = endsOf(airing);
 	return (
-		latest(ahead.filter((m) => MAIN_RELATIONS.has(m.relation_type))) ??
-		latest(ahead) ??
-		(dated.length === airing.length ? latest(dated) : null)
+		latestAhead(airing.filter((m) => MAIN_RELATIONS.has(m.relation_type))) ??
+		latestAhead(airing) ??
+		((ends.length === airing.length && ends.at(-1)) || null)
 	);
 }
 
 /** The media the badge's tooltip lists, or none: every airing one when the "until" alone can't
- *  tell their finales — one has no date, or several air at once and it names one. */
+ *  tell their finales — one has no end, or several air at once and it names one. */
 export function airingTip<T extends AiringMedia>(media: T[]): T[] {
 	const airing = media.filter(isAiring);
-	return airing.length > 1 || airing.some((m) => !m.aired_to) ? airing : [];
+	return airing.length > 1 || airing.some((m) => !endOf(m)) ? airing : [];
 }
 
 /** Above this many episodes a show runs two cours or more, whose breaks scatter its finale by
@@ -320,22 +325,28 @@ export function estimateFinale(m: FinaleMedia): { date: string } | { reason: str
 	return { date: new Date(Date.UTC(year, month - 1, day + m.episodes * 7)).toISOString().slice(0, 10) };
 }
 
-/** A MAL end date: a passed one at no more precision than MAL may have padded it to. */
-export function formatEndDate(ymd: string, now: Date): string {
-	return isPast(ymd, now) ? formatPaddedAirDate(ymd, now) : formatAirDate(ymd, now);
+/** A MAL end, a year alone as it is: a passed date at no more precision than MAL may have
+ *  padded it to. */
+export function formatEndDate(end: string, now: Date): string {
+	return isPast(end, now) ? formatPaddedAirDate(end, now) : formatAirDate(end, now);
 }
 
-/** A calendar date before the viewer's today. */
-function isPast(ymd: string, now: Date): boolean {
-	const parts = airDateParts(ymd);
+/** An end before the viewer's today, a year alone only once it is over. */
+function isPast(end: string, now: Date): boolean {
+	if (isYear(end)) return Number(end) < now.getFullYear();
+	const parts = airDateParts(end);
 	return !!parts && Date.UTC(parts[0], parts[1] - 1, parts[2]) < Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
-/** One airing media's finale in words — MAL's date, else the estimate, else why there is none —
+/** One airing media's finale in words — MAL's end, else the estimate, else why there is none —
  *  and whether the words are an estimate. */
 export function describeFinale(m: FinaleMedia, now: Date = new Date()): { text: string; estimated: boolean } {
-	// A past date on a media still airing is a status MAL hasn't caught up on.
-	if (m.aired_to) return { text: `${isPast(m.aired_to, now) ? 'Ended' : 'Ends'} ${formatEndDate(m.aired_to, now)}`, estimated: false };
+	const end = endOf(m);
+	if (end) {
+		// A past end on a media still airing is a status MAL hasn't caught up on.
+		const verb = isPast(end, now) ? 'Ended' : 'Ends';
+		return { text: `${verb} ${isYear(end) ? 'in ' : ''}${formatEndDate(end, now)}`, estimated: false };
+	}
 	const estimate = estimateFinale(m);
 	if ('reason' in estimate) return { text: `No estimate, since ${estimate.reason}`, estimated: false };
 	const around = `Estimated to end around ${formatAirDate(estimate.date, now)}`;
@@ -384,8 +395,8 @@ export function formatAirDate(ymd: string, now: Date = new Date()): string {
 	return (year === now.getFullYear() ? AIR_DAY : AIR_DAY_YEAR).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
-/** A past air date at no more precision than a padded MAL date has (docs/features/scraping.md):
- * a 1st shows month and year only — a January 1st too, as a bare year says too little. */
+/** A past air date at no more precision than MAL may have given it:
+ * a 1st shows month and year only, since a month alone is stored as its 1st. */
 export function formatPaddedAirDate(ymd: string, now: Date = new Date()): string {
 	const parts = airDateParts(ymd);
 	if (parts?.[2] !== 1) return formatAirDate(ymd, now);

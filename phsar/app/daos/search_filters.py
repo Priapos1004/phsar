@@ -680,12 +680,21 @@ def description_passes(stmt, query: str, query_embedding, *, having: bool = Fals
 #
 # Explicit WHEN comparisons, not the `case(mapping, value=...)` shorthand —
 # rules/database.md.
-_SEASON_RANKS = [(Media.anime_season_name == season, rank) for season, rank in SEASON_ORDER.items()]
-SEASON_KEY = Media.anime_season_year * 10 + case(*_SEASON_RANKS)
+SEASON_KEY = Media.anime_season_year * 10 + case(
+    *((Media.anime_season_name == season, rank) for season, rank in SEASON_ORDER.items())
+)
 
 # `SEASON_KEY` with a bare year kept, after that year's seasons: what every SQL ordering by
 # season reads. The SQL twin of `filter_service.chronological_media_key`'s first two components.
-TIMELINE_KEY = Media.anime_season_year * 10 + case(*_SEASON_RANKS, else_=YEAR_ONLY_RANK)
+TIMELINE_KEY = func.coalesce(SEASON_KEY, Media.anime_season_year * 10 + YEAR_ONLY_RANK)
+
+# The day a media ended as far as MAL dates it: docs/features/search.md#sorting. NULL where MAL gives
+# the end only as a year, since the premiere would then contradict it.
+FINISHED_ON = case((Media.aired_to_year.is_(None), func.coalesce(Media.aired_to, Media.aired_from)))
+
+# The year it ended in where `FINISHED_ON` has no day for it. Over several media, count it only as that
+# section does: past the year of their latest date.
+FINISHED_IN = case((FINISHED_ON.is_(None), func.coalesce(Media.aired_to_year, Media.anime_season_year)))
 
 # Where the release sort puts an announcement that has no year yet: after every real
 # season, since `check_season_year_4_digits` caps the year at 2200.
@@ -741,7 +750,7 @@ class _AiredParts(NamedTuple):
     """What the latest-aired sort reads off a media or an anime's main story:
     docs/features/search.md#sorting. Every reader takes them in `_aired_key`'s precedence."""
     dated: Any  # the date it sits at of its own: the later of its last finish and the finale
-    known: Any  # `dated` without what finished in a year alone: where they differ, `dated` stands for a year
+    year: Any  # the year alone of that finish, where MAL gives no more: `dated` then only stands for it
     finale: Any  # the finale MAL dates for what airs now
     airing: Any  # whether anything airs now
     announced: Any  # where its announcement sits on the season timeline: a `TIMELINE_KEY`, TBA included
@@ -752,32 +761,29 @@ def _aired_parts(*, having: bool) -> _AiredParts:
     skips a NULL, so `dated` is NULL only with neither a finish nor a finale."""
     finished = Media.airing_status == AIRING_STATUS_FINISHED_AIRING
     airing = Media.airing_status == AIRING_STATUS_CURRENTLY_AIRING
-    finished_on = func.coalesce(Media.aired_to, Media.aired_from)
-    # Capped at today: a finish in the running year is no later than that. `least` skips a NULL,
-    # so a media without even a year must not reach it.
-    finished_in = case((
-        finished_on.is_(None) & Media.anime_season_year.is_not(None),
-        func.least(_year_end(Media.anime_season_year), utc_today(), type_=Date),
-    ))
-    # (last finish, last finish by year alone, finale, airing, announced) at either grain.
+    # (last finish, the last year of those without a date, finale, airing, announced) at either grain.
     grain: tuple[Any, Any, Any, Any, Any]
     if not having:
         unaired = Media.airing_status == AIRING_STATUS_NOT_YET_AIRED
         grain = (
-            case((finished, finished_on)), case((finished, finished_in)), case((airing, Media.aired_to)), airing,
+            case((finished, FINISHED_ON)), case((finished, FINISHED_IN)), case((airing, Media.aired_to)), airing,
             case((unaired, _release_key(having=False))),
         )
     else:
         grain = (
-            func.max(finished_on).filter(MAIN_STORY & finished),
-            func.max(finished_in).filter(MAIN_STORY & finished),
+            func.max(FINISHED_ON).filter(MAIN_STORY & finished),
+            func.max(FINISHED_IN).filter(MAIN_STORY & finished),
             func.max(Media.aired_to).filter(MAIN_STORY & airing),
             func.bool_or(MAIN_STORY & airing),
             func.coalesce(*_announced_keys()),
         )
     last_finish, last_year, finale, airs, announced = grain
     known = func.greatest(last_finish, finale, type_=Date)
-    return _AiredParts(func.greatest(known, last_year, type_=Date), known, finale, airs, announced)
+    # A year alone stands at its end, capped at today: a finish in the running year is no later than that.
+    by_year = last_year > func.coalesce(func.extract("year", known), 0)
+    year = case((by_year, last_year))
+    dated = case((by_year, func.least(_year_end(last_year), utc_today(), type_=Date)), else_=known)
+    return _AiredParts(dated, year, finale, airs, announced)
 
 
 def _aired_key(*, having: bool):
@@ -923,9 +929,9 @@ async def aired_by_id(
     part won. Its date is the key's own `dated`, so the place shown is the one ordered by, or
     the year alone where the date only stands for one. A tie of the finale with the last finish reads as
     airing: the date is the same either way, and that season still airs."""
-    def place(dated, known, finale, airing, key) -> SortValueFields:
-        if dated and dated != known:
-            return SortValueFields(finale_year=dated.year, airing_now=False)
+    def place(dated, year, finale, airing, key) -> SortValueFields:
+        if year:
+            return SortValueFields(finale_year=year, airing_now=False)
         if dated:
             return SortValueFields(finale_on=dated, airing_now=dated == finale)
         if airing:

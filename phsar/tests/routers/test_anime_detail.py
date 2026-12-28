@@ -142,7 +142,10 @@ async def test_anime_detail_season_range(client, user_auth_headers, anime_for_de
 
 @pytest.mark.parametrize(("seasons", "expected"), [
     ([(SeasonType.Fall, 2020), (None, 2027)], ("Fall 2020", "2027")),
-    ([(SeasonType.Fall, 2027), (None, 2027)], ("Fall 2027", "2027")),
+    # A year with a known season adds nothing to it.
+    ([(SeasonType.Fall, 2027), (None, 2027)], ("Fall 2027", None)),
+    ([(SeasonType.Winter, 2012), (SeasonType.Fall, 2012), (None, 2012)], ("Winter 2012", "Fall 2012")),
+    ([(None, 2012), (SeasonType.Fall, 2012), (None, 2014)], ("Fall 2012", "2014")),
     ([(None, 2027)], ("2027", None)),
     ([(None, None)], (None, None)),
 ])
@@ -243,14 +246,14 @@ async def test_anime_detail_media_carry_their_air_dates(client, user_auth_header
     db_session.add_all([
         Media(**media_kwargs(anime.id, 88201, airing_status="Currently Airing",
             aired_from=date(2026, 7, 3), aired_to=date(2026, 9, 21))),
-        Media(**media_kwargs(anime.id, 88202, airing_status="Currently Airing", aired_to=None)),
+        Media(**media_kwargs(anime.id, 88202, airing_status="Currently Airing", aired_to_year=2027)),
     ])
     await db_session.flush()
 
     response = await client.get(f"/media/anime?anime_uuid={anime.uuid}", headers=user_auth_headers)
 
-    assert {(m["aired_from"], m["aired_to"]) for m in response.json()["media"]} == {
-        ("2026-07-03", "2026-09-21"), (None, None),
+    assert {(m["aired_from"], m["aired_to"], m["aired_to_year"]) for m in response.json()["media"]} == {
+        ("2026-07-03", "2026-09-21", None), (None, None, 2027),
     }
 
 

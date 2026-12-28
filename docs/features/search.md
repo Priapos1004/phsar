@@ -235,12 +235,15 @@ after its season has passed sorts at that past season.
 **Latest aired says how fresh; release says what comes next.** Its key is one date. An
 anime sits at the later of the day its main story last finished — an entry's `aired_to`,
 else its `aired_from`, the same day for a one-episode entry and the start of a series MAL
-gave no end — and the `aired_to` of a main entry airing now, a finale still to come
+gave no end (`FINISHED_ON`) — and the `aired_to` of a main entry airing now, a finale still to come
 included; else at today while it airs, else at its closest announced season's first day
 (January, April, July or October 1st), else TBA, after every date. A year alone stands for its
 December 31st, whether an announcement's or a finish's, though a finish never sits past
-today. So announcements count
-only for an anime with nothing aired, a season airing without an end date leaves the anime
+today. A finish has only a year (`FINISHED_IN`) where MAL gives its end as one, even beside a
+premiere it dates, or gives no more than the premiere's year. It counts only when it is later
+than the year of every date above, so a date wins within its year. So announcements count
+only for an anime with nothing aired, a season airing without an end date, or with only its
+year, leaves the anime
 at its last finished one, and a status MAL hasn't caught up on, with a passed `aired_to`,
 can't pull an anime below a later finish. A tie at a date goes to `sort_order`'s
 tiebreak. An announcement whose

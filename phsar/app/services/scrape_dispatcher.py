@@ -19,6 +19,7 @@ helpers and is purely a discovery pass that hands off to user_scrape.
 
 import logging
 import math
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, NamedTuple
 
@@ -850,7 +851,7 @@ async def _refresh_one_anime(
     last_checked_at unchanged and force re-selection next sweep.
 
     Two diff buckets:
-    - volatile (score/scored_by/episodes/airing_status/aired_to) gates the
+    - volatile (the fields `_apply_media_diff` compares) gates the
       per-media stability counter (advanced here) and the per-anime one
       (`volatile_changed`, OR'd across the refreshed media)
     - metadata (description/title/name_*/cover_image/age_rating/...) does
@@ -1229,6 +1230,22 @@ def _premiere_updates(media: Media, payload: dict) -> dict[str, Any]:
     }
 
 
+def _end_updates(payload: dict) -> dict[str, Any]:
+    """The end as MAL now gives it, date and year both at once, since the table takes only one; empty
+    to leave ours: docs/features/jobs.md, "An end date and an end year replace each other"."""
+    updates = {"aired_to": parse_mal_date(payload.get("aired_to")), "aired_to_year": payload.get("aired_to_year")}
+    return updates if any(updates.values()) else {}
+
+
+def _write(media: Media, updates: dict[str, Any], capture: Callable[[str, object, object], None]) -> bool:
+    """Write the columns of `updates` that differ from ours, each through `capture`. True when any did."""
+    changed = {field: value for field, value in updates.items() if getattr(media, field) != value}
+    for field, value in changed.items():
+        capture(field, getattr(media, field), value)
+        setattr(media, field, value)
+    return bool(changed)
+
+
 def _jsonable(value: object) -> object:
     """Coerce values into a JSONB-safe shape for the diff sink. Date-valued
     captures are the only ones Python's default json encoder rejects (the JSONB
@@ -1261,7 +1278,6 @@ async def _apply_metadata_diff(
     callers that don't care leave it None.
     """
     text_changed = False
-    other_changed = False
 
     def _capture(field: str, old: object, new: object) -> None:
         if diff_sink is not None:
@@ -1299,12 +1315,7 @@ async def _apply_metadata_diff(
     if payload.get("media_type") in _VALID_MEDIA_TYPES:
         updates["media_type"] = MediaType(payload["media_type"])
     updates |= _premiere_updates(media, payload)
-    for field, new_val in updates.items():
-        current = getattr(media, field)
-        if current != new_val:
-            _capture(field, current, new_val)
-            setattr(media, field, new_val)
-            other_changed = True
+    other_changed = _write(media, updates, _capture)
 
     if text_changed:
         # Same DELETE-then-INSERT discipline as anime-side regen: a new
@@ -1515,20 +1526,8 @@ def _apply_media_diff(
         media.episodes = new_episodes
         changed = True
 
-    new_airing_status = payload.get("airing_status")
+    updates = _end_updates(payload)
     # airing_status is NOT NULL — refuse to clobber with a missing value.
-    if new_airing_status is not None and media.airing_status != new_airing_status:
-        _capture("airing_status", media.airing_status, new_airing_status)
-        media.airing_status = new_airing_status
-        changed = True
-
-    # None-guarded like every sibling volatile field: a transient MAL
-    # response that omits end_date on a finished media must not null a
-    # populated aired_to (and reset its stability counter).
-    new_aired_to = parse_mal_date(payload.get("aired_to"))
-    if new_aired_to is not None and media.aired_to != new_aired_to:
-        _capture("aired_to", media.aired_to, new_aired_to)
-        media.aired_to = new_aired_to
-        changed = True
-
-    return changed
+    if payload.get("airing_status") is not None:
+        updates["airing_status"] = payload["airing_status"]
+    return _write(media, updates, _capture) or changed

@@ -131,9 +131,10 @@ prior is centred over its parent's candidates so the parent is never counted twi
 - **continuation**: continuing a started anime or starting a fresh one; and among
   continuations, momentum — the runs since the franchise was last watched, read only when its
   next part was already watchable then, since how fast a studio made it is no user's momentum;
-- **finale**: the days since the commitment's last finale, MAL's end date, else for a finished
-  release without one its first air date, if MAL gives more than a year; an airing season
-  without one is undated, since the ranking guesses no finale (the hero's estimate is display-only). One curve for fresh starts and
+- **finale**: the days since the commitment's last finale, dated as
+  [Latest aired](search.md#sorting) dates a finish, and undated where that has only a year
+  (`_last_finale`). An airing season without an end date is undated too, since the ranking
+  guesses no finale (the hero's estimate is display-only). One curve for fresh starts and
   one for continuations, each among its own kind, since a fresh show and a fresh sequel pull
   differently.
   An undated finale, or one more than `AIRING_AHEAD` days ahead (a season still airing), is off

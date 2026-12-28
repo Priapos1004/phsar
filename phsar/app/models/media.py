@@ -180,9 +180,10 @@ class Media(BaseModel):
     anime_season_name: Mapped[SeasonType | None] = mapped_column(Enum(SeasonType), nullable=True)
     anime_season_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     airing_status: Mapped[str] = mapped_column(String, nullable=False)
-    # NULL where MAL gives only a year: docs/features/scraping.md, "Value translation".
+    # Either date is NULL where MAL gives only its year: docs/features/scraping.md, "Value translation".
     aired_from: Mapped[date | None] = mapped_column(Date, nullable=True)
     aired_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    aired_to_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     duration: Mapped[str | None] = mapped_column(String, nullable=True)
     duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
@@ -266,6 +267,8 @@ class Media(BaseModel):
             "aired_from IS NULL OR anime_season_name IS NOT NULL",
             name="check_aired_from_has_season",
         ),
+        CheckConstraint("aired_to IS NULL OR aired_to_year IS NULL", name="check_one_aired_to"),
+        CheckConstraint("aired_to_year >= 1900 AND aired_to_year <= 2200", name="check_aired_to_year_4_digits"),
     )
 
     # Relationships
@@ -307,12 +310,10 @@ Index(
     Media.anime_id,
     postgresql_where=text("airing_status = 'Currently Airing'"),
 )
-# `anime_id` with `relation_type` is the access path for "this anime's main story" lookups
-# (`watchlist_dao.franchise_signals`, for one), so don't make it partial on Main. No query
-# bounds on the trailing `aired_from`.
+# For passes over every anime's main story (`search_filters.with_sequels`, for one), which read
+# this index alone. The main story is `MAIN_STORY_RELATIONS`, so don't make it partial on Main.
 Index(
-    "ix_media_main_aired_from",
+    "ix_media_anime_id_relation_type",
     Media.anime_id,
     Media.relation_type,
-    Media.aired_from,
 )

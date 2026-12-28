@@ -49,6 +49,7 @@ def _info(mal_id: int, title: str, *, media_type: str = "ONA", aired_from: str =
         "anime_season_year": int(aired_from[:4]),
         "aired_from": aired_from,
         "aired_to": None,
+        "aired_to_year": None,
         "airing_status": airing_status,
         "duration": None,
         "duration_seconds": duration_seconds,

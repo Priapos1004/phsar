@@ -49,18 +49,18 @@
 
 	// Per-dim metadata. `format` turns a raw bucket key into its display string — the
 	// buckets are keyed on the FILTER value (see TAG_DIM_KEYS), so age ratings arrive as
-	// "17" and only become "R-17+" here and in the tooltip. `short` is for where that is too
-	// long: the label beside the bar, whose column on a phone is about as wide as "Summer 2012",
-	// and the tooltip on the narrowest phones.
-	const DIMS: Record<TagDim, { label: string; singular: string; format: (tag: string) => string; short?: (tag: string) => string }> = {
+	// "17" and only become "R-17+" here and in the tooltip.
+	const DIMS: Record<TagDim, { label: string; singular: string; format: (tag: string) => string }> = {
 		genres: { label: 'Genres', singular: 'genre', format: (t) => t },
 		sources: { label: 'Source', singular: 'source', format: (t) => t },
 		studios: { label: 'Studios', singular: 'studio', format: (t) => t },
-		seasons: { label: 'Seasons', singular: 'season', format: formatSeasonFilter, short: (t) => (t.includes(' ') ? t : `Unknown ${t}`) },
+		seasons: { label: 'Seasons', singular: 'season', format: formatSeasonFilter },
 		ageRatings: { label: 'Age', singular: 'age rating', format: (t) => AGE_RATING_LABELS[Number(t)] ?? t },
 	};
 
-	const shortLabel = (t: string) => (DIMS[dim].short ?? DIMS[dim].format)(t);
+	// For where a season MAL doesn't name reads too long: the label beside the bar, whose column on
+	// a phone is about as wide as "Summer 2012", and the tooltip on the narrowest phones.
+	const shortLabel = (t: string) => (dim === 'seasons' && !t.includes(' ') ? `Unknown ${t}` : DIMS[dim].format(t));
 
 	let dim = $state<TagDim>('genres');
 	let sortKey = $state<MetricKey>('avg');

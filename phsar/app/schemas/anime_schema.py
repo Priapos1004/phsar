@@ -108,6 +108,7 @@ class AnimeMediaItem(BaseModel):
     airing_status: str
     aired_from: date | None = None
     aired_to: date | None = None
+    aired_to_year: int | None = None
     anime_season_name: str | None = None
     anime_season_year: int | None = None
     total_watch_time: int | None = None

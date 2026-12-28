@@ -143,6 +143,7 @@ def _payload(
     episodes: int | None = 12,
     airing_status: str = "Finished Airing",
     aired_to: str | None = "2020-06-30",
+    aired_to_year: int | None = None,
 ) -> dict:
     return {
         "score": score,
@@ -150,6 +151,7 @@ def _payload(
         "episodes": episodes,
         "airing_status": airing_status,
         "aired_to": aired_to,
+        "aired_to_year": aired_to_year,
     }
 
 
@@ -308,16 +310,35 @@ def test_diff_refuses_to_clobber_score_with_omitted_field():
     assert media.scored_by == 5_000_000
 
 
-def test_diff_refuses_to_clobber_aired_to_with_none():
-    """A transient MAL response that omits end_date on a finished media
-    must not null a populated aired_to (nor reset the stability counter) —
-    the same None-guard every sibling volatile field carries."""
+@pytest.mark.parametrize(("ours", "mals", "after"), [
+    pytest.param(("2027-01-01", None), (None, 2027), (None, 2027), id="year-replaces-date"),
+    pytest.param((None, 2027), ("2027-03-28", None), ("2027-03-28", None), id="date-replaces-year"),
+    pytest.param((None, 2027), (None, 2027), (None, 2027), id="same-year"),
+    pytest.param((None, 2027), (None, 2028), (None, 2028), id="year-moved"),
+    # MAL may leave an end out of one response.
+    pytest.param(("2027-03-28", None), (None, None), ("2027-03-28", None), id="date-omitted"),
+    pytest.param((None, 2027), (None, None), (None, 2027), id="year-omitted"),
+    pytest.param((None, None), (None, 2027), (None, 2027), id="year-revealed"),
+])
+def test_an_end_follows_what_mal_gives(ours, mals, after):
+    """Date and year replace each other, since the table takes only one, and a second identical
+    refresh changes nothing: one that did would log the same change every night and never let the
+    media settle."""
+    day, year = ours
     media = Media(**media_kwargs(anime_id=1, mal_id=1, score=7.5, scored_by=1000, episodes=12,
-        airing_status="Finished Airing",
-        aired_to=date(2020, 6, 30),
+        aired_to=date.fromisoformat(day) if day else None, aired_to_year=year,
     ))
-    assert _apply_media_diff(media, _payload(aired_to=None)) is False
-    assert media.aired_to == date(2020, 6, 30)
+    payload = _payload(aired_to=mals[0], aired_to_year=mals[1])
+    sink: list[dict] = []
+    assert _apply_media_diff(media, payload, diff_sink=sink) is (ours != after)
+    assert (media.aired_to and media.aired_to.isoformat(), media.aired_to_year) == after
+    assert {(e["field"], e["old"], e["new"]) for e in sink} == {
+        (f, old, new) for f, old, new in zip(("aired_to", "aired_to_year"), ours, after, strict=True) if old != new
+    }
+
+    again: list[dict] = []
+    assert _apply_media_diff(media, payload, diff_sink=again) is False
+    assert again == []
 
 
 # ---------------------------------------------------------------------------

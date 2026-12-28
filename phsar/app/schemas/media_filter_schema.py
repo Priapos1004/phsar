@@ -90,7 +90,7 @@ class SortValueFields(BaseModel):
     # tell a finale to come from a past one: a status MAL hasn't caught up on leaves a passed
     # `aired_to` on an airing media.
     finale_on: date | None = None
-    # In place of `finale_on` where MAL dates the last finish by its premiere's year alone.
+    # In place of `finale_on` where MAL gives the last finish only as a year.
     finale_year: int | None = None
     airing_now: bool | None = None
     announced_at: datetime | None = None

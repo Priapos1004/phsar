@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The airing status badge both detail heroes show, the whole cascade in one component so the
-	// pair stays one badge. The "until" is the most relevant date MAL gives (`airingUntil`), so
-	// while a media airs undated, or several air at once, a tooltip gives each airing media's
+	// pair stays one badge. The "until" is the most relevant end MAL gives (`airingUntil`), so
+	// while a media airs without one, or several air at once, a tooltip gives each airing media's
 	// finale as far as it can be said (`describeFinale`), under its title.
 	import Tooltip from '#lib/components/Tooltip.svelte';
 	import * as cls from '#lib/styles/classes.ts';

@@ -32,7 +32,7 @@ STANDALONE_SECONDS = 20 * 3600
 MEDIAN_EPISODES = {"TV": 13, "ONA": 12, "Movie": 1, "Special": 1, "OVA": 1, "TVSpecial": 1}
 MEDIAN_DURATION = {"TV": 1420, "Movie": 5160, "ONA": 641, "Special": 660, "OVA": 1500, "TVSpecial": 1441}
 
-VERSION = 12
+VERSION = 13
 EPOCH = date(1970, 1, 1)
 DAY = 86400.0
 
@@ -57,9 +57,10 @@ class MediaRow(NamedTuple):
     season_year: int | None
     season_name: str | None
     season_key: int | None  # `search_filters.SEASON_KEY`
-    aired_from: date | None
     premiere_day: date | None  # `Media.premiere_day`
     aired_to: date | None
+    finished_on: date | None  # `search_filters.FINISHED_ON`
+    finished_in: int | None  # `search_filters.FINISHED_IN`
     unaired: bool  # airing_status is "Not yet aired"
     airing: bool  # airing_status is "Currently Airing"
     awaited: bool  # in `search_filters.AWAITED_STORY`
@@ -140,11 +141,9 @@ def _finale_day(m: MediaRow) -> float:
     """The day a media's last episode airs: MAL's end date, past or ahead; for an airing season
     without one, inf (why: docs/features/recommender.md, "The ranking"); else the day it aired, NaN
     where MAL gives only a year."""
-    if m.aired_to:
-        return float((m.aired_to - EPOCH).days)
-    if m.airing:
+    if m.airing and not m.aired_to:
         return math.inf
-    return float((m.aired_from - EPOCH).days) if m.aired_from else math.nan
+    return float((m.finished_on - EPOCH).days) if m.finished_on else math.nan
 
 
 # --- The catalogue -------------------------------------------------------------------------------
@@ -171,6 +170,7 @@ class Catalogue(NamedTuple):
     standalone: np.ndarray
     start: np.ndarray  # day, NaN when unknown
     finale: np.ndarray  # day its last episode airs, inf while airing without MAL's end date
+    finale_year: np.ndarray  # the first day of the year it ended in where MAL gives no more, else -inf
     aired_day: np.ndarray  # the day it counts as aired from: -inf when undated, inf when not aired yet
     ready: list["ReadyItem"]  # each media's readiness facts, its watch status left to the user
     awaited_of: list[list[int]]  # per star, the positions of its awaited story's media
@@ -249,6 +249,9 @@ def catalogue(
         standalone=np.array([(m.total_watch_time or 0) >= STANDALONE_SECONDS for m in media], dtype=bool),
         start=np.array([_start_day(m) for m in media]),
         finale=np.array([_finale_day(m) for m in media]),
+        finale_year=np.array([
+            float((date(m.finished_in, 1, 1) - EPOCH).days) if m.finished_in else -math.inf for m in media
+        ]),
         aired_day=aired_day,
         ready=ready,
         awaited_of=awaited_of, genre_names=list(genre_col),
@@ -637,7 +640,7 @@ class State(NamedTuple):
     planned: np.ndarray  # some listed media has aired: the list, not the main story, is the commitment
     hours: np.ndarray  # what picking it commits to
     start: np.ndarray  # the day that commitment's earliest season starts, NaN when unknown
-    finale: np.ndarray  # the day its last season ends
+    finale: np.ndarray  # the day its last season ends, NaN when undated, inf as in `Catalogue.finale`
 
 
 def state(
@@ -688,6 +691,16 @@ def _standing(
     return aired, unwatched, touched, has_main, touched & ~dropped_main & (per_star(unwatched) > 0)
 
 
+def _last_finale(cat: Catalogue, star: np.ndarray, positions: np.ndarray, n: int) -> np.ndarray:
+    """Per star, the last finale among its `positions` (`star` names each one's), NaN without one
+    and where a part ended in a later year, on a day MAL doesn't give (`search_filters.FINISHED_IN`)."""
+    last, year = np.full(n, math.nan), np.full(n, -math.inf)
+    np.fmax.at(last, star, cat.finale[positions])
+    np.maximum.at(year, star, cat.finale_year[positions])
+    last[year > last] = math.nan
+    return last
+
+
 def _commitment(cat: Catalogue, mask: np.ndarray, n: int) -> tuple[np.ndarray, ...]:
     """Per star, the hours, earliest start and last finale of the media picking it starts:
     walking its masked media in order, everything up to the first standalone media, or that
@@ -705,10 +718,9 @@ def _commitment(cat: Catalogue, mask: np.ndarray, n: int) -> tuple[np.ndarray, .
     take = first | (~opens_alone & (seen - before_group == 0))
     star, taken = rows[take], idx[take]
     np.add.at(hours, star, cat.hours[taken])
-    start, finale = np.full(n, math.nan), np.full(n, math.nan)
+    start = np.full(n, math.nan)
     np.fmin.at(start, star, cat.start[taken])
-    np.fmax.at(finale, star, cat.finale[taken])
-    return hours, start, finale
+    return hours, start, _last_finale(cat, star, taken, n)
 
 
 def _rank(x: np.ndarray) -> np.ndarray:
@@ -1200,8 +1212,9 @@ def _visit(j: int, run: Run, M: _Moment, cat: Catalogue, led: Ledger, last: dict
     if in_C:
         hours, start, finale = M.s.hours[row], M.s.start[row], M.s.finale[row]
     else:  # no candidate then: its own media's span, as `ledger` does
-        own = [p for e in led.natural[run.first: run.last + 1] for p in e.media]
-        hours, start, finale = run.hours, np.fmin.reduce(cat.start[own]), np.fmax.reduce(cat.finale[own])
+        own = np.array([p for e in led.natural[run.first: run.last + 1] for p in e.media])
+        hours, start = run.hours, np.fmin.reduce(cat.start[own])
+        finale = _last_finale(cat, np.zeros_like(own), own, 1)[0]
     if fresh:
         last["genre"][cat.genres[row]] = j
         last["sector"][cat.sector_ix[row]] = j

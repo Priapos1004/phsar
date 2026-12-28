@@ -69,13 +69,13 @@ format — the DB enums, and literals such as the `ix_media_airing_now` partial 
   underscores) plus a `spin_off` → `spin-off` alias, so a sweep re-fetch doesn't
   rewrite every spin-off edge.
 - **Air dates carry no time.** MAL publishes `start_date` / `end_date` as bare
-  `YYYY-MM-DD`, stored as sent. A month alone (`YYYY-MM`) takes its 1st, and an
-  `end_date` that is only a year its January 1st, which is not recoverable.
-- **A premiere MAL gives only as a year stays a year**: `anime_season_year` alone, with
-  no `aired_from` and no season name. A padded January 1st would read as a date, and as
-  Winter, which MAL never said. Checks on the table hold the shape: a date has a
-  season, and a season name has a year. What needs a day all the same, for an age, a
-  cadence or an order, reads `Media.premiere_day`.
+  `YYYY-MM-DD`, stored as sent. A month alone (`YYYY-MM`) takes its 1st.
+- **What MAL gives only as a year stays a year.** A premiere is `anime_season_year` alone,
+  with no `aired_from` and no season name; an end is `aired_to_year`, with no `aired_to`. A
+  padded January 1st would read as a date, and a premiere's as Winter, which MAL never said.
+  Checks on the table hold the shape: a date has a season, a season name has a year, and
+  an end is a date or a year. What needs a day all the same has
+  [`Media.premiere_day`](../../.claude/rules/database.md).
 - **The season is MAL's `start_season`**, which files some shows under the quarter after
   their premiere's. For a date without one, `_season_of` derives it by the pattern MAL's
   own answers follow.

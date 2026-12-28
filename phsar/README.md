@@ -901,6 +901,7 @@ erDiagram
         varchar airing_status
         date aired_from
         date aired_to
+        integer aired_to_year
         varchar duration
         integer duration_seconds
     }

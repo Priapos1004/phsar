@@ -159,6 +159,9 @@ date and season of ours. Undated, a withdrawn premiere
 waits on the long tail with the other undated announcements, so a new date shows within
 `SWEEP_LONG_TAIL_DAYS` rather than a week.
 
+**An end date and an end year replace each other**, whichever MAL gives now. An end it leaves
+out keeps ours at any status.
+
 **Step 2** probes relations for anime that are settled (not airing, stable count
 past `SWEEP_STABILIZE_THRESHOLD`, last probe ≥ 7 days ago) and attaches whatever
 is discovered. The 7-day floor keeps probing roughly weekly even though

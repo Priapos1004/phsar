@@ -36,6 +36,7 @@ export interface MediaConnected {
 	airing_status: string;
 	aired_from: string | null;
 	aired_to: string | null;
+	aired_to_year: number | null;
 	duration: string | null;
 	duration_seconds: number | null;
 	genres: string[];
@@ -408,6 +409,7 @@ export interface AnimeMediaItem {
 	airing_status: string;
 	aired_from: string | null;
 	aired_to: string | null;
+	aired_to_year: number | null;
 	anime_season_name: string | null;
 	anime_season_year: number | null;
 	total_watch_time: number | null;

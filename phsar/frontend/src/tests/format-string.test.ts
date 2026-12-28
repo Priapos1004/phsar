@@ -282,6 +282,14 @@ describe('formatAiringStatus', () => {
 	});
 });
 
+/** A media, airing unless told otherwise, with its end as MAL gives it: a date, a year alone or nothing. */
+const media = (end: string | number | null, relation_type = 'main', airing_status = 'Currently Airing') => ({
+	media_type: 'TV', episodes: 12, aired_from: null, airing_status, relation_type,
+	aired_to: typeof end === 'string' ? end : null,
+	aired_to_year: typeof end === 'number' ? end : null,
+});
+const tv = { ...media(null), aired_from: '2026-10-02' };
+
 describe('airingStatusParts', () => {
 	// What only the parts form can show is that the qualifier is separable at all, which is
 	// what lets the badge move it without breaking the phrase.
@@ -305,6 +313,7 @@ describe('airingStatusParts', () => {
 		const now = new Date(2026, 11, 22);
 		expect(airingStatusParts('Currently Airing', false, '2026-12-01', now).main).toBe('Currently Airing until Dec 2026');
 		expect(airingStatusParts('Currently Airing', false, '2027-01-01', now).main).toBe('Currently Airing until Jan 1, 2027');
+		expect(airingStatusParts('Currently Airing', false, '2027', now).main).toBe('Currently Airing until 2027');
 	});
 
 	it('shows no date for finished or unaired titles even when one is passed', () => {
@@ -333,8 +342,6 @@ describe('resolveTitle', () => {
 });
 
 describe('estimateFinale', () => {
-	const tv = { media_type: 'TV', episodes: 12, aired_from: '2026-10-02', aired_to: null };
-
 	it('counts a week per episode from the premiere, to the week after the last slot', () => {
 		expect(estimateFinale(tv)).toEqual({ date: '2026-12-25' });
 		expect(estimateFinale({ ...tv, aired_from: '2026-12-20', episodes: 3 })).toEqual({ date: '2027-01-10' });
@@ -356,8 +363,6 @@ describe('estimateFinale', () => {
 
 describe('airingUntil', () => {
 	const now = new Date(2026, 11, 22);
-	const media = (aired_to: string | null, relation_type = 'main', airing_status = 'Currently Airing') =>
-		({ media_type: 'TV', episodes: 12, aired_from: null, aired_to, airing_status, relation_type });
 
 	it('takes the latest main-story finale still ahead, past a later side story', () => {
 		expect(airingUntil([media('2026-12-28'), media(null), media('2027-02-24', 'side_story')], now)).toBe('2026-12-28');
@@ -377,26 +382,33 @@ describe('airingUntil', () => {
 		expect(airingUntil([media('2026-12-20'), media(null, 'main', 'Finished Airing')], now)).toBe('2026-12-20');
 	});
 
+	it('takes an end MAL gives only as a year, behind a date in the same year', () => {
+		expect(airingUntil([media(2027)], now)).toBe('2027');
+		expect(airingUntil([media(2027), media('2027-03-28')], now)).toBe('2027-03-28');
+		expect(airingUntil([media(2028), media('2027-03-28')], now)).toBe('2028');
+		// The running year is still ahead, so a passed date gives way to it.
+		expect(airingUntil([media(2026), media('2026-12-20')], now)).toBe('2026');
+		expect(airingUntil([media(2025), media('2026-12-30', 'side_story')], now)).toBe('2026-12-30');
+	});
+
 	it('ignores a finished media, whose end says nothing about what airs now', () => {
 		expect(airingUntil([media('2026-12-28'), media('2027-03-01', 'main', 'Finished Airing')], now)).toBe('2026-12-28');
 	});
 });
 
 describe('airingTip', () => {
-	const media = (aired_to: string | null, airing_status = 'Currently Airing') =>
-		({ media_type: 'TV', episodes: 12, aired_from: null, aired_to, airing_status, relation_type: 'main' });
-
 	it("lists every airing media when the until can't tell their finales", () => {
 		expect(airingTip([media(null)])).toHaveLength(1);
 		expect(airingTip([media('2026-12-28'), media('2027-02-24')])).toHaveLength(2);
-		expect(airingTip([media('2026-12-28'), media(null, 'Finished Airing')])).toEqual([]);
-		expect(airingTip([media(null), media('2026-01-01', 'Finished Airing')])).toHaveLength(1);
+		expect(airingTip([media('2026-12-28'), media(null, 'main', 'Finished Airing')])).toEqual([]);
+		expect(airingTip([media(null), media('2026-01-01', 'main', 'Finished Airing')])).toHaveLength(1);
+		// A year alone is an end the until can name.
+		expect(airingTip([media(2027)])).toEqual([]);
 	});
 });
 
 describe('describeFinale', () => {
 	const now = new Date(2026, 11, 22);
-	const tv = { media_type: 'TV', episodes: 12, aired_from: '2026-10-02', aired_to: null };
 	const text = (m: Parameters<typeof describeFinale>[0]) => describeFinale(m, now).text;
 
 	it("prefers MAL's date, then the estimate, then the reason", () => {
@@ -408,6 +420,15 @@ describe('describeFinale', () => {
 		expect(text({ ...tv, episodes: 10 })).toBe('Estimated to end around Dec 11, which has passed');
 		expect(text({ ...tv, aired_from: '2026-12-01', episodes: 3 })).toBe('Estimated to end around Dec 22');
 		expect(text({ ...tv, episodes: 24 })).toBe('No estimate, since a show this long often pauses between cours');
+	});
+
+	it.each([
+		[2027, 'Ends in 2027'],
+		// Passed only once the year is over.
+		[2026, 'Ends in 2026'],
+		[2025, 'Ended in 2025'],
+	])('names an end MAL gives only as the year %i, never the estimate', (aired_to_year, shown) => {
+		expect(describeFinale({ ...tv, aired_to_year }, now)).toEqual({ text: shown, estimated: false });
 	});
 
 	it('never parses a date from the string', () => {

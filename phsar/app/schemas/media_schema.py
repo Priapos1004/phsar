@@ -28,6 +28,7 @@ class MediaBase(BaseModel):
     airing_status: str
     aired_from: date | None
     aired_to: date | None
+    aired_to_year: int | None
     duration: str | None
     duration_seconds: int | None
 

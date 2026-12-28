@@ -40,13 +40,16 @@ def _key(season, year):
 
 
 def _media(media_id, anime_id, *, main=True, episodes=12, duration=1440, year=2024, season="Winter",
-           unaired=False, airing=False, aired_from=None, premiere_day=None, aired_to=None, awaited=None):
+           unaired=False, airing=False, aired_from=None, premiere_day=None, aired_to=None, ended_in=None, awaited=None):
+    """Without a date, a media ended in `ended_in`, else in its `year`, as `FINISHED_IN` reads it."""
+    finished_on = aired_to or aired_from
     return rc.MediaRow(
         media_id=media_id, anime_id=anime_id, mal_id=media_id, main=main, media_type="TV",
         episodes=episodes, duration_seconds=duration,
         total_watch_time=episodes * duration if episodes and duration else None,
         season_year=year, season_name=season, season_key=_key(season, year),
-        aired_from=aired_from, premiere_day=premiere_day or aired_from, aired_to=aired_to, unaired=unaired, airing=airing,
+        premiere_day=premiere_day or aired_from, aired_to=aired_to, finished_on=finished_on,
+        finished_in=None if finished_on else ended_in or year, unaired=unaired, airing=airing,
         awaited=main if awaited is None else awaited,
     )
 
@@ -455,6 +458,21 @@ def test_freshness_runs_from_the_finale_not_the_start(media, days):
         assert u[0] == pytest.approx(math.log(days + 8))
 
 
+@pytest.mark.parametrize(("parts", "finale"), [
+    ([{"aired_to": date(2013, 11, 23)}, {"year": 2016}], None),
+    # Started first, ended last.
+    ([{"year": 1995, "ended_in": 2002}, {"aired_to": date(1998, 7, 1)}], None),
+    ([{"year": 2010}, {"aired_to": date(2013, 11, 23)}], date(2013, 11, 23)),
+    # A date wins within its year, January 1st included, and over a part without even a year.
+    ([{"aired_to": date(2013, 1, 1)}, {"year": 2013}], date(2013, 1, 1)),
+    ([{"aired_to": date(2013, 11, 23)}, {"year": None}], date(2013, 11, 23)),
+])
+def test_a_part_that_ended_in_a_later_year_leaves_the_anime_undated(parts, finale):
+    cat = _catalogue([_star(1, [0.0])], [_media(10 + i, 1, **part) for i, part in enumerate(parts)])
+    read = rc.state(cat, T0, *NO_RATINGS).finale[0]
+    assert math.isnan(read) if finale is None else read == (finale - rc.EPOCH).days
+
+
 def test_the_finale_clock_reads_back_in_days():
     """`finale_days` undoes `_finale_u`, so the prior's steps and the audit's bands cut at the days."""
     assert rc.finale_days(rc._finale_u(np.array([rc._day(T0) - 45.0]), T0))[0] == pytest.approx(45)
@@ -625,6 +643,22 @@ def test_release_and_finale_count_runs_since_on_the_run_clock():
     assert [int(cat.anime_id[r]) for r in m.M.C.tolist()] == [9]
     since = {f: m.due_top[f][1].tolist() for f in ("release", "finale_fresh", "finale_sequel")}
     assert since == {"release": [1.0], "finale_fresh": [1.0], "finale_sequel": [2.0]}
+
+
+@pytest.mark.parametrize(("ended_in", "since"), [(2021, 2.0), (2019, 1.0)])
+def test_a_pick_that_was_no_candidate_visits_only_a_dated_finale(ended_in, since):
+    """Anime 10, side stories alone and so never a candidate, is the last pick: one part ended on a
+    day in 2020, MAL gives the other's end as a year. A later year leaves the pick no finale to
+    visit, so the last visit is the pick before."""
+    old = {"aired_to": date(2020, 1, 1)}
+    media = [
+        *(_media(10 * a, a, **old) for a in range(1, 10)),
+        _media(100, 10, main=False, **old), _media(101, 10, main=False, ended_in=ended_in),
+    ]
+    cat = _catalogue([_star(a, [float(a)]) for a in range(1, 11)], media)
+    m = rc._replay(cat, _ledger(cat, _days(*((10 * a, 20 - a) for a in range(1, 9)), (100, 3), (101, 3))), T0)[0]
+    assert [int(cat.anime_id[r]) for r in m.M.C.tolist()] == [9]
+    assert m.due_top["finale_fresh"][1].tolist() == [since]
 
 
 @pytest.mark.parametrize("bw", [0.5, 40.0])

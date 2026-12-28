@@ -6,7 +6,6 @@ from app.models.media import AGE_RATING_TIERS, AgeRating, Media
 from app.services.mal_scraper import (
     _TRANSLATED_COLUMNS,
     MalScraper,
-    _mal_date_to_iso,
     is_hentai,
     parse_relation_edges,
     unknown_mal_codes,
@@ -747,18 +746,6 @@ def test_extract_information_leaves_a_url_off_the_cover_path_alone():
     assert MalScraper().extract_information(obj)["cover_image"] == off_path
 
 
-def test_mal_date_to_iso_handles_partial_dates():
-    """MAL emits partial dates (`YYYY`, `YYYY-MM`) for older/imprecise
-    records; the missing month/day fill with 01."""
-    assert _mal_date_to_iso("2011") == "2011-01-01"
-    assert _mal_date_to_iso("2011-04") == "2011-04-01"
-    assert _mal_date_to_iso("2011-04-02") == "2011-04-02"
-    assert _mal_date_to_iso(None) is None
-    # None, not an exception: the sweep's air-date comparison shares this
-    # parser, so one malformed record must not abort the run holding it.
-    assert _mal_date_to_iso("not-a-date") is None
-
-
 _WINTER = {"year": 2027, "season": "winter"}
 
 
@@ -778,6 +765,21 @@ def test_a_premiere_is_stored_as_far_as_mal_knows_it(start, start_season, stored
         _make_anime(1, "X", media_type="Movie") | {"start_date": start, "start_season": start_season}
     )
     assert (info["aired_from"], info["anime_season_name"], info["anime_season_year"]) == stored
+
+
+@pytest.mark.parametrize(("end", "stored"), [
+    ("2027", (None, 2027)),
+    ("2027-03", ("2027-03-01", None)),
+    ("2027-01-01", ("2027-01-01", None)),
+    (None, (None, None)),
+    # Neither an exception nor a year the table refuses: one malformed record must not abort the
+    # scrape or sweep holding it.
+    ("not-a-date", (None, None)),
+    ("0000", (None, None)),
+])
+def test_an_end_is_stored_as_far_as_mal_knows_it(end, stored):
+    info = MalScraper().extract_information(_make_anime(1, "X") | {"end_date": end})
+    assert (info["aired_to"], info["aired_to_year"]) == stored
 
 
 @pytest.mark.parametrize(("media_type", "start", "end", "season"), [

@@ -187,35 +187,22 @@ def is_hentai(anime_info: dict) -> bool:
 
 
 def parse_mal_date(value: str | None) -> date | None:
-    """Parse a MAL v2 date (`YYYY`, `YYYY-MM`, or `YYYY-MM-DD`), padding a
-    missing month/day with `01`. None-safe, and None rather than an exception
-    on a malformed value so one bad record can't abort the scrape holding it.
-
-    Serves the wire form and the stored form both, because `_mal_date_to_iso`
-    normalizes to the same `YYYY-MM-DD` MAL sends. The season derivation reads
-    `.month` off it, which is why it returns the object rather than a string."""
+    """Parse a MAL v2 date, on the wire or as stored: `YYYY-MM-DD`, or `YYYY-MM` as
+    that month's 1st. None for a bare year (`_bare_year` reads it) and for a malformed
+    value, so one bad record can't abort the scrape holding it."""
     if not value:
         return None
     parts = value.split("-")
     try:
-        year = int(parts[0])
-        month = int(parts[1]) if len(parts) > 1 else 1
-        day = int(parts[2]) if len(parts) > 2 else 1
-        return date(year, month, day)
+        return date(int(parts[0]), int(parts[1]), int(parts[2]) if len(parts) > 2 else 1)
     except (ValueError, IndexError):
         return None
 
 
-def _mal_date_to_iso(value: str | None) -> str | None:
-    """Normalize a MAL v2 date to the `YYYY-MM-DD` the catalog stores. See
-    `docs/features/scraping.md` for what the `01` padding costs."""
-    d = parse_mal_date(value)
-    return d.isoformat() if d else None
-
-
-def _dated(value: str | None) -> date | None:
-    """`parse_mal_date`, or None for a bare year: that is no date."""
-    return parse_mal_date(value) if value and "-" in value else None
+def _bare_year(value: str | None) -> int | None:
+    """The year of a MAL date that is nothing more, None for any other value. Only 1900 to 2199: a
+    year the table's checks refuse would abort the save."""
+    return int(value) if value and re.fullmatch(r"(19|20|21)\d\d", value) else None
 
 
 def _normalize_cover_url(url: str | None) -> str | None:
@@ -277,6 +264,19 @@ def _season_of(premiere: date, end: date | None, media_type: str | None) -> tupl
     if media_type == "TV" and premiere.month % 3 == 0 and runs_past:
         return next_season(year, season)
     return year, season
+
+
+def _premiere(anime: dict[str, Any], media_type: str | None) -> tuple[date | None, str | None, int | None]:
+    """An entry's premiere as far as MAL gives it: its date, season and year. The season is MAL's
+    own, else the one `_season_of` reads off the date, else none, as for a bare year."""
+    aired_from = parse_mal_date(anime.get("start_date"))
+    named = anime.get("start_season") or {}
+    if named.get("season") and named.get("year"):
+        return aired_from, catalog_season_name(named["season"]), int(named["year"])
+    if aired_from:
+        year, season = _season_of(aired_from, parse_mal_date(anime.get("end_date")), media_type)
+        return aired_from, catalog_season_name(season), year
+    return None, None, _bare_year(anime.get("start_date"))
 
 
 # Relation labels MAL applies to identity-breaking derivatives. `spin_off` is
@@ -452,22 +452,6 @@ class MalScraper:
         response.raise_for_status()
         return response.json()
 
-    @staticmethod
-    def __get_anime_season(anime: dict, media_type: str | None) -> tuple[str | None, int | None]:
-        """MAL's season, else the one `_season_of` reads off the date, else a bare year alone."""
-        start_season = anime.get("start_season") or {}
-        season = start_season.get("season")
-        year = start_season.get("year")
-        if season and year:
-            return catalog_season_name(season), int(year)
-
-        premiere = _dated(anime.get("start_date"))
-        if premiere:
-            year, season = _season_of(premiere, _dated(anime.get("end_date")), media_type)
-            return catalog_season_name(season), year
-        bare_year = parse_mal_date(anime.get("start_date"))
-        return None, bare_year.year if bare_year else None
-
     # MAL synopses commonly end with one or more credit tags
     # ("[Written by MAL Rewrite]", "[Source: AniDB]", "[Source: Anime News
     # Network]", sometimes stacked). They aren't part of the plot, hurt
@@ -502,8 +486,8 @@ class MalScraper:
         # Only the 6 insertable enum types translate; music/cm/pv pass through
         # (lowercase) for the skip-rule to filter; unknown → None.
         media_type = _MEDIA_TYPE_MAP.get(media_type, media_type) if media_type is not None else None
-        anime_season_name, anime_season_year = MalScraper.__get_anime_season(anime, media_type)
-        aired_from = _dated(anime.get("start_date"))
+        aired_from, anime_season_name, anime_season_year = _premiere(anime, media_type)
+        aired_to = parse_mal_date(anime.get("end_date"))
         # average_episode_duration is already seconds — no string parsing. MAL
         # provides no human duration string, so the display column is dropped
         # (the frontend renders from duration_seconds via formatDuration).
@@ -528,7 +512,8 @@ class MalScraper:
             "anime_season_name": anime_season_name,
             "anime_season_year": anime_season_year,
             "aired_from": aired_from.isoformat() if aired_from else None,
-            "aired_to": _mal_date_to_iso(anime.get("end_date")),
+            "aired_to": aired_to.isoformat() if aired_to else None,
+            "aired_to_year": _bare_year(anime.get("end_date")),
             "airing_status": _AIRING_STATUS_MAP.get(status, status) if (status := anime.get("status")) is not None else None,
             "duration": None,
             "duration_seconds": duration_seconds,

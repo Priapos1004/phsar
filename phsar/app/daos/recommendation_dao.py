@@ -25,6 +25,8 @@ from app.daos.base_dao import BaseDAO
 from app.daos.rating_dao import rating_of, your_rating_key
 from app.daos.search_filters import (
     AWAITED_STORY,
+    FINISHED_IN,
+    FINISHED_ON,
     MAIN_STORY,
     SEASON_KEY,
     TIMELINE_KEY,
@@ -191,7 +193,8 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
                 Media.id, Media.anime_id, Media.mal_id, Media.relation_type, Media.media_type,
                 Media.episodes, Media.duration_seconds, Media.total_watch_time,
                 Media.anime_season_year, Media.anime_season_name, SEASON_KEY.label("season_key"),
-                Media.aired_from, Media.premiere_day.label("premiere_day"), Media.aired_to, Media.airing_status,
+                Media.premiere_day.label("premiere_day"), Media.aired_to, FINISHED_ON.label("finished_on"),
+                FINISHED_IN.label("finished_in"), Media.airing_status,
                 AWAITED_STORY.label("awaited"),
             ).where(Media.anime_id.in_(on_map))
         )).all()
@@ -202,7 +205,8 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
                 episodes=m.episodes, duration_seconds=m.duration_seconds, total_watch_time=m.total_watch_time,
                 season_year=m.anime_season_year,
                 season_name=m.anime_season_name.value if m.anime_season_name else None,
-                season_key=m.season_key, aired_from=m.aired_from, premiere_day=m.premiere_day, aired_to=m.aired_to,
+                season_key=m.season_key, premiere_day=m.premiere_day, aired_to=m.aired_to, finished_on=m.finished_on,
+                finished_in=m.finished_in,
                 unaired=m.airing_status == AIRING_STATUS_NOT_YET_AIRED,
                 airing=m.airing_status == AIRING_STATUS_CURRENTLY_AIRING,
                 awaited=m.awaited,

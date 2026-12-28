@@ -59,6 +59,7 @@ export function mediaHit(overrides: Partial<MediaSearchResult> = {}): MediaSearc
 		airing_status: 'Finished Airing',
 		aired_from: null,
 		aired_to: null,
+		aired_to_year: null,
 		duration: null,
 		duration_seconds: null,
 		total_watch_time: null,

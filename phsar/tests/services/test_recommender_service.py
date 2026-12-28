@@ -16,6 +16,7 @@ from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.daos.recommendation_dao import ROW, for_you_key, recommendation_of
+from app.daos.search_filters import aired_by_id
 from app.daos.user_dao import UserDAO
 from app.daos.watch_event_dao import WatchEventDAO
 from app.exceptions import DatabaseRestoredError, RecommenderRefreshStoppedError
@@ -547,14 +548,57 @@ async def test_the_history_reads_the_watchlists_log(world):
 
 
 async def test_the_catalogue_tells_a_date_from_a_year(world):
-    """A year MAL gives alone still ages an anime, by its January 1st, but is no day it aired:
-    read as one, a finished anime would be said to have ended so many days ago."""
+    """A year MAL gives alone still ages an anime, by its January 1st, but is no day it ended:
+    read as one, a finished anime would be said to have ended so many days ago. Nor is the premiere
+    of a media whose end is a year."""
     db, _, _, anime, media, _ = world
-    await _on_map(db, anime[0])
-    await db.execute(update(Media).where(Media.id == media[0].id).values(anime_season_year=2006))
+    await _on_map(db, *anime)
+    for m, columns in zip(media, (
+        {"anime_season_year": 2006}, {**premiere_columns(date(2019, 4, 27)), "aired_to_year": 2019},
+        premiere_columns(date(2019, 4, 27)),
+    ), strict=True):
+        await db.execute(update(Media).where(Media.id == m.id).values(columns))
     _, rows = await recommender_service.recommendation_dao.catalogue(db)
-    row = next(r for r in rows if r.media_id == media[0].id)
-    assert (row.aired_from, row.premiere_day, row.season_key) == (None, date(2006, 1, 1), None)
+    read = {r.media_id: (r.finished_on, r.premiere_day, r.season_key) for r in rows}
+    spring = date(2019, 4, 27)
+    assert [read[m.id] for m in media] == [
+        (None, date(2006, 1, 1), None), (None, spring, 20192), (spring, spring, 20192),
+    ]
+
+
+async def test_the_finale_agrees_with_latest_aired(db_session):
+    """Over a finished main story the ranking dates the last finale as the Latest aired sort does,
+    and has none exactly where the sort knows only a year: their shared columns, combined twice. They
+    part on a season airing without an end date, which has no finale in the ranking, while the sort
+    stays at the last finish."""
+    def ran(start, end=None, **columns):
+        return {"aired_from": start, "aired_to": end, **columns}
+
+    march, year_2019 = ran(date(2019, 1, 6), date(2019, 3, 24)), {"aired_to_year": 2019}
+    stories = [
+        [march],
+        [ran(date(2017, 1, 8), date(2017, 6, 25)), ran(date(2018, 4, 1), **year_2019)],
+        [ran(date(2016, 4, 3), **year_2019), ran(date(2017, 1, 8), date(2017, 6, 25))],
+        [march, ran(date(2019, 7, 1), **year_2019)],
+        [march, {"anime_season_year": 2016}],
+        [march, {"anime_season_year": 2020}],
+        [{"anime_season_year": 2020}],
+    ]
+    anime = [Anime(mal_id=-94000 - i, title=f"A-9400{i}-ends") for i in range(len(stories))]
+    db_session.add_all(anime)
+    await db_session.flush()
+    db_session.add_all(
+        Media(**media_kwargs(a.id, a.mal_id * 10 - i, **part)) for a, parts in zip(anime, stories, strict=True)
+        for i, part in enumerate(parts)
+    )
+    await db_session.flush()
+    await _on_map(db_session, *anime)
+    cat = rc.catalogue(*await recommender_service.recommendation_dao.catalogue(db_session), chronological_media_key)
+    finale = rc.state(cat, rc.DAY * 30000, np.zeros(0, dtype=np.int64), np.zeros(0, dtype="U9")).finale
+    places = await aired_by_id(db_session, [a.id for a in anime], per_anime=True)
+    read = [finale[cat.row_of[a.id]] for a in anime]
+    assert [None if math.isnan(d) else rc.EPOCH + timedelta(days=d) for d in read] == [places[a.id].finale_on for a in anime]
+    assert [places[a.id].finale_year for a in anime] == [None, 2019, 2019, None, None, 2020, 2020]
 
 
 async def test_the_sql_watching_order_matches_the_projects(db_session):

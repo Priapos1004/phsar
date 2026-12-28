@@ -78,6 +78,12 @@ Retyping one needs `USING (col AT TIME ZONE 'UTC')::date`, because a bare
 `timestamptz::date` resolves through the session `TimeZone` and shifts every
 value a day west of Greenwich.
 
+## An age, a cadence or an order reads `Media.premiere_day`
+
+Never `aired_from`: MAL gives some premieres only as a year, which leaves the date NULL, so a
+query on it silently skips those media. When a media ended reads `FINISHED_ON` and `FINISHED_IN`
+(`search_filters.py`), never `aired_to` alone, for the same reason.
+
 ## Indexes must be declared in the model, not only the migration
 
 An index present in a migration but absent from the model's module-scope

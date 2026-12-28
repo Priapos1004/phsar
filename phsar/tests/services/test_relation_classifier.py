@@ -1342,11 +1342,8 @@ def test_single_substance_orphan_below_threshold_not_flagged():
 def test_a_first_season_with_only_a_year_still_anchors(scraped):
     """MAL gives some old first seasons only a year. Read as undated, one would sort behind its
     own sequel and hand it the anime's title."""
-    shared = {
-        "media_type": "TV", "episodes": 12, "duration_seconds": 1440, "scored_by": 100, "airing_status": "Finished Airing",
-    }
-    first = {**shared, "aired_from": None, "anime_season_year": 2005}
-    second = {**shared, "aired_from": "2008-04-01", "anime_season_year": 2008}
+    first = _tv(aired=None) | {"anime_season_year": 2005}
+    second = _tv(aired="2008-04-01") | {"anime_season_year": 2008}
     if scraped:
         nodes = build_classifier_nodes({1: {}, 2: {}}, {1: first, 2: second})
     else:
