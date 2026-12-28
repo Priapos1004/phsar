@@ -1,8 +1,9 @@
 name: Backend Tests
 
 on:
-  # Scoped on push, whole on pull_request. .claude/rules/ci.md owns why.
+  # Scoped on push, whole on pull_request, never on a tag. .claude/rules/ci.md owns why.
   push:
+    branches: ['**']
     paths:
       - 'phsar/**'
       - '!phsar/frontend/**'
