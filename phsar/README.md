@@ -346,7 +346,6 @@ phsar/
 │   │   │   │       ├── separator/
 │   │   │   │       ├── sheet/
 │   │   │   │       ├── slider/
-│   │   │   │       ├── switch/
 │   │   │   │       ├── textarea/
 │   │   │   │       └── tooltip/
 │   │   │   ├── stores/

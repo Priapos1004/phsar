@@ -19,7 +19,8 @@ from app.models.media import Media, MediaType, RelationType
 from app.models.media_relation_edges import MediaRelationEdges
 from app.seeders.relation_backfiller import backfill_relations
 from app.services.mal_scraper import MalScraper
-from tests._helpers import media_kwargs
+from app.services.spoiler_service import get_visible_media_ids
+from tests._helpers import make_user, media_kwargs
 
 
 async def _anime_with_media(db, *, anime_mal_id: int, anime_title: str, media_specs: list[dict]) -> Anime:
@@ -162,6 +163,8 @@ async def test_apply_rewrites_anchor_and_reclassifies(db_session, monkeypatch):
         ],
     )
 
+    user = await make_user(db_session, "backfill-user")
+
     summary = await backfill_relations(db_session, dry_run=False, anime_ids={anime.id})
 
     assert summary["anime_changed"] == 1
@@ -173,6 +176,8 @@ async def test_apply_rewrites_anchor_and_reclassifies(db_session, monkeypatch):
     assert refreshed.description == "Original TV description"
     assert refreshed.other_names == ["Shin Seiki Evangelion"]
     by_mal = {m.mal_id: m for m in refreshed.media}
+    # The TV series is the first anchor now, so a user who rated nothing sees no further.
+    assert await get_visible_media_ids(db_session, user.id) == {by_mal[-30].id}
     assert by_mal[-30].relation_type == RelationType.Main
     assert by_mal[-2759].relation_type == RelationType.AlternativeVersion
 

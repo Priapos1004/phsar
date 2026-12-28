@@ -66,7 +66,8 @@ async def get_sort(
         "unranked last. `release` is the "
         "next announced season, else the latest aired; `aired` the later of the day the main story last "
         "finished and an airing main season's finale, else today while it airs, else its closest announced "
-        "season's first day, else TBA after every date — a media at its own. `announced` is when the newest announced "
+        "season's first day, else TBA after every date — a media at its own; a year alone stands for its last "
+        "day, a finish never past today. `announced` is when the newest announced "
         "main-story entry was added; nothing announced last.",
     ),
     current_user: Users = Depends(get_current_user),

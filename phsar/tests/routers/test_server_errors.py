@@ -44,20 +44,32 @@ class _Strict(BaseModel):
     n: float = Field(default=0, ge=0, le=10)
 
 
-@pytest.mark.parametrize("body", [
-    '{"n": NaN}', '{"n": 1e999}', '{"n": "\\ud800"}', '{"\\ud800": 1}',
-], ids=["nan", "infinity", "surrogate_value", "surrogate_name"])
-async def test_a_refused_value_json_cannot_hold_still_answers_a_422(body):
+def _strict_app():
     app = create_app()
 
     @app.post("/strict")
     async def strict(body: _Strict):
         return body
 
-    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    return app
+
+
+@pytest.mark.parametrize("body", [
+    '{"n": NaN}', '{"n": 1e999}', '{"n": "\\ud800"}', '{"\\ud800": 1}',
+], ids=["nan", "infinity", "surrogate_value", "surrogate_name"])
+async def test_a_refused_value_json_cannot_hold_still_answers_a_422(body):
+    transport = ASGITransport(app=_strict_app(), raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         res = await c.post("/strict", content=body, headers={"Content-Type": "application/json"})
 
     assert res.status_code == 422
     (error,) = res.json()["detail"]
     assert error.keys() == {"type", "loc", "msg"}
+
+
+async def test_a_body_of_unknown_keys_is_not_answered_one_by_one():
+    async with AsyncClient(transport=ASGITransport(app=_strict_app()), base_url="http://test") as c:
+        res = await c.post("/strict", json={f"k{i}": 1 for i in range(1000)})
+
+    assert res.status_code == 422
+    assert len(res.json()["detail"]) == 20

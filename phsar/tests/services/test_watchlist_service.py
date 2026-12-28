@@ -121,7 +121,7 @@ async def test_upsert_unknown_media_raises(db_session):
 async def test_upsert_does_not_touch_spoiler_cache(db_session):
     """A watchlist entry is 'want to watch', not 'watched' — neither the single nor
     the bulk write may create spoiler-visibility rows (guards a future maintainer who
-    copies recompute_visibility_for_anime in from rating_service)."""
+    copies recompute_visibility in from rating_service)."""
     user, default, media = await _setup(db_session, media_count=2)
     await watchlist_service.upsert_watchlist(
         db_session, user.id, media[0].uuid, WatchlistCreate(tag_uuid=default.uuid),

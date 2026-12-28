@@ -36,7 +36,8 @@ from app.daos.studio_dao import StudioDAO
 from app.exceptions import (
     AnimeFilteredOutError,
     AnimeNotFoundError,
-    MainMediaNotFoundError,
+    MalEntryIncompleteError,
+    MalIdAlreadyExistsError,
     MalIdNotFoundError,
     TransientUpstreamError,
 )
@@ -264,10 +265,14 @@ async def user_scrape_dispatcher(session: AsyncSession, job: Job) -> dict:
             unwanted = await MediaUnwantedDAO().get_by_mal_id(session, seed_mal_id)
             if unwanted is not None:
                 raise AnimeFilteredOutError(unwanted.title, unwanted.reason)
-            # Seed found but nothing saved or attached — typically MAL has no
-            # title or type for it yet, or the anime it would attach to left
-            # the catalog mid-run.
-            raise MainMediaNotFoundError(query or f"mal_id={seed_mal_id}")
+            # Already in the catalogue, so attaching it added nothing: typically another
+            # scrape of the same sweep saved it after this one was queued. Not checked
+            # before the BFS, which can still attach new siblings of such an entry.
+            present = await MediaDAO().get_by_mal_id(session, seed_mal_id)
+            if present is not None:
+                raise MalIdAlreadyExistsError(seed_mal_id, present.title)
+            # Also reached, rarely, when the anime it would attach to went mid-scrape.
+            raise MalEntryIncompleteError(query or f"mal_id={seed_mal_id}")
         # Reached only when seed_mal_id is None (handled above).
         # `query` is guaranteed truthy here — the dispatcher entry-check
         # raises ValueError when both are missing.
@@ -298,6 +303,7 @@ async def _route_attach_actions(
     necessarily the parent anime's primary mal_id)."""
     anime_dao = AnimeDAO()
     attached_total = 0
+    grown_anime_ids: set[int] = set()
     for action in attach_actions:
         parent = await anime_dao.get_by_media_mal_id_with_media(
             session, action.target_mal_id,
@@ -311,10 +317,17 @@ async def _route_attach_actions(
                 action.target_mal_id,
             )
             continue
-        attached_total += await attach_search_result_to_anime(
+        attached = await attach_search_result_to_anime(
             session, parent, action.related_anime_graph, action.all_info,
             edges=action.edges,
         )
+        if attached:
+            attached_total += attached
+            grown_anime_ids.add(parent.id)
+    if grown_anime_ids:
+        # Committed first: the refresh rolls back when a user's recompute fails.
+        await session.commit()
+        await refresh_spoiler_cache_for_anime_ids(session, grown_anime_ids)
     return attached_total
 
 
@@ -410,8 +423,8 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
     probe_attached_media_count = 0
     # Step 1 rewrites MediaRelationEdges from the /full payload, so a
     # refresh alone (no new media) can surface a fresh relation_link
-    # signal. Broader scope than probe-attached.
-    sidecar_touched_anime_ids: list[int] = []
+    # signal, or move a spoiler frontier. Broader scope than probe-attached.
+    refreshed_anime_ids: list[int] = []
     # v2+ result_summary: every changed media row + every umbrella drift,
     # carrying old → new for each touched field. The detail page renders
     # off this; the Jobs Log row counts off `counters` below.
@@ -419,12 +432,26 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
     anime_umbrella_changes_log: list[dict] = []
     # Post-loop soft-warn state, initialized up front so the circuit-breaker
     # abort (mid-loop) can build the SAME-shaped summary as the normal return.
-    # The post-loop blocks reassign these; at abort they stay at these
-    # defaults — correct, because merge detection / spoiler recompute / orphan
-    # cleanup simply never ran, they didn't fail.
+    # The post-loop blocks reassign these; at abort all but the spoiler
+    # recompute's stay at these defaults — correct, because merge detection /
+    # orphan cleanup simply never ran, they didn't fail.
     merge_detect_failed = False
     cache_recompute_failed = False
     orphaned_studios_removed = 0
+
+    async def refresh_spoilers() -> None:
+        """Refresh the spoiler cache; for which anime: docs/features/spoilers.md, "The cache". Once,
+        not per anime, which would repeat the per-user cost. The catalogue work is committed by
+        then, so a failure is a soft warning on the summary, not a failed sweep."""
+        nonlocal cache_recompute_failed
+        try:
+            await refresh_spoiler_cache_for_anime_ids(session, refreshed_anime_ids)
+        except Exception:
+            logger.exception("Spoiler cache recompute failed after sweep")
+            cache_recompute_failed = True
+            # A failed statement marks the session pending-rollback, and the
+            # pass after this one would inherit it and be logged as its own failure.
+            await session.rollback()
 
     def build_result_summary() -> dict:
         """Assemble the result_summary from the loop accumulators (read via
@@ -527,6 +554,7 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
                         # per-anime failure list (the 504s) — same shape a
                         # partially-successful sweep returns. job_worker seeds
                         # result_summary from this before marking the job failed.
+                        await refresh_spoilers()
                         raise TransientUpstreamError(
                             f"update_sweep after {consecutive_upstream_failures} "
                             "consecutive upstream failures — MAL appears to be "
@@ -553,7 +581,7 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
             # later probe failure leaves these media refreshed (MediaFreshness
             # already advanced); they won't re-refresh next sweep, so dropping
             # them from the counters would undercount real work.
-            sidecar_touched_anime_ids.append(anime.id)
+            refreshed_anime_ids.append(anime.id)
             # Media MAL 404'd were checked but not refreshed, so they widen the
             # progress gap rather than the counters — and an anime whose every
             # due media died did no work at all.
@@ -618,15 +646,15 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
     # Re-run merge detection at sweep end: title_studio/title_desc against
     # probe-attached anime (mirrors save-time detection that the attach
     # path bypasses), plus relation_link from sidecars across the broader
-    # sidecar-touched scope. Coalesced into one call so the spoiler refresh
+    # scope of every anime refreshed. Coalesced into one call so the spoiler refresh
     # + merge detection share the maintenance window. Per-anime catalog
     # work has already committed, so a detection failure shouldn't fail
     # the whole sweep — soft-warn into result_summary.
     cross_link_pairs: list[tuple[int, int]] = []
-    if sidecar_touched_anime_ids:
+    if refreshed_anime_ids:
         try:
             cross_link_pairs = await find_cross_anime_relation_pairs(
-                session, scope_anime_ids=sidecar_touched_anime_ids,
+                session, scope_anime_ids=refreshed_anime_ids,
             )
         except Exception:
             logger.exception("Post-sweep cross-link query failed")
@@ -648,23 +676,7 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
             merge_detect_failed = True
             await session.rollback()
 
-    if probe_attached_anime_ids:
-        # Only the probe-attach path adds media in a sweep (step 1 never
-        # creates rows), so the recompute is scoped to exactly those anime.
-        # Per-batch recomputes inside the probe loop would multiply the
-        # per-user spoiler-cache cost by anime-count.
-        # The per-anime catalog work already committed by this point, so a
-        # cache failure here shouldn't mark the whole sweep failed in the bell
-        # — surface it as a soft warning on the success summary instead.
-        try:
-            await refresh_spoiler_cache_for_anime_ids(session, probe_attached_anime_ids)
-        except Exception:
-            logger.exception("Spoiler cache recompute failed after sweep")
-            cache_recompute_failed = True
-            # Same reason as the cross-link block above: a failed statement marks
-            # the session pending-rollback, and the low-signal pass immediately
-            # below would inherit it and be logged as its own failure.
-            await session.rollback()
+    await refresh_spoilers()
 
     # Low-signal detection, coalesced at sweep end like merge detection above:
     # it is one catalogue-wide query with no MAL calls, and the sweep is the
@@ -1233,8 +1245,9 @@ def _premiere_updates(media: Media, payload: dict) -> dict[str, Any]:
 def _end_updates(payload: dict) -> dict[str, Any]:
     """The end as MAL now gives it, date and year both at once, since the table takes only one; empty
     to leave ours: docs/features/jobs.md, "An end date and an end year replace each other"."""
+    unaired = payload.get("airing_status") == AIRING_STATUS_NOT_YET_AIRED
     updates = {"aired_to": parse_mal_date(payload.get("aired_to")), "aired_to_year": payload.get("aired_to_year")}
-    return updates if any(updates.values()) else {}
+    return updates if unaired or any(updates.values()) else {}
 
 
 def _write(media: Media, updates: dict[str, Any], capture: Callable[[str, object, object], None]) -> bool:

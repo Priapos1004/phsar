@@ -1235,7 +1235,7 @@ async def test_other_sorts_carry_no_sort_value(client, user_auth_headers, db_ses
     uuids = await _media_uuids(db_session, [_BALANCED])
     await rate_media(client, user_auth_headers, uuids[_BALANCED], _DONE, 8.0)
     rows = await _fixture_rows(client, user_auth_headers, url=url, expect=_SCORE_TITLES, **params)
-    fields = ("score_top_percent", "sort_season", "finale_on", "airing_now", "your_rating")
+    fields = ("score_top_percent", "sort_season", "finale_on", "finale_year", "airing_now", "your_rating")
     assert all(row[field] is None for row in rows for field in fields)
 
 

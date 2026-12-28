@@ -6,11 +6,13 @@ named anime and skips restricted users.
 """
 
 import pytest
+from sqlalchemy import select
 
 from app.models.anime import Anime
 from app.models.media import Media
 from app.models.user_visible_media import UserVisibleMedia
 from app.models.users import RoleType, Users
+from app.seeders.user_seeder import recheck_spoiler_visibility
 from app.services.spoiler_service import (
     get_visible_media_ids,
     refresh_spoiler_cache_for_anime_ids,
@@ -87,6 +89,34 @@ async def test_scoped_recompute_empty_ids_is_noop(db_session, two_users):
     assert await get_visible_media_ids(db_session, normal.id) == set()
 
 
+async def test_the_boot_recheck_corrects_a_partly_filled_cache(db_session, two_users):
+    """Rows for one anime, and past its frontier: what a write by the replaced container leaves of a
+    cache a migration emptied, and what a missed refresh leaves behind."""
+    normal, restricted = two_users
+    a = await _anime_with_two_mains(db_session, -50401, -50412, -50411)
+    b = await _anime_with_two_mains(db_session, -50402, -50422, -50421)
+    db_session.add_all([UserVisibleMedia(user_id=normal.id, media_id=m.id) async for m in _media_of(db_session, a.id)])
+    await db_session.flush()
+
+    await recheck_spoiler_visibility(db_session)
+
+    ours = {m.id for anime in (a, b) async for m in _media_of(db_session, anime.id)}
+    first = {await _first_media_id(db_session, anime.id) for anime in (a, b)}
+    assert await get_visible_media_ids(db_session, normal.id) & ours == first
+    assert await get_visible_media_ids(db_session, restricted.id) == set()
+
+
+async def test_a_recompute_that_changes_nothing_writes_nothing(db_session, two_users):
+    normal, _ = two_users
+    a = await _anime_with_two_mains(db_session, -50501, -50511, -50512)
+    rows = select(UserVisibleMedia.id).where(UserVisibleMedia.user_id == normal.id)
+
+    assert await refresh_spoiler_cache_for_anime_ids(db_session, [a.id]) >= 1
+    before = (await db_session.execute(rows)).scalars().all()
+    assert await refresh_spoiler_cache_for_anime_ids(db_session, [a.id]) == 0
+    assert (await db_session.execute(rows)).scalars().all() == before
+
+
 async def test_purge_restricted_user_cache_removes_only_guest_rows(db_session, two_users):
     """Startup purge deletes a restricted user's stale cache rows (created
     before they were excluded) but leaves normal users' rows intact."""
@@ -122,7 +152,6 @@ async def test_purge_resets_legacy_restricted_spoiler_level_to_off(db_session, t
 
     await purge_restricted_user_spoiler_cache(db_session)
 
-    from sqlalchemy import select
     rows = {
         r.user_id: r.spoiler_level
         for r in (await db_session.execute(select(UserSettings))).scalars().all()
@@ -134,14 +163,12 @@ async def test_purge_resets_legacy_restricted_spoiler_level_to_off(db_session, t
 # --- helpers -------------------------------------------------------------
 
 async def _media_of(db, anime_id: int):
-    from sqlalchemy import select
     result = await db.execute(select(Media).where(Media.anime_id == anime_id))
     for m in result.scalars().all():
         yield m
 
 
 async def _first_media_id(db, anime_id: int) -> int:
-    from sqlalchemy import select
     result = await db.execute(
         select(Media.id).where(Media.anime_id == anime_id).order_by(Media.mal_id)
     )

@@ -73,13 +73,11 @@ async def test_search_mal_api_seeded_weak_anchor_saves_as_new_anime(monkeypatch)
         movie_mal_id: {
             "mal_id": movie_mal_id,
             "title": "Zhe Tian Movie",
-            "aired_from": "2026-04-01T00:00:00+00:00",
             "media_type": "ONA",
         },
         seed_mal_id: {
             "mal_id": seed_mal_id,
             "title": "Zhe Tian",
-            "aired_from": "2021-05-01T00:00:00+00:00",
             "media_type": "ONA",
         },
     }
@@ -119,7 +117,6 @@ async def test_search_mal_api_filters_unwanted_from_cross_links(monkeypatch):
         seed_mal_id: {
             "mal_id": seed_mal_id,
             "title": "Benghuai Show",
-            "aired_from": "2025-01-01T00:00:00+00:00",
             "media_type": "ONA",
         },
     }
@@ -153,7 +150,6 @@ async def test_search_mal_api_title_mode_skips_weak_anchor_graphs(monkeypatch):
         5000: {
             "mal_id": 5000,
             "title": "Random Garbage",
-            "aired_from": "2024-01-01T00:00:00+00:00",
             "media_type": "ONA",
         },
     }
@@ -195,7 +191,6 @@ async def test_search_mal_api_single_not_yet_aired_classified_and_saved_as_main(
         mal_id: {
             "mal_id": mal_id,
             "title": "Unaired Show",
-            "aired_from": "2027-01-01T00:00:00+00:00",
             "media_type": "TV",
         },
     }

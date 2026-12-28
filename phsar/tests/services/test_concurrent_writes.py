@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
-from sqlalchemy import delete, text
+from sqlalchemy import delete, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import async_session_maker
@@ -233,7 +233,7 @@ async def test_choosing_a_rating_being_deleted_as_the_history_start_is_refused(s
     choose = _run(recommender_service.choose_history_start, shelf.user_id, rating.uuid)
     await race(
         _delete(shelf, rating.uuid), _refused(choose, RatingNotFoundError),
-        rating_service, "recompute_visibility_for_anime",
+        rating_service, "recompute_visibility",
     )
 
 
@@ -246,7 +246,7 @@ async def test_a_save_during_a_catalogue_refresh_keeps_its_spoiler_frontier(shel
     refresh = _run(spoiler_service.refresh_spoiler_cache_for_anime_ids, [shelf.anime_id])
     await race(
         refresh, _save(shelf, None), spoiler_service, "_replace_user_visible_media",
-        when=lambda _, user_id, *__, **___: user_id == shelf.user_id,  # the refresh takes each user in turn
+        when=lambda _, user_id, *__: user_id == shelf.user_id,  # the refresh takes each user in turn
     )
     assert await _visible(shelf) == set(shelf.media_ids[:2])
 
@@ -257,6 +257,22 @@ async def test_a_catalogue_refresh_during_a_save_reads_the_new_rating(shelf, rac
     refresh = _run(spoiler_service.refresh_spoiler_cache_for_anime_ids, [shelf.anime_id])
     await race(_save(shelf, None), refresh, spoiler_service, "_replace_user_visible_media")
     assert await _visible(shelf) == set(shelf.media_ids[:2])
+
+
+async def test_an_older_catalogue_refresh_does_not_undo_a_newer_one(shelf, race):
+    last = shelf.media_ids[-1]
+
+    async def move_the_last_to_the_front(db):
+        await db.execute(update(Media).where(Media.id == last).values(anime_season_year=2020))
+        await db.commit()
+        await spoiler_service.refresh_spoiler_cache_for_anime_ids(db, [shelf.anime_id])
+
+    older = _run(spoiler_service.refresh_spoiler_cache_for_anime_ids, [shelf.anime_id])
+    await race(
+        older, _run(move_the_last_to_the_front), spoiler_service.user_dao, "lock",
+        when=lambda _, user_id: user_id == shelf.user_id,
+    )
+    assert await _visible(shelf) == {last}
 
 
 async def test_a_note_saved_during_its_reembed_keeps_its_own_vector(shelf, race):
@@ -290,15 +306,35 @@ async def test_a_reembed_lets_go_of_each_rating_before_the_next(shelf, race):
     assert len(during - before) == 1
 
 
-async def test_an_account_deletion_during_a_save_waits_for_it(shelf, race, monkeypatch):
+@pytest.fixture
+def delete_account(shelf, monkeypatch):
+    """The user deleting their account: the user after it, None once gone."""
     monkeypatch.setattr(auth_service, "_verify_password", AsyncMock(return_value=True))
 
-    async def delete_account(db):
+    async def delete_(db):
         await auth_service.delete_account(await db.get(Users, shelf.user_id), "x", db)
         return await db.get(Users, shelf.user_id)
 
+    return lambda: _run(delete_)
+
+
+async def test_an_account_deletion_during_a_save_waits_for_it(shelf, race, delete_account):
     await _save(shelf, None)
-    _, user = await race(_save(shelf, "first"), _run(delete_account), rating_service, "_upsert_single_rating")
+    _, user = await race(_save(shelf, "first"), delete_account(), rating_service, "_upsert_single_rating")
+    assert user is None
+
+
+async def test_an_account_deletion_during_a_ranking_recompute_waits_for_it(shelf, race, delete_account):
+    """The ranking's state row is from an earlier ranking: one this recompute inserted would itself
+    hold the user, and the deletion would wait without the lock."""
+    async with async_session_maker() as s:
+        await recommender_service.recommendation_dao.lock(s, shelf.user_id)
+        await s.commit()
+
+    async def recompute(db):
+        await recommender_service.refresh(db, shelf.user_id, await recommender_service.load_catalogue(db))
+
+    _, user = await race(_run(recompute), delete_account(), recommender_service.recommendation_dao, "replace")
     assert user is None
 
 

@@ -13,7 +13,7 @@ row's behaviour diverges from what its content suggests, when it was inserted
 versus last touched is sometimes the only evidence available, and consistency
 across every table beats per-table justification.
 
-The tables on bare `Base` are pure caches rewritten wholesale (`user_visible_media`,
+The tables on bare `Base` are pure caches recomputed from other tables (`user_visible_media`,
 `recommendations`), each arguing the case in its docstring. Treat that as the exception that
 needs arguing, not the default — and if a new table has the same case, raise it rather than deciding
 alone.

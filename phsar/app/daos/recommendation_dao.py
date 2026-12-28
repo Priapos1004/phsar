@@ -391,13 +391,13 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
         if not per_anime:
             stmt = stmt.join(Media, Media.anime_id == Recommendation.anime_id)
         rows = (await db.execute(stmt.where(owner.in_(ids)))).tuples().all()
-        held = [line for *_, lines in rows for line in lines]
+        stored_lines = [line for *_, lines in rows for line in lines]
 
-        def held_ids(*keys: str) -> set[int]:
-            return {line[k] for line in held for k in keys if line.get(k) is not None}
+        def ids_named(*keys: str) -> set[int]:
+            return {line[k] for line in stored_lines for k in keys if line.get(k) is not None}
 
         # Each lookup runs only when the page holds such an id: a round trip for nothing otherwise.
-        list_ids, group_ids, anime_ids = held_ids("list_id"), held_ids("sector_id", "region_id"), held_ids("anime_id")
+        list_ids, group_ids, anime_ids = ids_named("list_id"), ids_named("sector_id", "region_id"), ids_named("anime_id")
         lists = dict((await db.execute(
             select(Tag.id, Tag.name).where(Tag.user_id == user_id, Tag.id.in_(list_ids))
         )).tuples().all()) if list_ids else {}

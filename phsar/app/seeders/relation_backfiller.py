@@ -37,6 +37,7 @@ from app.seeders.split_candidate_backfiller import (
 )
 from app.services.anime_relation_service import ReclassifyDiff, reclassify_anime
 from app.services.mal_scraper import MalScraper, parse_relation_edges
+from app.services.spoiler_service import refresh_spoiler_cache_for_anime_ids
 
 logger = logging.getLogger(__name__)
 
@@ -194,4 +195,6 @@ async def backfill_relations(
             summary["anchor_changes"],
         )
 
+    if not dry_run:
+        await refresh_spoiler_cache_for_anime_ids(db, [d["anime_id"] for d in summary["diffs"]])
     return summary

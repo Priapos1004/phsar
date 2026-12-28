@@ -547,8 +547,7 @@ def _hold(
     items: list[ReadyItem], franchise_airing: bool, franchise_upcoming_key: int | None, next_key: int,
 ) -> tuple[Blockers | None, bool]:
     """Tests B1 and B2 and the standalone rule: what holds the selection hot, None when nothing
-    does, and whether it is standalone. `readiness` reads the verdict off it, the hot levels
-    the blockers."""
+    does, and whether it is standalone."""
     classes = [media_class(i, next_key) for i in items]
     governing = [k for k, i in enumerate(items) if i.main] or list(range(len(items)))
     pending = [k for k in governing if classes[k] in ("airing", "soon")]
@@ -563,23 +562,17 @@ def _hold(
     return Blockers(soon, airing, by_franchise and franchise_airing), standalone
 
 
-def _judge(
+def readiness(
     items: list[ReadyItem], franchise_airing: bool, franchise_upcoming_key: int | None, next_key: int,
 ) -> tuple[str, Blockers | None]:
-    """The readiness verdict and, when hot, what holds it: `readiness` reads it for the shared case
-    table and `_verdicts` for the recommender, so the recommender's verdicts are the ones that table
-    checks."""
+    """ready, standalone, hot or waiting, and when hot, what holds it: tests A, B1 and B2 and the
+    standalone rule."""
     blockers, standalone = _hold(items, franchise_airing, franchise_upcoming_key, next_key)
     if blockers is not None:
         return "hot", blockers
     if not something_to_watch(items, next_key):
         return "waiting", None
     return ("standalone" if standalone else "ready"), None
-
-
-def readiness(items: list[ReadyItem], franchise_airing: bool, franchise_upcoming_key: int | None, next_key: int) -> str:
-    """ready, standalone, hot or waiting: tests A, B1 and B2 and the standalone rule."""
-    return _judge(items, franchise_airing, franchise_upcoming_key, next_key)[0]
 
 
 def _verdicts(
@@ -620,7 +613,7 @@ def _verdicts(
             continue
         if not full:
             continue
-        out[i], blockers = _judge(items, *led.franchise.get(r, (False, None)), next_key)
+        out[i], blockers = readiness(items, *led.franchise.get(r, (False, None)), next_key)
         if blockers is None:
             continue
         hot[i] = blockers.reasons

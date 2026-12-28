@@ -26,7 +26,7 @@ from app.schemas.rating_schema import (
 )
 from app.services import media_service
 from app.services.filter_service import select_note_target_index
-from app.services.spoiler_service import recompute_visibility_for_anime
+from app.services.spoiler_service import recompute_visibility
 from app.services.vector_embedding_service import (
     create_rating_embedding,
     generate_embedding,
@@ -143,7 +143,7 @@ async def upsert_rating(db: AsyncSession, user_id: int, media_uuid: UUID, data: 
     note = fields.pop("note")
 
     uuid = await _upsert_single_rating(db, user_id, media, fields, note, existing)
-    await recompute_visibility_for_anime(db, user_id, media.anime_id)
+    await recompute_visibility(db, user_id, [media.anime_id])
 
     # Re-fetch with eager loading for media/anime relationships needed by _rating_to_out
     rating = await rating_dao.get_by_uuid_and_user(db, uuid, user_id)
@@ -263,7 +263,7 @@ async def delete_rating(db: AsyncSession, user_id: int, rating_uuid: UUID) -> No
         raise RatingNotFoundError(str(rating_uuid))
     anime_id = rating.media.anime_id
     await rating_dao.delete(db, rating)
-    await recompute_visibility_for_anime(db, user_id, anime_id)
+    await recompute_visibility(db, user_id, [anime_id])
     await db.commit()
 
 
@@ -273,10 +273,7 @@ async def bulk_delete_ratings(db: AsyncSession, user_id: int, media_uuids: list[
     await user_dao.lock(db, user_id)
     media_list = await media_service.resolve_media_uuids(db, media_uuids)
     count = await rating_dao.bulk_delete_by_user_and_media_ids(db, user_id, [m.id for m in media_list])
-    # Recompute visibility for each affected anime
-    affected_anime_ids = {m.anime_id for m in media_list}
-    for anime_id in affected_anime_ids:
-        await recompute_visibility_for_anime(db, user_id, anime_id)
+    await recompute_visibility(db, user_id, {m.anime_id for m in media_list})
     await db.commit()
     return count
 
@@ -347,10 +344,7 @@ async def bulk_upsert_ratings(db: AsyncSession, user_id: int, data: RatingBulkCr
         uuid = await _upsert_single_rating(db, user_id, media, per_media_fields, note, existing)
         rating_uuids.append(uuid)
 
-    # Recompute visibility for each affected anime
-    affected_anime_ids = {m.anime_id for m in media_list}
-    for anime_id in affected_anime_ids:
-        await recompute_visibility_for_anime(db, user_id, anime_id)
+    await recompute_visibility(db, user_id, {m.anime_id for m in media_list})
 
     # Batch re-fetch with eager loading for _rating_to_out
     ratings = await rating_dao.get_by_uuids_and_user(db, rating_uuids, user_id)

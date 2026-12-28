@@ -46,7 +46,10 @@ harder masks sustained over-rate; the correct response is to slow
 A 404 on the **direct-id path** (a bare 5–6 digit query routed to `seed_mal_id`)
 raises the permanent `MalIdNotFoundError`, so the job bell shows "No anime on
 MyAnimeList has id N" with no retry button. A 200-OK-with-empty-data response
-stays `TransientUpstreamError` and remains retryable.
+stays `TransientUpstreamError` and remains retryable. An id MAL knows but whose scrape
+adds nothing raises `AnimeFilteredOutError` when it is blacklisted,
+`MalIdAlreadyExistsError` when it is in the catalogue, else `MalEntryIncompleteError`,
+typically for an entry [skipped without blacklisting](#what-gets-skipped); all permanent.
 
 ## Value translation
 
@@ -103,7 +106,7 @@ what the upcoming sweep targets.
   actually airs. Only a null `media_type` with some *other* status is a true
   anomaly worth recording in `media_unwanted`.
 - **`title=None`** — skipped silently. MAL routinely leaves the romanization field
-  null on freshly-announced donghua and PV stubs and fills it in within hours; a
+  null on freshly-announced donghua and PV stubs and fills it in later; a
   `<mal_id:NNNN>` placeholder would pollute `media_unwanted` and block rediscovery.
 - **Anything an admin blacklisted** (`media_unwanted` reason `Admin curation`) —
   rejected *before* the BFS runs, unlike the cases above. Why it has to be

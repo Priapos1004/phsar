@@ -15,16 +15,14 @@ Algorithm per anime (media sorted chronologically):
 4. Everything up to and including the frontier is visible.
 5. Everything after the frontier is spoiler-protected.
 
-The visibility results are stored in the `user_visible_media` table for
-fast reads. The table is updated:
-- Per-anime when a user rates or deletes a rating
-- Full recompute for new users (seeder) and backfill on startup
+The visible media are stored in the `user_visible_media` table for fast reads; what
+recomputes them: docs/features/spoilers.md, "The cache".
 """
 
 import logging
 from collections import defaultdict
+from collections.abc import Collection
 from typing import NamedTuple
-from uuid import UUID
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -52,8 +50,6 @@ _ANCHOR_TYPES = MAIN_STORY_RELATIONS
 class _MediaEntry(NamedTuple):
     """Lightweight media representation for frontier computation."""
     id: int
-    uuid: UUID
-    anime_id: int
     relation_type: str
     season_year: int | None
     season_name: str | None
@@ -126,41 +122,26 @@ def compute_visible_media(
 # DB helpers
 # ---------------------------------------------------------------------------
 
-async def _fetch_media_lightweight(
-    db: AsyncSession, anime_ids: list[int] | None = None,
-) -> list[_MediaEntry]:
-    """Fetch the minimal media fields the frontier needs. All media when
-    `anime_ids` is None (full recompute); else just those anime."""
+async def _fetch_media_by_anime(
+    db: AsyncSession, anime_ids: Collection[int] | None,
+) -> dict[int, list[_MediaEntry]]:
+    """The minimal media fields the frontier needs, grouped by anime; the whole
+    catalogue's when `anime_ids` is None."""
     stmt = select(
-        Media.id, Media.uuid, Media.anime_id, Media.relation_type,
+        Media.id, Media.anime_id, Media.relation_type,
         Media.anime_season_year, Media.anime_season_name, Media.mal_id,
     )
     if anime_ids is not None:
         stmt = stmt.where(Media.anime_id.in_(anime_ids))
-    result = await db.execute(stmt)
-    return [_make_entry(row) for row in result.all()]
-
-
-async def _fetch_media_for_anime(db: AsyncSession, anime_id: int) -> list[_MediaEntry]:
-    return await _fetch_media_lightweight(db, [anime_id])
-
-
-async def _fetch_media_grouped_for_anime_ids(
-    db: AsyncSession, anime_ids: list[int],
-) -> dict[int, list[_MediaEntry]]:
-    """Media for the given anime, grouped by anime_id (one read for the
-    scoped post-mutation recompute)."""
     grouped: dict[int, list[_MediaEntry]] = defaultdict(list)
-    for entry in await _fetch_media_lightweight(db, anime_ids):
-        grouped[entry.anime_id].append(entry)
+    for row in (await db.execute(stmt)).all():
+        grouped[row.anime_id].append(_make_entry(row))
     return grouped
 
 
 def _make_entry(row) -> _MediaEntry:
     return _MediaEntry(
         id=row.id,
-        uuid=row.uuid,
-        anime_id=row.anime_id,
         relation_type=row.relation_type.value,
         season_year=row.anime_season_year,
         season_name=row.anime_season_name.value if row.anime_season_name else None,
@@ -168,22 +149,14 @@ def _make_entry(row) -> _MediaEntry:
     )
 
 
-async def _fetch_rated_media_ids_for_anime(db: AsyncSession, user_id: int, anime_id: int) -> set[int]:
-    """Fetch rated media IDs for a user within one anime."""
-    stmt = (
-        select(Ratings.media_id)
-        .join(Media, Ratings.media_id == Media.id)
-        .where(Ratings.user_id == user_id, Media.anime_id == anime_id)
-    )
-    result = await db.execute(stmt)
-    return {row[0] for row in result.all()}
-
-
-async def _fetch_all_rated_media_ids(db: AsyncSession, user_id: int) -> set[int]:
-    """Fetch all rated media IDs for a user (used for full recompute)."""
-    stmt = select(Ratings.media_id).where(Ratings.user_id == user_id)
-    result = await db.execute(stmt)
-    return {row[0] for row in result.all()}
+async def _fetch_media_ids(
+    db: AsyncSession, model: type[Ratings] | type[UserVisibleMedia], user_id: int, anime_ids: Collection[int] | None,
+) -> set[int]:
+    """The media the user's rows of `model` name, within those anime (all when None)."""
+    stmt = select(model.media_id).where(model.user_id == user_id)
+    if anime_ids is not None:
+        stmt = stmt.join(Media, model.media_id == Media.id).where(Media.anime_id.in_(anime_ids))
+    return set((await db.execute(stmt)).scalars())
 
 
 # ---------------------------------------------------------------------------
@@ -191,67 +164,41 @@ async def _fetch_all_rated_media_ids(db: AsyncSession, user_id: int) -> set[int]
 # ---------------------------------------------------------------------------
 
 async def _replace_user_visible_media(
-    db: AsyncSession,
-    user_id: int,
-    visible_ids: set[int],
-    *,
-    scope_media_ids: list[int] | None,
-) -> None:
-    """Delete the user's existing visibility rows, then insert `visible_ids`.
-    `scope_media_ids=None` clears all of the user's rows (whole-catalog
-    recompute); a list clears only rows for those media (scoped recompute,
-    leaving untouched anime intact). Does NOT commit."""
-    delete_stmt = delete(UserVisibleMedia).where(UserVisibleMedia.user_id == user_id)
-    if scope_media_ids is not None:
-        delete_stmt = delete_stmt.where(UserVisibleMedia.media_id.in_(scope_media_ids))
-    await db.execute(delete_stmt)
-    if visible_ids:
+    db: AsyncSession, user_id: int, visible_ids: set[int], anime_ids: Collection[int] | None,
+) -> bool:
+    """Make the user's stored rows within those anime (all when None) `visible_ids`, writing only
+    what differs; True when anything did."""
+    stored = await _fetch_media_ids(db, UserVisibleMedia, user_id, anime_ids)
+    if gone := stored - visible_ids:
+        await db.execute(delete(UserVisibleMedia).where(
+            UserVisibleMedia.user_id == user_id, UserVisibleMedia.media_id.in_(gone),
+        ))
+    if new := visible_ids - stored:
+        # executemany: compiling one statement over a new user's thousands of rows would hold the event loop.
         await db.execute(
-            pg_insert(UserVisibleMedia).values(
-                [{"user_id": user_id, "media_id": mid} for mid in visible_ids]
-            ).on_conflict_do_nothing()
+            pg_insert(UserVisibleMedia).on_conflict_do_nothing(),
+            [{"user_id": user_id, "media_id": mid} for mid in new],
         )
     await db.flush()
+    return bool(gone or new)
 
 
-async def recompute_visibility_for_anime(db: AsyncSession, user_id: int, anime_id: int) -> None:
-    """Recompute and update visible media for one anime after a rating change.
-    Does NOT commit — caller manages the transaction, and holds `UserDAO.lock`."""
-    media_list = await _fetch_media_for_anime(db, anime_id)
-    if not media_list:
-        return
-
-    rated_ids = await _fetch_rated_media_ids_for_anime(db, user_id, anime_id)
-    visible_ids = compute_visible_media({anime_id: media_list}, rated_ids)
-    await _replace_user_visible_media(
-        db, user_id, visible_ids, scope_media_ids=[m.id for m in media_list],
-    )
+async def recompute_visibility(db: AsyncSession, user_id: int, anime_ids: Collection[int] | None) -> bool:
+    """Bring the user's stored visible media for those anime (the whole catalogue when None) up to
+    date; True when they changed. Does NOT commit. The caller holds `UserDAO.lock`, except for a user
+    nobody else can write for yet, and everything is read here, after it, so of two recomputes the
+    later one reads the newer catalogue."""
+    media_by_anime = await _fetch_media_by_anime(db, anime_ids)
+    rated_ids = await _fetch_media_ids(db, Ratings, user_id, anime_ids)
+    visible_ids = compute_visible_media(media_by_anime, rated_ids)
+    return await _replace_user_visible_media(db, user_id, visible_ids, anime_ids)
 
 
-async def recompute_visibility_for_user(db: AsyncSession, user_id: int) -> None:
-    """Full recompute of visible media for a user. Used for new user seeding.
-    Does NOT commit — caller manages the transaction."""
-    all_media = await _fetch_media_lightweight(db)
-    media_by_anime: dict[int, list[_MediaEntry]] = defaultdict(list)
-    for m in all_media:
-        media_by_anime[m.anime_id].append(m)
-    await _recompute_user_against_catalog(db, user_id, media_by_anime)
-
-
-async def refresh_spoiler_cache_for_anime_ids(
-    db: AsyncSession, anime_ids: set[int] | list[int],
-) -> None:
-    """Recompute visibility for the given anime only, for every
-    non-restricted user, after a catalog mutation touched those anime.
-
-    Scoped instead of whole-catalog because the frontier is independent
-    per anime and `user_visible_media` keys on media_id: media ids only
-    move *between the named anime* on merge/split, so recomputing exactly
-    the affected anime is sufficient — O(users × changed) instead of
-    O(users × all). Restricted users are skipped (they can't rate, pinned
-    to spoiler=off, never in the cache — see auth_service.create_user).
-    Per-user try/commit so one poisoned user doesn't abort the rest; a
-    skipped user stays stale until another recompute touches the same anime.
+async def refresh_spoiler_cache_for_anime_ids(db: AsyncSession, anime_ids: Collection[int] | None) -> int:
+    """Recompute those anime (the whole catalogue when None) for every non-restricted user, after
+    a catalogue change; returns how many users' rows changed. Commits per user, so one poisoned
+    user doesn't abort the rest: theirs stay stale until the next recompute, at the latest the
+    next boot's. Which change passes which anime: docs/features/spoilers.md, "The cache".
 
     CONTRACT: the per-user commit/rollback loop expires every ORM instance
     in `db` (rollback expires unconditionally, even with
@@ -259,66 +206,23 @@ async def refresh_spoiler_cache_for_anime_ids(
     need (e.g. `str(anime.uuid)` for the return value) BEFORE calling this —
     reading them afterwards triggers an async lazy reload → MissingGreenlet.
     """
-    anime_ids = list(set(anime_ids))
-    if not anime_ids:
-        return
-    media_by_anime = await _fetch_media_grouped_for_anime_ids(db, anime_ids)
-    if not media_by_anime:
-        return
-    affected_media_ids = [m.id for entries in media_by_anime.values() for m in entries]
-
+    if anime_ids is not None and not anime_ids:
+        return 0
     user_ids = (
         await db.execute(
             select(Users.id).where(Users.role != RoleType.RestrictedUser)
         )
     ).scalars().all()
+    changed = 0
     for user_id in user_ids:
         try:
-            await _recompute_user_for_anime_subset(
-                db, user_id, media_by_anime, affected_media_ids,
-            )
+            await user_dao.lock(db, user_id)
+            changed += await recompute_visibility(db, user_id, anime_ids)
             await db.commit()
         except Exception:
             await db.rollback()
-            logger.exception(
-                "Scoped spoiler-cache recompute failed for user %s — skipping",
-                user_id,
-            )
-
-
-async def _recompute_user_for_anime_subset(
-    db: AsyncSession,
-    user_id: int,
-    media_by_anime: dict[int, list[_MediaEntry]],
-    affected_media_ids: list[int],
-) -> None:
-    """Recompute one user's visibility for just the affected anime. Rated
-    ids are restricted to `affected_media_ids` (the frontier of each anime
-    consults only ratings on that anime's media), and the delete+reinsert
-    is keyed on the same set so untouched anime's cache rows are left
-    intact."""
-    await user_dao.lock(db, user_id)
-    rated_stmt = select(Ratings.media_id).where(
-        Ratings.user_id == user_id, Ratings.media_id.in_(affected_media_ids),
-    )
-    rated_ids = {row[0] for row in (await db.execute(rated_stmt)).all()}
-    visible_ids = compute_visible_media(media_by_anime, rated_ids)
-    await _replace_user_visible_media(
-        db, user_id, visible_ids, scope_media_ids=affected_media_ids,
-    )
-
-
-async def _recompute_user_against_catalog(
-    db: AsyncSession,
-    user_id: int,
-    media_by_anime: dict[int, list[_MediaEntry]],
-) -> None:
-    """Single full-recompute worker for one user against a whole-catalog
-    snapshot. Used by `recompute_visibility_for_user` (new-user seeding /
-    startup backfill), which builds the snapshot itself."""
-    rated_ids = await _fetch_all_rated_media_ids(db, user_id)
-    visible_ids = compute_visible_media(media_by_anime, rated_ids)
-    await _replace_user_visible_media(db, user_id, visible_ids, scope_media_ids=None)
+            logger.exception("Spoiler-cache recompute failed for user %s — skipping", user_id)
+    return changed
 
 
 # ---------------------------------------------------------------------------
@@ -339,6 +243,4 @@ async def get_spoiler_visibility(db: AsyncSession, user_id: int) -> SpoilerVisib
 
 async def get_visible_media_ids(db: AsyncSession, user_id: int) -> set[int]:
     """Read visible media IDs from the precomputed cache for search filtering."""
-    stmt = select(UserVisibleMedia.media_id).where(UserVisibleMedia.user_id == user_id)
-    result = await db.execute(stmt)
-    return {row[0] for row in result.all()}
+    return await _fetch_media_ids(db, UserVisibleMedia, user_id, None)

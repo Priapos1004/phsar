@@ -9,6 +9,7 @@ rows after each test.
 """
 
 from datetime import datetime
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import delete, func, select
@@ -17,7 +18,8 @@ from app.core.db import async_session_maker
 from app.exceptions import (
     AnimeFilteredOutError,
     AnimeNotFoundError,
-    MainMediaNotFoundError,
+    MalEntryIncompleteError,
+    MalIdAlreadyExistsError,
 )
 from app.models.anime import Anime
 from app.models.job import Job, JobKind, JobStatus
@@ -473,12 +475,8 @@ async def test_user_scrape_raises_filtered_out_when_seed_in_unwanted(
 
 
 @pytest.mark.asyncio
-async def test_user_scrape_raises_main_not_found_when_seed_has_no_anchor(monkeypatch):
-    """The seed was found on MAL but nothing was saved or attached, and it isn't
-    in MediaUnwanted: typically MAL has no title or type for it yet. Surface
-    MainMediaNotFoundError so the error message in jobs.failed says 'Couldn't
-    identify a main story' instead of the misleading 'No new anime matched X'
-    (which would imply MAL had no record at all)."""
+async def test_user_scrape_says_mal_is_missing_details_when_the_seed_adds_nothing(monkeypatch):
+    """'No new anime matched X' would imply MAL had no record at all."""
     seed_mal_id = -7712
 
     async def fake_handle(db, query=None, progress=None, seed_mal_id=None):
@@ -494,7 +492,24 @@ async def test_user_scrape_raises_main_not_found_when_seed_has_no_anchor(monkeyp
 
     job = fake_job({"query": "Ghost Show", "mal_id": seed_mal_id}, job_id=7712)
     async with async_session_maker() as session:
-        with pytest.raises(MainMediaNotFoundError, match="main story for 'Ghost Show'"):
+        with pytest.raises(MalEntryIncompleteError, match="missing details for 'Ghost Show'"):
+            await user_scrape_dispatcher(session, job)
+
+
+@pytest.mark.asyncio
+async def test_user_scrape_of_an_attached_media_says_it_is_already_here(tracked_anime, monkeypatch):
+    """A seed that attaches to an existing anime adds nothing when it is a member already."""
+    tracked_anime.append(await _seed_anime(-7713))
+    mal_id = -7713 * 100
+
+    monkeypatch.setattr(
+        "app.services.scrape_dispatcher.handle_search_mal_api_results", AsyncMock(return_value=_empty_extended()),
+    )
+    monkeypatch.setattr("app.services.scrape_dispatcher.ProgressReporter", NoopProgressReporter)
+
+    job = fake_job({"query": str(mal_id), "mal_id": mal_id}, job_id=7713)
+    async with async_session_maker() as session:
+        with pytest.raises(MalIdAlreadyExistsError, match=f"M{mal_id}"):
             await user_scrape_dispatcher(session, job)
 
 
@@ -554,7 +569,6 @@ async def test_user_scrape_attaches_orphan_graph_to_existing_parent(
                     orphan_seed_mal_id: {
                         "mal_id": orphan_seed_mal_id,
                         "title": "Orphan Side Story",
-                        "aired_from": None,
                         "media_type": "ONA",
                         "relation_type": "side_story",
                     },
@@ -611,6 +625,8 @@ async def test_user_scrape_attaches_orphan_graph_to_existing_parent(
         "app.services.scrape_dispatcher.attach_search_result_to_anime",
         fake_attach,
     )
+    refresh = AsyncMock()
+    monkeypatch.setattr("app.services.scrape_dispatcher.refresh_spoiler_cache_for_anime_ids", refresh)
     monkeypatch.setattr(
         "app.services.scrape_dispatcher.ProgressReporter", NoopProgressReporter,
     )
@@ -628,6 +644,8 @@ async def test_user_scrape_attaches_orphan_graph_to_existing_parent(
     assert summary["anime_count"] == 0
     assert summary["media_count"] == 0
     assert summary["attached_count"] == 1
+    # Without it, `hide` leaves the new media out of everyone's search.
+    refresh.assert_awaited_once_with(session, {parent_anime_id})
 
 
 @pytest.mark.asyncio
@@ -665,7 +683,7 @@ async def test_user_scrape_attach_target_vanished_falls_through_to_error(monkeyp
 
     job = fake_job({"query": "Orphan", "mal_id": -7802}, job_id=7802)
     async with async_session_maker() as session:
-        with pytest.raises(MainMediaNotFoundError):
+        with pytest.raises(MalEntryIncompleteError):
             await user_scrape_dispatcher(session, job)
 
 

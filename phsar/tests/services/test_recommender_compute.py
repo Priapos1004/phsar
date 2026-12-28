@@ -377,7 +377,7 @@ def test_a_hot_anime_with_nothing_to_start_now_waits():
     listing = [rc.ListingRow(10, 1, T0 - DAY, None), rc.ListingRow(11, 1, T0 - DAY, None)]
     led = _ledger(cat, [_rating(10, T0 - 30 * DAY)], listing)
     items = [cat.ready[cat.position_of[m]]._replace(watch_status=s) for m, s in ((10, "completed"), (11, None))]
-    assert rc.readiness(items, False, None, rc.next_season_key(T0)) == "hot"
+    assert rc.readiness(items, False, None, rc.next_season_key(T0))[0] == "hot"
     assert rc.rank(cat, led, T0).tiles == []
 
 
@@ -424,7 +424,7 @@ def test_the_verdict_matches_the_watchlists(case):
             watch_status=o["watch_status"], total_watch_time=o["total_watch_time"],
         ))
     upcoming = _key(*case["franchise_upcoming"]) if case.get("franchise_upcoming") else None
-    verdict = rc.readiness(items, case.get("franchise_airing", False), upcoming, rc.next_season_key(_NOW))
+    verdict, _ = rc.readiness(items, case.get("franchise_airing", False), upcoming, rc.next_season_key(_NOW))
     assert verdict == case["expected"]
 
 

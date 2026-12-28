@@ -40,32 +40,32 @@ can therefore order differently there than in the table beside them.
 Results are precomputed into `user_visible_media`, keyed by media id. `hide` mode
 in media search is then just `WHERE media.id IN (…)`.
 
-Three recompute paths:
+What recomputes them:
 
 | Trigger | Scope |
 |---|---|
 | Rating change | that (user, anime) |
-| Registration, startup backfill | that user, whole catalogue |
-| Catalogue mutation — any service that changes an anime's media set | the changed anime, across all non-restricted users |
+| Registration | that user, whole catalogue |
+| Catalogue mutation — anything that changes an anime's media set, or a media's season or relation type | the changed anime, across all non-restricted users |
+| Every boot | the whole catalogue, across all non-restricted users |
 
-A rating change and a catalogue mutation read the ratings under
-[the user's lock](../../.claude/rules/backend.md#a-users-writes-queue).
+All but registration read everything under
+[the user's lock](../../.claude/rules/backend.md#a-users-writes-queue), and only rows that differ
+are written, so a recompute that finds nothing new costs its reads.
 
 The catalogue mutation is scoped rather than whole-catalogue. The frontier is per-anime and the
 cache keys on media id, and media ids only move *between the named anime* on merge
 or split — so scoping is sufficient, and the cost is O(users × changed) rather than
-O(users × everything). Each call site passes the set it already tracks: save passes
-its new anime, the sweep its probe-attached anime, merge the survivor, split the
-source plus the new rows, a curation delete the anime that survived it.
+O(users × everything). Each call site passes the anime it may have moved a frontier in,
+which for the sweep is every anime it refreshed.
 
 The anime detail page computes the frontier locally rather than reading the cache,
 so it reflects a rating made moments ago. The media detail page reads the cached
 set instead, and covers the same window with an optimistic "rated ⇒ visible" check
 plus a refetch.
 
-The startup `backfill_spoiler_visibility` only covers users with **zero** cache rows
-(new deployments, pre-feature users). It does not repair partial drift on existing
-users — that's what the scoped recomputes are for.
+The boot recheck covers every user, not only those without rows: when a migration empties
+the table, the container being replaced may still write a few before the new one is up.
 
 ## Restricted users
 

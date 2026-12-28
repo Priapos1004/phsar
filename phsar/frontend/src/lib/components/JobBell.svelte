@@ -342,7 +342,6 @@
 		// Backend stamps result_summary.error_category for failure modes that
 		// have a clear user-facing message. Anything not categorized falls
 		// through to the raw error_message — custom domain errors
-		// (AnimeNotFoundError, MainMediaNotFoundError, MalIdAlreadyExistsError)
 		// already carry their own copy so the raw text is already friendly.
 		const category = job.result_summary?.error_category;
 		if (category === 'upstream_outage') {

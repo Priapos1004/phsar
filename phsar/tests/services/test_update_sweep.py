@@ -15,6 +15,7 @@ the exact payload it wants without rebuilding a full MAL response.
 import json
 import logging
 from datetime import UTC, date, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -310,25 +311,28 @@ def test_diff_refuses_to_clobber_score_with_omitted_field():
     assert media.scored_by == 5_000_000
 
 
-@pytest.mark.parametrize(("ours", "mals", "after"), [
-    pytest.param(("2027-01-01", None), (None, 2027), (None, 2027), id="year-replaces-date"),
-    pytest.param((None, 2027), ("2027-03-28", None), ("2027-03-28", None), id="date-replaces-year"),
-    pytest.param((None, 2027), (None, 2027), (None, 2027), id="same-year"),
-    pytest.param((None, 2027), (None, 2028), (None, 2028), id="year-moved"),
+@pytest.mark.parametrize(("ours", "mals", "status", "after"), [
+    pytest.param(("2027-01-01", None), (None, 2027), "Finished Airing", (None, 2027), id="year-replaces-date"),
+    pytest.param((None, 2027), ("2027-03-28", None), "Finished Airing", ("2027-03-28", None), id="date-replaces-year"),
+    pytest.param((None, 2027), (None, 2027), "Finished Airing", (None, 2027), id="same-year"),
+    pytest.param((None, 2027), (None, 2028), "Finished Airing", (None, 2028), id="year-moved"),
     # MAL may leave an end out of one response.
-    pytest.param(("2027-03-28", None), (None, None), ("2027-03-28", None), id="date-omitted"),
-    pytest.param((None, 2027), (None, None), (None, 2027), id="year-omitted"),
-    pytest.param((None, None), (None, 2027), (None, 2027), id="year-revealed"),
+    pytest.param(("2027-03-28", None), (None, None), "Finished Airing", ("2027-03-28", None), id="date-omitted"),
+    pytest.param((None, 2027), (None, None), "Finished Airing", (None, 2027), id="year-omitted"),
+    pytest.param(("2027-03-28", None), (None, None), "Currently Airing", ("2027-03-28", None), id="date-omitted-airing"),
+    pytest.param((None, None), (None, 2027), "Finished Airing", (None, 2027), id="year-revealed"),
+    pytest.param(("2027-05-28", None), (None, None), "Not yet aired", (None, None), id="date-withdrawn"),
+    pytest.param((None, 2027), (None, None), "Not yet aired", (None, None), id="year-withdrawn"),
 ])
-def test_an_end_follows_what_mal_gives(ours, mals, after):
+def test_an_end_follows_what_mal_gives(ours, mals, status, after):
     """Date and year replace each other, since the table takes only one, and a second identical
     refresh changes nothing: one that did would log the same change every night and never let the
     media settle."""
     day, year = ours
     media = Media(**media_kwargs(anime_id=1, mal_id=1, score=7.5, scored_by=1000, episodes=12,
-        aired_to=date.fromisoformat(day) if day else None, aired_to_year=year,
+        airing_status=status, aired_to=date.fromisoformat(day) if day else None, aired_to_year=year,
     ))
-    payload = _payload(aired_to=mals[0], aired_to_year=mals[1])
+    payload = _payload(airing_status=status, aired_to=mals[0], aired_to_year=mals[1])
     sink: list[dict] = []
     assert _apply_media_diff(media, payload, diff_sink=sink) is (ours != after)
     assert (media.aired_to and media.aired_to.isoformat(), media.aired_to_year) == after
@@ -2484,6 +2488,9 @@ async def test_dispatcher_abort_carries_partial_stats(tracked_anime, monkeypatch
     bad_media = {(-8170 - i) * 100 for i in range(3)}
     fake = _FakeScraper(good_media, error_504_for_mal_ids=bad_media)
 
+    refresh = AsyncMock()
+    monkeypatch.setattr("app.services.scrape_dispatcher.refresh_spoiler_cache_for_anime_ids", refresh)
+
     with pytest.raises(TransientUpstreamError) as exc_info:
         await _run_dispatcher_harness(
             monkeypatch, fake, good_ids + bad_ids, job_id=996,
@@ -2499,6 +2506,9 @@ async def test_dispatcher_abort_carries_partial_stats(tracked_anime, monkeypatch
     assert partial["counters"]["anime_touched"] == 2
     assert partial["counters"]["step1_failed"] == 3
     assert len(partial["step1_failures"]) == 3
+    # So does the spoiler cache of what they committed: the next sweep finds them fresh.
+    refresh.assert_awaited_once()
+    assert refresh.await_args.args[1] == good_ids
 
 
 @pytest.mark.asyncio
@@ -2661,7 +2671,7 @@ def _patch_probe_pipeline(monkeypatch):
         existing = {m.mal_id for m in parent_anime.media}
         new_mal_ids = [mal_id for mal_id in graph if mal_id not in existing]
         # Mirror the real attach's saved_sink contract so the probe sees which
-        # media landed (drives probe_attached_anime + the recompute scope).
+        # media landed (drives probe_attached_anime).
         if saved_sink is not None:
             for mal_id in new_mal_ids:
                 saved_sink.append({
@@ -2882,23 +2892,18 @@ async def test_spoiler_cache_recomputes_once_per_sweep(tracked_anime, monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_no_recompute_when_probe_finds_nothing_new(tracked_anime, monkeypatch):
-    """search_title returns an empty relations_list. The probe makes no
-    attach calls; the dispatcher must not fire the recompute."""
-    a_id = await _real_seed(
-        mal_id=-8701, last_checked_at=datetime.now(UTC) - timedelta(days=10),
-        stable_check_count=5,
-    )
+async def test_a_refresh_recomputes_the_spoiler_cache_without_an_attach(tracked_anime, monkeypatch):
+    """The frontier walks an anime by season and relation type, which a refresh alone can change."""
+    a_id = await _real_seed(mal_id=-8701, last_checked_at=datetime.now(UTC))
     tracked_anime.append(a_id)
 
-    # search_title default return is ([], {}, set()) — empty.
     fake_scraper = _FakeScraper({-8701 * 100: _payload()})
     _, attach_calls, recompute_calls = await _run_dispatcher_harness(
         monkeypatch, fake_scraper, [a_id], patch_probe=True, job_id=7701,
     )
 
     assert attach_calls == []
-    assert recompute_calls == []
+    assert recompute_calls == [[a_id]]
 
 
 @pytest.mark.asyncio
@@ -2933,7 +2938,7 @@ async def test_spoiler_recompute_failure_does_not_fail_the_sweep(
         existing = {m.mal_id for m in parent_anime.media}
         new_mal_ids = [mal_id for mal_id in graph if mal_id not in existing]
         # Mirror the real attach's saved_sink contract so the probe sees which
-        # media landed (drives probe_attached_anime + the recompute scope).
+        # media landed (drives probe_attached_anime).
         if saved_sink is not None:
             for mal_id in new_mal_ids:
                 saved_sink.append({
@@ -3053,7 +3058,8 @@ async def test_relations_probe_failure_preserves_field_diff_but_not_anime_freshn
     pf = summary["probe_failures"][0]
     assert pf["title"]
     assert pf["anime_uuid"]
-    assert recompute_calls == []
+    # What step 1 committed still reaches the spoiler cache.
+    assert recompute_calls == [[a_id]]
 
     async with async_session_maker() as s:
         result = await s.execute(

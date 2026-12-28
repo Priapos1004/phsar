@@ -160,7 +160,8 @@ waits on the long tail with the other undated announcements, so a new date shows
 `SWEEP_LONG_TAIL_DAYS` rather than a week.
 
 **An end date and an end year replace each other**, whichever MAL gives now. An end it leaves
-out keeps ours at any status.
+out keeps ours, except while MAL lists the media as not yet aired: it went with the premiere,
+and kept, it would read as a passed finale once the show airs.
 
 **Step 2** probes relations for anime that are settled (not airing, stable count
 past `SWEEP_STABILIZE_THRESHOLD`, last probe ≥ 7 days ago) and attaches whatever
@@ -195,7 +196,7 @@ categorized `upstream_outage`, resets on any success, and aborts at
 `JOBS_SWEEP_ABORT_AFTER_CONSECUTIVE_FAILURES` by raising
 `TransientUpstreamError`. The abort carries the partial summary gathered so far,
 so the failed job's detail page still shows real counters instead of only a
-banner. A non-upstream failure neither trips nor resets it. Pinned end to end
+banner, and refreshes the [spoiler cache](spoilers.md#the-cache) for what it committed. A non-upstream failure neither trips nor resets it. Pinned end to end
 (dispatcher raise → partial-summary carry → worker flag-clear → seeded
 `result_summary`) in `test_update_sweep.py` and `test_job_worker.py`.
 

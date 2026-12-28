@@ -98,18 +98,15 @@ class AnimeFilteredOutError(PermanentPhsarError):
         super().__init__(message)
 
 
-class MainMediaNotFoundError(PermanentPhsarError):
-    """Raised when a scrape of one MAL id finds the entry but saves and
-    attaches nothing, for a reason other than the content filter
-    (`AnimeFilteredOutError`)."""
+class MalEntryIncompleteError(PermanentPhsarError):
+    """Raised when a scrape of one MAL id finds the entry but MAL has too little on it to save,
+    typically no title or type yet. Permanent so that the bell offers no retry, since an immediate
+    one would end the same way."""
     status_code = 404
 
     def __init__(self, title: str):
         self.title = title
-        message = (
-            f"Couldn't identify a main story for '{title}'. "
-            "Try a more specific search term."
-        )
+        message = f"MyAnimeList is still missing details for '{title}'. Try again in a week."
         super().__init__(message)
 
 

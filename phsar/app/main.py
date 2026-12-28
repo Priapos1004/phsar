@@ -28,9 +28,9 @@ from app.seeders.relation_backfiller import backfill_relations
 from app.seeders.split_candidate_backfiller import backfill_split_candidates
 from app.seeders.user_seeder import (
     backfill_default_tags,
-    backfill_spoiler_visibility,
     backfill_user_settings,
     purge_restricted_user_spoiler_cache,
+    recheck_spoiler_visibility,
     seed_admin_user,
     seed_guest_user,
 )
@@ -145,7 +145,7 @@ async def lifespan(app: FastAPI):
         await seed_guest_user(session)
         await backfill_user_settings(session)
         await backfill_default_tags(session)
-        await backfill_spoiler_visibility(session)
+        await recheck_spoiler_visibility(session)
         await purge_restricted_user_spoiler_cache(session)
         # Title-suffix stripper runs BEFORE the embedding backfiller so a
         # row whose suffix is stripped here gets its regenerated embedding
@@ -252,7 +252,8 @@ def create_app() -> FastAPI:
     # hold it, such as a NaN or a lone surrogate.
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError):
-        detail = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+        # Capped: a body of unknown keys gets one error for each, many times its own size.
+        detail = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()[:20]]
         return JSONResponse(status_code=422, content={"detail": detail})
 
     # Local import to avoid early dependency resolution in tests
