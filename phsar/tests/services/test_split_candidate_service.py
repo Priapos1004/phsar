@@ -11,6 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.daos.merge_candidate_dao import MergeCandidateDAO
+from app.daos.split_candidate_dao import SplitCandidateDAO
 from app.exceptions import (
     SplitCandidateAlreadyResolvedError,
     SplitCandidateNotFoundError,
@@ -176,8 +177,6 @@ async def test_dismiss_is_sticky_against_re_detection(db_session):
     and re-inserted a fresh candidate with the same signature. The fix
     checks ALL prior rows (pending OR dismissed) for matching cluster
     signature before inserting, honoring the admin's "no"."""
-    from app.daos.split_candidate_dao import SplitCandidateDAO
-
     bnha, _, candidate_uuid = await _make_bnha_with_vigilante_candidate(db_session)
     await dismiss(db_session, candidate_uuid)
     await db_session.flush()
@@ -195,6 +194,20 @@ async def test_dismiss_is_sticky_against_re_detection(db_session):
         )
     )).scalars().all()
     assert pending_count == []
+
+
+async def test_a_changed_split_supersedes_the_one_still_pending(db_session):
+    bnha, _, older_uuid = await _make_bnha_with_vigilante_candidate(db_session)
+
+    assert await SplitCandidateDAO().upsert_pending(
+        db_session, bnha.id, [split_cluster(960593, [960593, 961942, 961943])], detected_by="scrape",
+    )
+
+    rows = (await db_session.execute(
+        select(SplitCandidate.uuid, SplitCandidate.status).where(SplitCandidate.anime_id == bnha.id)
+    )).tuples().all()
+    assert len(rows) == 2
+    assert [uuid for uuid, status in rows if status == SplitCandidateStatus.dismissed] == [older_uuid]
 
 
 @pytest.mark.asyncio

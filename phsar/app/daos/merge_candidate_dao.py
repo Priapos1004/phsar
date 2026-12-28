@@ -43,7 +43,7 @@ class MergeCandidateDAO(BaseDAO[MergeCandidate]):
     async def list_pending_with_anime(self, db: AsyncSession) -> list[MergeCandidate]:
         """Pending candidates with both anime + media + studios + relation-edge
         sidecars eager-loaded (one roundtrip): admin shows side-by-side
-        summaries AND a per-pair reclassification preview. FIFO by created_at,
+        summaries AND per-pair previews of what a merge does. FIFO by created_at,
         with the PK tiebreak that makes it actually first-in — the backfill
         inserts the whole initial set in one transaction, so every row shares a
         `created_at` and the queue would otherwise reshuffle between refreshes."""
@@ -74,8 +74,8 @@ class MergeCandidateDAO(BaseDAO[MergeCandidate]):
     ) -> list[MergeCandidate]:
         """Shared query for the pending + dismissed lists — both eager-load
         both anime + media + studios + relation-edge sidecars in one roundtrip
-        (admin shows side-by-side summaries and, for pending, a reclassification
-        preview). Differ only in the status filter + ordering."""
+        (admin shows side-by-side summaries and, for pending, previews
+        of what a merge does). Differ only in the status filter + ordering."""
         media_loader = selectinload(Anime.media).options(
             selectinload(Media.media_studio).selectinload(MediaStudio.studio),
             selectinload(Media.relation_edges),

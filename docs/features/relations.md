@@ -106,9 +106,10 @@ sibling franchises — a long-running detective franchise's movies trip the
 disjoint-cluster detector through sequel chains between the movies themselves.
 Clusters with TV-tier members are unaffected.
 
-Detection is **skipped when the anchor itself fails the substance gate**: with no
+A scrape **skips detection when the anchor itself fails the substance gate**: with no
 meaningful main chain, any substance-passing sub-chain would be a false positive.
-Real contamination re-detects when a strong-anchor sibling lands.
+Real contamination re-detects when a strong-anchor sibling lands. Detection over an anime
+already stored has no such gate.
 
 ## Merge detection
 
@@ -160,6 +161,9 @@ shares it. What is specific to these two:
 Each pending merge candidate carries `pending_reclassifications` — the per-media
 changes that *would* land (substance-gate demotions, alt-version labels, anchor
 flips), so the admin sees the consequence before clicking merge rather than after.
+`following_split` beside it is the split candidate the merge would raise: every disjoint
+franchise of the joined graph. Whether one is raised depends on the side kept, since a side
+that already had this very split [keeps that decision](curation.md#the-shared-lifecycle).
 
 **Merge** re-parents B's media onto A, deletes B, reclassifies the
 consolidated set, re-runs detection against the survivor, and recomputes the

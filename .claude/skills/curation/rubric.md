@@ -16,10 +16,10 @@ Two series that belong apart can still need the merge
   Bakugan.
 - **Then merge, always**, even when the series are clearly separate.
 - **Whether it leaves again is the split section's call.**
-- **Check that the split will come up**, against
-  [what detection wants](../../../docs/features/relations.md#pass-3--split-detection) and
-  [what was already decided](../../../docs/features/curation.md#the-shared-lifecycle). Where it
-  would stay quiet, the merge leaves the spin-off inside the parent, so ask the user first.
+- **Check that the split will come up:** `queue.md` lists it under the merge, as "Split after the
+  merge". A listed split doesn't make a merge one to split: a separate series (a Gundam timeline)
+  raises one too. Where it lists none, the merge leaves the spin-off inside the parent, so ask the
+  user first.
   If that is for want of a season MAL has and the catalogue lacks, ask them to scrape it and
   merge it into the spin-off before the parent (Revelation in Qin's Moon).
 - **Flag a stranded season without a candidate too.** A row in `queue.md` can hold one season

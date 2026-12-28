@@ -33,7 +33,8 @@ so it has to be the one that actually ran.
 pre-fetches the identities it has already seen — merge by anime pair, split by
 cluster signature, delete by mal_id — and skips them before computing any signal.
 Without that, the next run re-raises what the admin just rejected, every night,
-forever.
+forever. A split's signature is its whole set of clusters, so one dismissed on its own is
+raised again beside a new one.
 
 **The delete detectors skip a *live* decision only** — `pending` or `dismissed`.
 An applied row is an audit record that nothing in the API or the UI can clear, so

@@ -15,6 +15,8 @@ import DismissedDecisionsSection from '#lib/components/admin/DismissedDecisionsS
 import { api } from '#lib/api.ts';
 import { ARM_TIMEOUT_MS } from '#lib/utils/arm.svelte.ts';
 import { createRawSnippet } from 'svelte';
+import { get } from 'svelte/store';
+import { curationRefresh } from '#lib/stores/jobs.ts';
 
 vi.mock('#lib/api.ts', () => ({
 	api: { get: vi.fn(), post: vi.fn() },
@@ -47,7 +49,6 @@ const row = createRawSnippet(() => ({
 function renderSection(props: Record<string, unknown> = {}) {
 	return render(DismissedDecisionsSection, {
 		kind: 'delete',
-		listUrl: '/admin/delete-candidates/dismissed',
 		basePath: '/admin/delete-candidates',
 		row,
 		...props,
@@ -100,10 +101,13 @@ describe('DismissedDecisionsSection — resurface', () => {
 	it('resurfaces on the second click, with no confirmation body', async () => {
 		renderSection();
 		await expand();
+		const reloads = get(curationRefresh);
 
 		await fireEvent.click(screen.getByRole('button', { name: /resurface/i }));
 		await fireEvent.click(screen.getByRole('button', { name: /sure\?/i }));
 
+		// A parent without `onResurfaced` reloads nothing itself, so the section has every card reload.
+		await waitFor(() => expect(get(curationRefresh)).toBe(reloads + 1));
 		await waitFor(() =>
 			expect(api.post).toHaveBeenCalledWith('/admin/delete-candidates/delete', {}, {
 				params: { uuid: 'dddddddd-dddd-dddd-dddd-dddddddddddd' },
@@ -131,10 +135,15 @@ describe('DismissedDecisionsSection — resurface', () => {
 		const onResurfaced = vi.fn();
 		renderSection({ onResurfaced });
 		await expand();
+		const reloads = get(curationRefresh);
 
 		await fireEvent.click(screen.getByRole('button', { name: /resurface/i }));
 		await fireEvent.click(screen.getByRole('button', { name: /sure\?/i }));
 
 		await waitFor(() => expect(onResurfaced).toHaveBeenCalledTimes(1));
+		// The re-detect reloads the cards; a bump here too, before or after it, would fetch every
+		// list twice.
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(get(curationRefresh)).toBe(reloads);
 	});
 });

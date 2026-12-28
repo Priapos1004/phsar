@@ -219,6 +219,7 @@ phsar/
 │   │   │   │   │   ├── AnimeUmbrellaCard.svelte
 │   │   │   │   │   ├── CompletionStatusCard.svelte
 │   │   │   │   │   ├── DismissedDecisionsSection.svelte
+│   │   │   │   │   ├── ExpandToggle.svelte
 │   │   │   │   │   ├── JobDetailCounters.svelte
 │   │   │   │   │   ├── JobDetailHeader.svelte
 │   │   │   │   │   ├── MediaChangeCard.svelte
@@ -383,6 +384,7 @@ phsar/
 │   │   │       ├── chartTheme.ts
 │   │   │       ├── clickThrough.ts
 │   │   │       ├── color.ts
+│   │   │       ├── curationQueue.svelte.ts
 │   │   │       ├── discoverMoods.ts
 │   │   │       ├── download.ts
 │   │   │       ├── downloadProgress.svelte.ts

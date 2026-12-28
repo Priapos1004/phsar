@@ -15,7 +15,7 @@ both endpoints in `nodes`.
 """
 
 from collections.abc import Iterable
-from typing import Any, TypedDict
+from typing import Any, NamedTuple, TypedDict
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,7 +24,9 @@ from app.models.media import Media, RelationType
 from app.services.anime_service import strip_season_suffix
 from app.services.relation_classifier import (
     ClassifierNode,
+    DisjointFranchise,
     classify_anime_relations,
+    find_disjoint_franchises,
     media_to_classifier_node,
 )
 from app.services.vector_embedding_service import regenerate_anime_embedding
@@ -212,31 +214,35 @@ def umbrella_diff_to_log_entry(
     }
 
 
-def preview_reclassifications(
-    anime_a: Anime, anime_b: Anime,
-) -> list[tuple[Media, str, str]]:
-    """Return per-media reclassifications that would land if `anime_a`
-    absorbed `anime_b`'s media — as `(media, old_relation_type,
-    new_relation_type)` tuples. Read-only; never mutates either anime.
-    Powers the admin merge-candidate preview.
+class MergePreview(NamedTuple):
+    # (media, old_relation_type, new_relation_type)
+    reclassified: list[tuple[Media, str, str]]
+    # What split detection finds in the merged anime. Whether it raises them also depends on
+    # the survivor's earlier split candidates (`SplitCandidateDAO.upsert_pending`).
+    franchises: list[DisjointFranchise]
 
-    Returns raw `(media, str, str)` tuples instead of a Pydantic schema
-    so this domain helper stays decoupled from the admin response
-    shape — the caller (merge_candidate_service.list_pending) maps to
-    PendingReclassification.
+
+def preview_merge(anime_a: Anime, anime_b: Anime) -> MergePreview:
+    """What a merge of the two anime would do to their media, whichever side is
+    kept. Read-only; never mutates either anime. Powers the admin merge-candidate
+    preview.
+
+    Returns raw media and franchises instead of a Pydantic schema so this
+    domain helper stays decoupled from the admin response shape — the caller
+    (merge_candidate_service.list_pending) maps them.
 
     Requires both anime's `media` collection + each media's
     `relation_edges` sidecar to be pre-loaded by the caller.
     """
     combined_media = list(anime_a.media) + list(anime_b.media)
     nodes, edges = build_classifier_graph(combined_media)
-    classifications, _ = classify_anime_relations(nodes, edges)
+    classifications, anchor = classify_anime_relations(nodes, edges)
     media_by_mal = {m.mal_id: m for m in combined_media}
 
-    out: list[tuple[Media, str, str]] = []
+    reclassified: list[tuple[Media, str, str]] = []
     for mal_id, new_rt in classifications.items():
         media = media_by_mal[mal_id]
         old_rt = media.relation_type.value
         if old_rt != new_rt:
-            out.append((media, old_rt, new_rt))
-    return out
+            reclassified.append((media, old_rt, new_rt))
+    return MergePreview(reclassified, find_disjoint_franchises(nodes, edges, anchor))

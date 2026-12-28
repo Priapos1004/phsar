@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import SplitCandidatesCard from '#lib/components/SplitCandidatesCard.svelte';
-import { jsonResponse } from './fixtures/response.ts';
+import { hangingFetch, jsonResponse } from './fixtures/response.ts';
 import type { SplitCandidateListItem } from '#lib/types/api.ts';
 
 vi.mock('#lib/stores/auth.ts', async () => {
@@ -59,13 +59,16 @@ function makeCandidate(): SplitCandidateListItem {
 	};
 }
 
+/** What the backend's queue holds; each list request answers with it as it is then. */
+let queue: SplitCandidateListItem[];
+
 /** Serves the pending list; `onAction` answers everything else.
  *  The dismissed list is not routed — DismissedDecisionsSection fetches it only
  *  on first expand, and no test here expands it. */
 function routedFetch(onAction: (url: string) => Response | Promise<Response> = () => jsonResponse({})) {
 	return vi.fn(async (url: string) => {
 		const u = String(url);
-		if (u.endsWith('/admin/split-candidates')) return jsonResponse([makeCandidate()]);
+		if (u.endsWith('/admin/split-candidates')) return jsonResponse(queue);
 		return onAction(u);
 	});
 }
@@ -83,10 +86,9 @@ describe('SplitCandidatesCard', () => {
 	}
 
 	const splitCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).includes('/split-candidates/split?'));
-	const listCalls = () =>
-		fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/admin/split-candidates'));
 
 	beforeEach(() => {
+		queue = [makeCandidate()];
 		globalThis.fetch = routedFetch() as unknown as typeof fetch;
 	});
 
@@ -132,19 +134,50 @@ describe('SplitCandidatesCard', () => {
 		expect(splitCalls()).toHaveLength(0);
 	});
 
-	it('Confirm dismiss drops the row without refetching the list', async () => {
+	it('Confirm dismiss drops the row at once', async () => {
 		mount();
 		await waitForCard();
-		const before = listCalls().length;
 
+		// The queue still lists it, and the reload hangs, so only the card itself can drop it.
 		await fireEvent.click(screen.getByRole('button', { name: /^dismiss$/i }));
+		globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) =>
+			String(url).endsWith('/admin/split-candidates') ? hangingFetch(url, init) : jsonResponse(undefined, 204),
+		) as typeof fetch;
 		await fireEvent.click(screen.getByRole('button', { name: /confirm dismiss/i }));
 
-		// The row goes by local filter, so the pending list is not re-fetched.
-		await vi.waitFor(() =>
-			expect(screen.queryByText('Bundled Source')).not.toBeInTheDocument()
-		);
-		expect(listCalls()).toHaveLength(before);
+		await vi.waitFor(() => expect(screen.queryByText('Bundled Source')).not.toBeInTheDocument());
+	});
+
+	it('loads the newer split when an action elsewhere superseded the one on screen', async () => {
+		const detail = 'Split candidate is already dismissed — cannot resolve again.';
+		mount(() => {
+			const newer = makeCandidate();
+			newer.uuid = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+			newer.source_anime.title = 'Source, one season later';
+			queue = [newer];
+			return jsonResponse({ detail }, 409);
+		});
+		await waitForCard();
+
+		await fireEvent.click(screen.getByRole('button', { name: /^split$/i }));
+		await fireEvent.click(screen.getByRole('button', { name: /confirm split/i }));
+
+		await vi.waitFor(() => expect(screen.getByText('Source, one season later')).toBeInTheDocument());
+		expect(screen.queryByText('Bundled Source')).not.toBeInTheDocument();
+		expect(screen.getByText(detail)).toBeInTheDocument();
+	});
+
+	it('reports the split after its reload', async () => {
+		mount(() => {
+			queue = [];
+			return jsonResponse({ surviving_anime_uuid: SOURCE_UUID, new_anime_uuids: ['f1'] });
+		});
+		await waitForCard();
+		await fireEvent.click(screen.getByRole('button', { name: /^split$/i }));
+		await fireEvent.click(screen.getByRole('button', { name: /confirm split/i }));
+
+		await vi.waitFor(() => expect(screen.getByText('No pending split candidates.')).toBeInTheDocument());
+		expect(screen.getByText('Split succeeded — 1 new anime row created.')).toBeInTheDocument();
 	});
 
 	it('cluster members stay collapsed until the summary is clicked', async () => {

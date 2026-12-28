@@ -55,6 +55,23 @@ class FinishedAnimeItem(BaseModel):
     marked_at: datetime
 
 
+class FollowingSplitMember(BaseModel):
+    """One media the split would move out, and the side of the pair it is on now."""
+    media_uuid: str
+    title: str
+    name_eng: str | None = None
+    name_jap: str | None = None
+    anime_uuid: str
+
+
+class FollowingSplit(BaseModel):
+    """The split candidate a merge would raise: one cluster per new anime, as the
+    split queue would list it."""
+    clusters: list[list[FollowingSplitMember]]
+    # The sides whose keeping raises it.
+    raised_if_kept: list[str]
+
+
 class MergeCandidateListItem(BaseModel):
     uuid: str
     similarity_score: float
@@ -67,6 +84,8 @@ class MergeCandidateListItem(BaseModel):
     anime_a: MergeCandidateAnimeSummary
     anime_b: MergeCandidateAnimeSummary
     pending_reclassifications: list[PendingReclassification] = Field(default_factory=list)
+    # None where the merged anime holds no separate series, and in the dismissed list.
+    following_split: FollowingSplit | None = None
 
 
 class MergeRequest(BaseModel):

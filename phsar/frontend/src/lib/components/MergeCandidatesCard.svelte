@@ -1,134 +1,51 @@
 <script lang="ts">
-    import { onMount } from 'svelte';
-    import { api, ApiError } from '#lib/api.ts';
     import { Button } from '#lib/components/ui/button/index.ts';
     import * as Card from '#lib/components/ui/card/index.ts';
     import { Badge } from '#lib/components/ui/badge/index.ts';
     import Tooltip from '#lib/components/Tooltip.svelte';
     import DismissedDecisionsSection from '#lib/components/admin/DismissedDecisionsSection.svelte';
+    import ExpandToggle from '#lib/components/admin/ExpandToggle.svelte';
     import GitMerge from '@lucide/svelte/icons/git-merge';
+    import Split from '@lucide/svelte/icons/split';
     import X from '@lucide/svelte/icons/x';
     import RefreshCw from '@lucide/svelte/icons/refresh-cw';
     import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
     import Search from '@lucide/svelte/icons/search';
-    import ChevronRight from '@lucide/svelte/icons/chevron-right';
-    import ChevronDown from '@lucide/svelte/icons/chevron-down';
-    import { bumpCatalogueChanged, bumpCurationRefresh } from '#lib/stores/jobs.ts';
     import { buildDetailHref } from '#lib/utils/navigation.ts';
     import { formatRelationType, resolveTitle } from '#lib/utils/formatString.ts';
     import { userSettings } from '#lib/stores/userSettings.ts';
     import { confirmClick } from '#lib/utils/arm.svelte.ts';
+    import { CurationQueue } from '#lib/utils/curationQueue.svelte.ts';
     import type {
-        MergeBackfillResult,
+        FollowingSplit,
+        FollowingSplitMember,
         MergeCandidateAnimeSummary,
         MergeCandidateListItem,
     } from '#lib/types/api.ts';
 
     let nameLanguage = $derived($userSettings?.name_language ?? 'english');
 
-    let candidates = $state<MergeCandidateListItem[]>([]);
-    // `loading` flips off after the first fetch and stays off; subsequent
-    // fetches only toggle `refreshing`. That keeps the keyed each-block
-    // mounted across refreshes so Svelte diffs the list in place — no full
-    // unmount, no scroll jump.
-    let loading = $state(true);
-    let refreshing = $state(false);
-    let redetecting = $state(false);
-    let busy = $derived(loading || refreshing || redetecting);
-    let error = $state('');
-    let info = $state('');
-    let busyUuid = $state<string | null>(null);
+    const queue = new CurationQueue<MergeCandidateListItem>('merge');
     let confirmMergeUuid = $state<string | null>(null);
     let confirmDismissUuid = $state<string | null>(null);
-    // Per-candidate flip state. Keys are candidate uuids; flipping reorders
-    // which side is rendered as A vs B and changes the keep_uuid sent on
-    // merge — the backend ordering is just a recommendation.
-    let swapped = $state<Record<string, boolean>>({});
+    // The side Swap picked to keep, by candidate: the backend's order is just a recommendation. By
+    // uuid, because a reload can bring the pair back in the other order.
+    let picked = $state<Record<string, string>>({});
     let previewExpanded = $state<Record<string, boolean>>({});
-
-    onMount(async () => {
-        await fetchCandidates();
-        loading = false;
-    });
+    let splitExpanded = $state<Record<string, boolean>>({});
 
     function sides(c: MergeCandidateListItem): [MergeCandidateAnimeSummary, MergeCandidateAnimeSummary] {
-        return swapped[c.uuid] ? [c.anime_b, c.anime_a] : [c.anime_a, c.anime_b];
+        return picked[c.uuid] === c.anime_b.uuid ? [c.anime_b, c.anime_a] : [c.anime_a, c.anime_b];
     }
 
-    async function refreshCandidates() {
-        // Manual user-initiated refresh — clear the stale re-detect summary
-        // so it doesn't outlive the run that produced it.
-        info = '';
-        await fetchCandidates();
+    function keptUuid(c: MergeCandidateListItem): string {
+        return sides(c)[0].uuid;
     }
 
-    async function fetchCandidates() {
-        refreshing = true;
-        error = '';
-        try {
-            candidates = await api.get<MergeCandidateListItem[]>('/admin/merge-candidates');
-        } catch (err) {
-            error = err instanceof ApiError ? err.detail : 'Failed to load merge candidates';
-        } finally {
-            refreshing = false;
-        }
-    }
-
-    async function handleMerge(uuid: string) {
-        const candidate = candidates.find((c) => c.uuid === uuid);
-        if (!candidate) return;
-        const [keep] = sides(candidate);
-        busyUuid = uuid;
-        error = '';
-        info = '';
-        try {
-            await api.post('/admin/merge-candidates/merge', { keep_uuid: keep.uuid }, { params: { uuid } });
-            confirmMergeUuid = null;
-            // Refetch so the keyed each-block diffs in place: the merged row
-            // drops out, any cascade-resolved candidates drop with it, and
-            // re-detection may surface fresh pairs against the survivor.
-            await fetchCandidates();
-            bumpCurationRefresh();
-            bumpCatalogueChanged();
-        } catch (err) {
-            error = err instanceof ApiError ? err.detail : 'Failed to merge';
-        } finally {
-            busyUuid = null;
-        }
-    }
-
-    async function handleRedetect() {
-        redetecting = true;
-        error = '';
-        info = '';
-        try {
-            const result = await api.post<MergeBackfillResult>('/admin/merge-candidates/backfill', {});
-            info = result.inserted === 0
-                ? 'No new candidates found.'
-                : `Flagged ${result.inserted} new candidate${result.inserted === 1 ? '' : 's'}.`;
-            await fetchCandidates();
-            if (result.inserted > 0) bumpCurationRefresh();
-        } catch (err) {
-            error = err instanceof ApiError ? err.detail : 'Failed to re-run detection';
-        } finally {
-            redetecting = false;
-        }
-    }
-
-    async function handleDismiss(uuid: string) {
-        busyUuid = uuid;
-        error = '';
-        info = '';
-        try {
-            await api.post('/admin/merge-candidates/dismiss', {}, { params: { uuid } });
-            confirmDismissUuid = null;
-            candidates = candidates.filter((c) => c.uuid !== uuid);
-            bumpCurationRefresh();
-        } catch (err) {
-            error = err instanceof ApiError ? err.detail : 'Failed to dismiss';
-        } finally {
-            busyUuid = null;
-        }
+    /** The split this merge would raise with the kept side as it stands, so Swap can change it. */
+    function followingSplit(c: MergeCandidateListItem): FollowingSplit | null {
+        const split = c.following_split;
+        return split?.raised_if_kept.includes(keptUuid(c)) ? split : null;
     }
 
     function summaryLine(a: MergeCandidateAnimeSummary): string {
@@ -151,10 +68,18 @@
     }
 </script>
 
+<!-- A title with its note right-aligned: in a `w-fit` list the notes form one column beside the longest title. -->
+{#snippet mediaRow(media: Pick<FollowingSplitMember, 'title' | 'name_eng' | 'name_jap'>, note: string)}
+    <li class="flex items-baseline justify-between gap-2">
+        <span class="text-card-foreground">{resolveTitle(media.title, media.name_eng, media.name_jap, nameLanguage)}</span>
+        <span class="text-right">{note}</span>
+    </li>
+{/snippet}
+
 <Card.Root>
     <Card.Header>
         <div class="flex items-center justify-between">
-            <h2 class="text-lg font-semibold text-card-foreground">Merge Candidates ({candidates.length})</h2>
+            <h2 class="text-lg font-semibold text-card-foreground">Merge Candidates ({queue.rows.length})</h2>
             <div class="flex items-center gap-1">
                 <Tooltip text="Re-run detection across the existing catalog (useful after restoring a backup)">
                     {#snippet trigger(props)}
@@ -162,18 +87,18 @@
                             {...props}
                             variant="ghost"
                             size="sm"
-                            onclick={handleRedetect}
-                            disabled={busy}
+                            onclick={() => queue.redetect()}
+                            disabled={queue.busy}
                             aria-label="Re-run duplicate detection"
                         >
-                            <Search class="size-4 {redetecting ? 'animate-pulse' : ''}" />
+                            <Search class="size-4 {queue.redetecting ? 'animate-pulse' : ''}" />
                         </Button>
                     {/snippet}
                 </Tooltip>
                 <Tooltip text="Refresh">
                     {#snippet trigger(props)}
-                        <Button {...props} variant="ghost" size="sm" onclick={refreshCandidates} disabled={busy} aria-label="Refresh">
-                            <RefreshCw class="size-4 {refreshing ? 'animate-spin' : ''}" />
+                        <Button {...props} variant="ghost" size="sm" onclick={() => queue.load()} disabled={queue.busy} aria-label="Refresh">
+                            <RefreshCw class="size-4 {queue.refreshing ? 'animate-spin' : ''}" />
                         </Button>
                     {/snippet}
                 </Tooltip>
@@ -182,27 +107,31 @@
         <p class="text-xs text-muted-foreground">
             Pairs flagged by the duplicate detector. Merging re-parents B's media onto A and deletes B.
         </p>
-        {#if info}
-            <p class="text-xs text-primary mt-1">{info}</p>
+        {#if queue.info}
+            <p class="text-xs text-primary mt-1">{queue.info}</p>
         {/if}
     </Card.Header>
     <Card.Content>
-        {#if error}
-            <p class="text-destructive text-sm mb-3">{error}</p>
+        {#if queue.error}
+            <p class="text-destructive text-sm mb-3">{queue.error}</p>
         {/if}
 
-        {#if loading}
+        {#if queue.loading}
             <p class="text-muted-foreground text-sm">Loading…</p>
-        {:else if candidates.length === 0}
+        {:else if queue.rows.length === 0}
             <p class="text-muted-foreground text-sm">No pending merge candidates.</p>
         {:else}
             <div class="space-y-3">
-                {#each candidates as c (c.uuid)}
+                {#each queue.rows as c (c.uuid)}
+                    {@const split = followingSplit(c)}
                     <div class="rounded-lg border bg-muted/30 px-4 py-3 space-y-3">
                         <div class="flex items-center gap-2 flex-wrap text-xs">
                             <Badge class="bg-primary/10 text-primary">
                                 {(c.similarity_score * 100).toFixed(0)}% match
                             </Badge>
+                            {#if split}
+                                <Badge><Split /> Split follows</Badge>
+                            {/if}
                             <span class="text-muted-foreground">{c.detected_by}</span>
                             <Tooltip text="Swap A/B">
                                 {#snippet trigger(props)}
@@ -211,7 +140,7 @@
                                         variant="ghost"
                                         size="sm"
                                         class="h-6 px-2 text-xs ml-auto"
-                                        onclick={() => (swapped[c.uuid] = !swapped[c.uuid])}
+                                        onclick={() => (picked[c.uuid] = sides(c)[1].uuid)}
                                     >
                                         <ArrowLeftRight class="size-3 mr-1" /> Swap
                                     </Button>
@@ -250,49 +179,61 @@
 
                         {#if c.pending_reclassifications.length > 0}
                             <div class="text-xs">
-                                <button
-                                    type="button"
-                                    class="text-muted-foreground hover:text-primary transition flex items-center gap-1"
+                                <ExpandToggle
+                                    open={previewExpanded[c.uuid]}
+                                    label={`${c.pending_reclassifications.length} media will be reclassified`}
                                     onclick={() => (previewExpanded[c.uuid] = !previewExpanded[c.uuid])}
-                                >
-                                    {#if previewExpanded[c.uuid]}
-                                        <ChevronDown class="size-3" />
-                                    {:else}
-                                        <ChevronRight class="size-3" />
-                                    {/if}
-                                    <span>
-                                        {c.pending_reclassifications.length} media will be reclassified after merge
-                                    </span>
-                                </button>
+                                />
                                 {#if previewExpanded[c.uuid]}
-                                    <ul class="mt-2 ml-4 space-y-1 text-muted-foreground">
+                                    <ul class="mt-2 ml-4 w-fit space-y-1 text-muted-foreground">
                                         {#each c.pending_reclassifications as p (p.media_uuid)}
-                                            <li class="flex items-baseline gap-2">
-                                                <span class="text-card-foreground">{resolveTitle(p.title, p.name_eng, p.name_jap, nameLanguage)}</span>
-                                                <span class="text-xs">
-                                                    {formatRelationType(p.old_relation_type)} → {formatRelationType(p.new_relation_type)}
-                                                </span>
-                                            </li>
+                                            {@render mediaRow(p, `${formatRelationType(p.old_relation_type)} → ${formatRelationType(p.new_relation_type)}`)}
                                         {/each}
                                     </ul>
                                 {/if}
                             </div>
                         {/if}
 
+                        {#if split}
+                            <div class="text-xs">
+                                <ExpandToggle
+                                    open={splitExpanded[c.uuid]}
+                                    label={`A split will appear for ${split.clusters.flat().length} of ${c.anime_a.media_count + c.anime_b.media_count} media`}
+                                    onclick={() => (splitExpanded[c.uuid] = !splitExpanded[c.uuid])}
+                                />
+                                {#if splitExpanded[c.uuid]}
+                                    <div class="mt-2 ml-4 w-fit space-y-2 text-muted-foreground">
+                                        {#each split.clusters as cluster, i (cluster[0].media_uuid)}
+                                            <div>
+                                                {#if split.clusters.length > 1}
+                                                    <p class="mb-1 font-semibold">New anime {i + 1}</p>
+                                                {/if}
+                                                <ul class="space-y-1">
+                                                    {#each cluster as m (m.media_uuid)}
+                                                        {@render mediaRow(m, m.anime_uuid === keptUuid(c) ? 'A' : 'B')}
+                                                    {/each}
+                                                </ul>
+                                            </div>
+                                        {/each}
+                                    </div>
+                                {/if}
+                            </div>
+                        {/if}
+
                         <div class="flex justify-end gap-2 pt-1">
                             {#if confirmMergeUuid === c.uuid}
-                                <Button variant="secondary" size="sm" onclick={() => (confirmMergeUuid = null)} disabled={busyUuid === c.uuid}>
+                                <Button variant="secondary" size="sm" onclick={() => (confirmMergeUuid = null)} disabled={queue.busyUuid === c.uuid}>
                                     Cancel
                                 </Button>
-                                <Button size="sm" onclick={confirmClick(() => void handleMerge(c.uuid))} disabled={busyUuid === c.uuid}>
-                                    {busyUuid === c.uuid ? 'Merging…' : 'Confirm merge'}
+                                <Button size="sm" onclick={confirmClick(() => void queue.decide(c.uuid, 'merge', { keep_uuid: keptUuid(c) }))} disabled={queue.busyUuid === c.uuid}>
+                                    {queue.busyUuid === c.uuid ? 'Merging…' : 'Confirm merge'}
                                 </Button>
                             {:else if confirmDismissUuid === c.uuid}
-                                <Button variant="secondary" size="sm" onclick={() => (confirmDismissUuid = null)} disabled={busyUuid === c.uuid}>
+                                <Button variant="secondary" size="sm" onclick={() => (confirmDismissUuid = null)} disabled={queue.busyUuid === c.uuid}>
                                     Cancel
                                 </Button>
-                                <Button variant="destructive" size="sm" onclick={confirmClick(() => void handleDismiss(c.uuid))} disabled={busyUuid === c.uuid}>
-                                    {busyUuid === c.uuid ? 'Dismissing…' : 'Confirm dismiss'}
+                                <Button variant="destructive" size="sm" onclick={confirmClick(() => void queue.decide(c.uuid, 'dismiss'))} disabled={queue.busyUuid === c.uuid}>
+                                    {queue.busyUuid === c.uuid ? 'Dismissing…' : 'Confirm dismiss'}
                                 </Button>
                             {:else}
                                 <Tooltip text="Dismiss — not a duplicate">
@@ -318,9 +259,8 @@
 
         <DismissedDecisionsSection
             kind="merge"
-            listUrl="/admin/merge-candidates/dismissed"
-            basePath="/admin/merge-candidates"
-            onResurfaced={handleRedetect}
+            basePath={queue.path}
+            onResurfaced={() => queue.redetect()}
         >
             {#snippet row(item: MergeCandidateListItem)}
                 <div class="text-sm text-card-foreground flex items-center gap-1.5 flex-wrap">

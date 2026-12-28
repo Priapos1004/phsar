@@ -105,6 +105,23 @@ def listed(media: Iterable[dict]) -> list[str]:
     return [f"- {named(m)} ({m['media_type']}, {m['anime_season_year'] or '–'}, {m['relation_type']})" for m in media]
 
 
+def following_split(row: dict) -> list[str]:
+    """The split a merge into the listed A, the side `apply` keeps, would raise."""
+    if "following_split" not in row:
+        # A backend older than v0.16.9; remove once production runs that.
+        return ["Split after the merge: unknown, this backend doesn't send it. Work it out from "
+                "docs/features/relations.md, Pass 3"]
+    split, kept = row["following_split"], row["anime_a"]["uuid"]
+    if split is None:
+        return ["Split after the merge: none"]
+    if kept not in split["raised_if_kept"]:
+        return ["Split after the merge: none new, the kept side already has this one, pending or decided"]
+    return ["Split after the merge, one line per new anime:"] + [
+        "- " + "; ".join(f"{named(m)} ({'kept' if m['anime_uuid'] == kept else 'merged in'})" for m in cluster)
+        for cluster in split["clusters"]
+    ]
+
+
 def merge_section(row: dict, details: dict[str, dict]) -> list[str]:
     lines = [f"{row['detected_by']}, {row['similarity_score']:.0%}"]
     for label, side in (("Kept", row["anime_a"]), ("Merged in", row["anime_b"])):
@@ -112,7 +129,7 @@ def merge_section(row: dict, details: dict[str, dict]) -> list[str]:
         lines += ["", f"{label}: {side['media_count']} entries, {side['rating_count']} ratings, {detail['mal_url']}",
                   *listed(detail["media"])]
     changes = [f"{named(c)}: {c['old_relation_type']} → {c['new_relation_type']}" for c in row["pending_reclassifications"]]
-    return [*lines, "", "Relabelled by the merge: " + ("; ".join(changes) or "none")]
+    return [*lines, "", "Relabelled by the merge: " + ("; ".join(changes) or "none"), *following_split(row)]
 
 
 def split_section(row: dict, details: dict[str, dict]) -> list[str]:

@@ -210,8 +210,6 @@
 	);
 	onMount(() => void jobsPoll.now());
 	$effect(() => onBump(jobsRefresh, () => void jobsPoll.now()));
-	// Merge/split candidate actions bump curationRefresh so the pinned
-	// reminder drops the resolved item without waiting for the next poll.
 	$effect(() => onBump(curationRefresh, () => void jobsPoll.now()));
 
 	$effect(() => {

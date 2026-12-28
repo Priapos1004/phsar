@@ -6,6 +6,8 @@ but the table shape is asymmetric — one anime + JSONB clusters payload —
 so the queries don't share a base.
 """
 
+from collections.abc import Collection, Iterable, Mapping
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import ColumnExpressionArgument, func, select
@@ -19,8 +21,10 @@ from app.models.media import Media
 from app.models.media_studio import MediaStudio
 from app.models.split_candidate import SplitCandidate, SplitCandidateStatus
 
+type ClusterSignature = list[list[int]]
 
-def _cluster_signature(clusters: list[dict]) -> list[list[int]]:
+
+def cluster_signature(clusters: Iterable[Mapping[str, Any]]) -> ClusterSignature:
     """Sorted-cluster-mal_id-lists as the natural key for idempotent
     detection. If a re-run produces the same clusters (same anime, same
     mal_ids per cluster), the existing pending row stands — no
@@ -113,8 +117,8 @@ class SplitCandidateDAO(BaseDAO[SplitCandidate]):
         an existing one if its cluster signature has changed.
 
         Returns True if a row was inserted or superseded; False if a
-        prior candidate (pending OR dismissed) with this exact cluster
-        signature already exists — admin's previous decision sticks and
+        prior candidate with this exact cluster signature already exists,
+        whatever its status — admin's previous decision sticks and
         re-detection is a no-op (the common case after a sweep or a
         backfill pass).
 
@@ -127,31 +131,16 @@ class SplitCandidateDAO(BaseDAO[SplitCandidate]):
         anime via DAO logic avoids needing a partial-unique-constraint
         migration (PostgreSQL doesn't make those cheap in Alembic).
         """
-        new_signature = _cluster_signature(clusters)
-
-        # Sticky dismissal: if admin previously dismissed (or split — for
-        # symmetry) a candidate with this exact cluster signature, don't
-        # re-flag. Without this guard, dismissing a candidate that the
-        # detector still recomputes the same way next sweep would just
-        # bounce back as a fresh pending row, defeating the dismissal.
-        prior_history = await self._candidates_for_anime(db, anime_id)
-        matching_history = next(
-            (c for c in prior_history if _cluster_signature(c.clusters) == new_signature),
-            None,
-        )
-        if matching_history is not None:
-            if matching_history.status == SplitCandidateStatus.pending:
-                # Already pending with matching signature — idempotent no-op.
-                return False
-            # Dismissed or split with matching signature — admin's call stands.
+        # See "A dismissal is sticky" in docs/features/curation.md.
+        already_raised = await self.signatures_by_anime(db, [anime_id])
+        if cluster_signature(clusters) in already_raised[anime_id]:
             return False
 
         # Different signature than any historical row: this is genuinely new
         # contamination. Supersede the currently-pending row (if any) so
         # the queue surfaces only the latest shape.
-        existing_pending = next(
-            (c for c in prior_history if c.status == SplitCandidateStatus.pending),
-            None,
+        existing_pending = await self.get_by_field(
+            db, anime_id=anime_id, status=SplitCandidateStatus.pending
         )
         if existing_pending is not None:
             existing_pending.status = SplitCandidateStatus.dismissed
@@ -167,16 +156,16 @@ class SplitCandidateDAO(BaseDAO[SplitCandidate]):
         await db.execute(stmt)
         return True
 
-    async def _candidates_for_anime(
-        self, db: AsyncSession, anime_id: int
-    ) -> list[SplitCandidate]:
-        """All split_candidate rows for an anime regardless of status.
-        Used by upsert_pending to honor sticky dismissals — admin's
-        previous "no" on a given cluster signature shouldn't be
-        re-flagged by the next detection."""
-        stmt = (
-            select(SplitCandidate)
-            .where(SplitCandidate.anime_id == anime_id)
-            .order_by(SplitCandidate.created_at.asc())
+    async def signatures_by_anime(
+        self, db: AsyncSession, anime_ids: Collection[int]
+    ) -> dict[int, list[ClusterSignature]]:
+        """The cluster signatures each of these anime already has a candidate for,
+        whatever its status: detection doesn't raise those for it again. The merge
+        card's preview reads it too, so the card can't promise a split that never comes."""
+        stmt = select(SplitCandidate.anime_id, SplitCandidate.clusters).where(
+            SplitCandidate.anime_id.in_(anime_ids)
         )
-        return list((await db.execute(stmt)).scalars().all())
+        signatures: dict[int, list[ClusterSignature]] = {anime_id: [] for anime_id in anime_ids}
+        for anime_id, clusters in (await db.execute(stmt)).tuples():
+            signatures[anime_id].append(cluster_signature(clusters))
+        return signatures

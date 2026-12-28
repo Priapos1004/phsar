@@ -1,8 +1,7 @@
 <script lang="ts" generics="T extends { uuid: string; dismissed_at: string | null }">
 	import { api, ApiError } from '#lib/api.ts';
 	import ArmTextButton from '#lib/components/ArmTextButton.svelte';
-	import ChevronRight from '@lucide/svelte/icons/chevron-right';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ExpandToggle from '#lib/components/admin/ExpandToggle.svelte';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import { bumpCurationRefresh, curationRefresh, onBump } from '#lib/stores/jobs.ts';
 	import { formatShortDateTime } from '#lib/utils/formatString.ts';
@@ -12,8 +11,6 @@
 	interface Props {
 		/** Decision kind, woven into copy (e.g. "merge" / "split"). */
 		kind: string;
-		/** GET endpoint returning the dismissed list. */
-		listUrl: string;
 		/** Base path of the candidate routes. */
 		basePath: string;
 		/** Per-row renderer the parent card supplies. */
@@ -25,11 +22,8 @@
 		 */
 		onResurfaced?: () => void | Promise<void>;
 	}
-	let { kind, listUrl, basePath, row, onResurfaced }: Props = $props();
+	let { kind, basePath, row, onResurfaced }: Props = $props();
 
-	// Keep the dismissed list (and its counter) fresh: any curation action —
-	// a dismiss in the parent card, a delete here, or a re-detect that flagged
-	// rows — bumps `curationRefresh`, so re-fetch if we've already loaded.
 	$effect(() => onBump(curationRefresh, () => { if (loaded) void load(); }));
 
 	// Lazy: the list is only fetched the first time the section is expanded so
@@ -45,7 +39,7 @@
 	let deleteError = $state('');
 
 	let resurfaceHint = $derived(
-		`Delete this dismissal so the ${kind} can resurface on the next detection`,
+		`Delete this dismissal. The ${kind} comes back as soon as detection finds it again.`,
 	);
 
 	async function toggle() {
@@ -57,7 +51,7 @@
 		loading = true;
 		error = '';
 		try {
-			items = await api.get<T[]>(listUrl);
+			items = await api.get<T[]>(`${basePath}/dismissed`);
 			loaded = true;
 		} catch (err) {
 			error = err instanceof ApiError ? err.detail : 'Failed to load dismissed decisions';
@@ -72,11 +66,11 @@
 		try {
 			await api.post(`${basePath}/delete`, {}, { params: { uuid } });
 			items = items.filter((it) => it.uuid !== uuid);
-			bumpCurationRefresh();
 			// Resurface now: re-run detection so the freed candidate re-flags
 			// as pending and the parent's pending list refreshes immediately,
-			// rather than waiting for the nightly sweep.
-			await onResurfaced?.();
+			// rather than at some later run. The re-detect bumps too, hence the else.
+			if (onResurfaced) await onResurfaced();
+			else bumpCurationRefresh();
 		} catch (err) {
 			deleteError = err instanceof ApiError ? err.detail : 'Failed to delete decision';
 		} finally {
@@ -86,14 +80,7 @@
 </script>
 
 <div class="border-t border-border/60 pt-3 mt-3">
-	<button
-		type="button"
-		class="text-xs text-muted-foreground hover:text-primary transition flex items-center gap-1"
-		onclick={toggle}
-	>
-		{#if expanded}<ChevronDown class="size-3" />{:else}<ChevronRight class="size-3" />{/if}
-		<span>Dismissed decisions{loaded ? ` (${items.length})` : ''}</span>
-	</button>
+	<ExpandToggle open={expanded} label={`Dismissed decisions${loaded ? ` (${items.length})` : ''}`} onclick={toggle} />
 
 	{#if expanded}
 		{#if loading}

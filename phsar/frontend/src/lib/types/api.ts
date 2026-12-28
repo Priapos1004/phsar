@@ -664,6 +664,23 @@ export interface PendingReclassification {
 	new_relation_type: string;
 }
 
+export interface FollowingSplitMember {
+	media_uuid: string;
+	title: string;
+	name_eng: string | null;
+	name_jap: string | null;
+	/** The side of the pair it is on now. */
+	anime_uuid: string;
+}
+
+/** The split candidate a merge would raise. */
+export interface FollowingSplit {
+	/** One list per new anime. */
+	clusters: FollowingSplitMember[][];
+	/** The sides whose keeping raises it. */
+	raised_if_kept: string[];
+}
+
 export interface MergeCandidateListItem {
 	uuid: string;
 	similarity_score: number;
@@ -674,9 +691,12 @@ export interface MergeCandidateListItem {
 	anime_a: MergeCandidateAnimeSummary;
 	anime_b: MergeCandidateAnimeSummary;
 	pending_reclassifications: PendingReclassification[];
+	/** Null where the merged anime holds no separate series, and in the dismissed list. */
+	following_split: FollowingSplit | null;
 }
 
-export interface MergeBackfillResult {
+/** What re-running detection answers, on every curation queue. */
+export interface BackfillResult {
 	inserted: number;
 }
 
@@ -714,10 +734,6 @@ export interface SplitResult {
 	new_anime_uuids: string[];
 }
 
-export interface SplitBackfillResult {
-	inserted: number;
-}
-
 // Admin — Delete candidates
 /** One row in the Delete Candidates queue. Unlike its merge/split siblings this
  *  describes a MEDIA, not an anime, and every field is a verdict the backend
@@ -747,10 +763,6 @@ export interface DeleteCandidateListItem {
 	/** What users lose. Both cascade on media deletion with nothing else warning. */
 	rating_count: number;
 	watchlist_count: number;
-}
-
-export interface DeleteBackfillResult {
-	inserted: number;
 }
 
 // Admin — Registration tokens

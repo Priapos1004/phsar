@@ -33,7 +33,8 @@ credentials in `phsar/.env`.
      They never call the API, and nothing about the user or the project goes into a query.
 4. **Agree.** Open with every **merge to split**
    ([rubric](rubric.md#first-is-it-a-merge-to-split)), however clear it looks. Name the
-   entries that should leave, so one answer covers both halves. If there is none, say that.
+   entries that would leave, as `queue.md` lists them under the merge, so one answer covers both
+   halves. If there is none, say that.
 
    Then one table per queue, in the queue's order and under the titles the admin page shows:
    candidate, decision, reason in a few words. List apart from it:
