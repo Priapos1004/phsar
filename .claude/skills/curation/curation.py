@@ -2,9 +2,10 @@
 
 One directory holds one pass, and each `fetch` opens a round in it: the pending queues,
 and `queue.md`, the review's input, with every candidate under a key (M1, S1, D1 …, in the
-admin page's order) and what it holds. `apply` carries out the latest round's
-`decisions.json`; keeping it beside its queue is what stops a key from meaning another
-candidate after the next fetch. `finish` closes the pass.
+admin page's order) and what it holds, then the earlier merge and split dismissals about
+their anime. `apply` carries out the latest round's `decisions.json`; keeping it beside its
+queue is what stops a key from meaning another candidate after the next fetch. `finish`
+closes the pass.
 """
 
 import argparse
@@ -44,6 +45,13 @@ def get(client: httpx.Client, path: str, **params):
 
 def anime(client: httpx.Client, uuid: str) -> dict:
     return get(client, "/media/anime", anime_uuid=uuid)
+
+
+def with_mal_url(client: httpx.Client, uuid: str) -> dict:
+    """An anime plus its main entry's MAL page."""
+    detail = anime(client, uuid)
+    lead = next((m for m in detail["media"] if m["relation_type"] == "main"), detail["media"][0])
+    return detail | {"mal_url": get(client, "/media", media_uuid=lead["uuid"])["mal_url"]}
 
 
 def pending(client: httpx.Client, kind: str) -> list[dict]:
@@ -133,8 +141,8 @@ def merge_section(row: dict, details: dict[str, dict]) -> list[str]:
 
 
 def split_section(row: dict, details: dict[str, dict]) -> list[str]:
-    staying = details[row["source_anime"]["uuid"]]["media"]
-    lines = []
+    detail = details[row["source_anime"]["uuid"]]
+    staying, lines = detail["media"], [detail["mal_url"], ""]
     for cluster in row["clusters"]:
         leaving = {member["media_uuid"] for member in cluster["members"]}
         lines += [f"Would become its own anime, anchored on {cluster['suggested_anchor_mal_id']}:",
@@ -162,19 +170,36 @@ def delete_section(row: dict, details: dict[str, dict]) -> list[str]:
     return lines
 
 
+def dismissed_section(client: httpx.Client, details: dict[str, dict], media: dict[str, dict]) -> list[str]:
+    """The earlier merge and split dismissals about the anime under review.
+
+    A kept delete is left out: it decides no merge or split.
+    """
+    reviewed = details.keys() | {m["anime_uuid"] for m in media.values()}
+    past = gather(lambda kind: get(client, f"/admin/{kind}-candidates/dismissed"), ("merge", "split"))
+    merges = [row for row in past["merge"] if reviewed & {row["anime_a"]["uuid"], row["anime_b"]["uuid"]}]
+    splits = [row for row in past["split"] if row["source_anime"]["uuid"] in reviewed]
+    lines = [f"## Dismissed earlier, about these anime ({len(merges) + len(splits)})", ""]
+    # `↔`, since only a pending pair comes with the side to keep first.
+    lines += [f"- Merge: {named(row['anime_a'])} ↔ {named(row['anime_b'])}, {row['detected_by']}, dismissed {row['dismissed_at'][:10]}"
+              for row in merges]
+    for row in splits:
+        lines.append(f"- Split: {subject(row)}, dismissed {row['dismissed_at'][:10]}. Would become their own anime:")
+        lines += ["  - " + ("; ".join(map(named, cluster["members"])) or "no entry that is still here") for cluster in row["clusters"]]
+    # The anime a dismissal is about, unless a candidate's own section lists its entries.
+    about = [row[side] for row in merges for side in ("anime_a", "anime_b")] + [row["source_anime"] for row in splits]
+    others = {side["uuid"] for side in about} - details.keys()
+    for other in gather(lambda uuid: with_mal_url(client, uuid), others).values():
+        lines += ["", f"### {named(other)}", "", other["mal_url"], *listed(other["media"])]
+    return lines
+
+
 def fetch(args: argparse.Namespace) -> None:
     client = connect(args.api)
     queues = {letter: pending(client, kind) for letter, kind in QUEUES.items()}
     merging = {side["uuid"] for row in queues["M"] for side in (row["anime_a"], row["anime_b"])}
 
-    def read_anime(uuid: str) -> dict:
-        detail = anime(client, uuid)
-        if uuid in merging:
-            lead = next((m for m in detail["media"] if m["relation_type"] == "main"), detail["media"][0])
-            detail["mal_url"] = get(client, "/media", media_uuid=lead["uuid"])["mal_url"]
-        return detail
-
-    details = gather(read_anime, merging | {row["source_anime"]["uuid"] for row in queues["S"]})
+    details = gather(lambda uuid: with_mal_url(client, uuid), merging | {row["source_anime"]["uuid"] for row in queues["S"]})
     media = gather(lambda uuid: get(client, "/media", media_uuid=uuid), [row["media_uuid"] for row in queues["D"] if row["media_uuid"]])
     rows: dict[str, dict] = {}
     lines: list[str] = []
@@ -187,6 +212,7 @@ def fetch(args: argparse.Namespace) -> None:
     print(" · ".join(f"{len(queues[letter])} {kind}" for letter, kind in QUEUES.items()), "pending")
     if not rows:
         return
+    lines += dismissed_section(client, details, media)
     last = latest_round(args.out)
     here = args.out / f"round-{int(last.name.removeprefix('round-')) + 1 if last else 1}"
     here.mkdir(parents=True)

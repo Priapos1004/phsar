@@ -6,9 +6,9 @@ are the user's own decisions; a new case follows the closest one.
 Doubt goes towards keeping: a dismissal can be taken back, a delete
 [destroys](../../../docs/features/curation.md#what-deletion-costs), and a block is permanent.
 
-**An earlier dismissal is no reason by itself**, in any queue: the decision can have been wrong,
-or a merge can have changed the case (Dino Mecard is a chain of its own only once its film is in
-the row). Judge what is best for the data now, and where that differs, ask the user to
+**An earlier dismissal is no reason by itself**: the decision can have been wrong, or a merge can
+have changed the case (Dino Mecard is a chain of its own only once its film is in the row). Judge
+what is best for the data now, and where that differs, ask the user to
 [take the dismissal back](../../../docs/features/curation.md#the-shared-lifecycle).
 
 ## First: is it a merge to split?

@@ -23,9 +23,9 @@ credentials in `phsar/.env`.
    - **If nothing is pending,** say so and stop on the first fetch; on a later one go to step 7.
    - A pasted queue names the same candidates; the fetched one also has their entries, ratings
      and native titles.
-3. **Judge** every candidate in `queue.md` against [rubric.md](rubric.md). The queue leaves out
-   earlier dismissals: read the ones about its anime from the API, at each queue's
-   `/admin/<merge|split|delete>-candidates/dismissed`. Deletes need web research:
+3. **Judge** every candidate in `queue.md` against [rubric.md](rubric.md). `queue.md` also
+   lists the earlier merge and split dismissals about the same anime, under "Dismissed earlier".
+   Deletes need web research:
    - **A few** (up to about 20): search yourself, several titles per turn.
    - **A bulk:** subagents in parallel, about 30 titles each, sliced by country because the
      sources differ. Each gets the paths to `queue.md` and the rubric, the keys it covers (it
