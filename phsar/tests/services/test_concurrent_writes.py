@@ -21,6 +21,7 @@ from app.daos.user_dao import UserDAO
 from app.daos.watch_event_dao import WatchEventDAO
 from app.daos.watchlist_dao import WatchlistDAO
 from app.exceptions import (
+    CouldNotValidateCredentialsError,
     DuplicateTagNameError,
     RatingNotFoundError,
     RewatchNotAllowedError,
@@ -322,6 +323,17 @@ async def test_an_account_deletion_during_a_save_waits_for_it(shelf, race, delet
     await _save(shelf, None)
     _, user = await race(_save(shelf, "first"), delete_account(), rating_service, "_upsert_single_rating")
     assert user is None
+
+
+async def test_a_save_during_an_account_deletion_is_refused(shelf, race, delete_account):
+    save = _refused(_save(shelf, None), CouldNotValidateCredentialsError)
+    await race(delete_account(), save, auth_service.user_dao, "delete")
+
+
+async def test_a_reembed_goes_on_past_an_account_being_deleted(shelf, race, delete_account):
+    await _save(shelf, "noted")
+    reembed = _run(embedding_backfiller.reembed_all_embeddings)
+    await race(delete_account(), reembed, auth_service.user_dao, "delete")
 
 
 async def test_an_account_deletion_during_a_ranking_recompute_waits_for_it(shelf, race, delete_account):

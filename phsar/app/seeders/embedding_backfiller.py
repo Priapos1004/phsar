@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.daos.user_dao import UserDAO
+from app.exceptions import CouldNotValidateCredentialsError
 from app.models.anime import Anime
 from app.models.anime_search import AnimeSearch
 from app.models.media import Media
@@ -158,7 +159,10 @@ async def _reembed_note(db: AsyncSession, rating: Ratings) -> None:
     """The note is read again under the lock its user's saves take: a save landing after the row
     was loaded would otherwise have its vector replaced by the old note's. A note cleared since
     comes back empty, and stays without a vector."""
-    await user_dao.lock(db, rating.user_id)
+    try:
+        await user_dao.lock(db, rating.user_id)
+    except CouldNotValidateCredentialsError:
+        return  # the rating went with its user's account
     note = await db.scalar(select(Ratings.note).where(Ratings.id == rating.id))
     await regenerate_rating_embedding(db, rating_id=rating.id, note=note)
 

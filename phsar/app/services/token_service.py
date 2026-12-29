@@ -12,8 +12,10 @@ from app.schemas.media_filter_schema import (
 
 logger = logging.getLogger(__name__)
 
-# A real search's filters are a few KB at most, so a token holding more is a zip bomb.
-MAX_UNPACKED_BYTES = 16_384
+# Above the largest filters their types allow at the default `MAX_ITEMS`, so that every token made
+# here can be read. A token holding more is a zip bomb: one within `MAX_TOKEN_LENGTH` could still
+# unpack to a megabyte, which takes many times that to parse.
+MAX_UNPACKED_BYTES = 65_536
 
 
 def generate_search_token(filters: ExtendedMediaSearchFilters) -> TokenPayload:
@@ -43,6 +45,8 @@ def generate_search_token(filters: ExtendedMediaSearchFilters) -> TokenPayload:
 def read_search_token(token: str) -> ExtendedMediaSearchFilters:
     """The filters a token stands for. It can come from anyone, so whatever is wrong with it
     ends in a 400."""
+    if len(token) > settings.MAX_TOKEN_LENGTH:
+        raise MalformedTokenError()
     try:
         packed = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
         unpacker = zlib.decompressobj()

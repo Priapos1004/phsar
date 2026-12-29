@@ -6,7 +6,7 @@ const [template] = Object.values(
 );
 
 it('gives every script in app.html the nonce the browser asks for', () => {
-	const scripts = template.match(/<script\b[^>]*>/g) ?? [];
+	const scripts = template.match(/<script\b[^>]*>/gi) ?? [];
 
 	expect(scripts).not.toHaveLength(0);
 	for (const tag of scripts) expect(tag).toContain('nonce="%sveltekit.nonce%"');

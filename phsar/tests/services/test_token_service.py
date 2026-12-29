@@ -9,7 +9,10 @@ import pytest
 
 from app.core.config import settings
 from app.exceptions import MalformedTokenError
-from app.schemas.media_filter_schema import ExtendedMediaSearchFilters
+from app.schemas.media_filter_schema import (
+    MAX_GENRE_GROUPS,
+    ExtendedMediaSearchFilters,
+)
 from app.services.token_service import (
     MAX_UNPACKED_BYTES,
     generate_search_token,
@@ -37,6 +40,17 @@ def test_the_filters_come_back_as_they_went_in():
     read = read_search_token(generate_search_token(filters).token)
     assert read == filters
     assert read.model_fields_set == filters.model_fields_set
+
+
+def test_the_largest_filters_come_back():
+    """The free-text filters at their limits, in the character JSON writes longest: the rest add little."""
+    name = "\x01" * 200
+    names = [name] * settings.MAX_ITEMS
+    filters = ExtendedMediaSearchFilters(
+        query=name, studio_name=names, airing_status=names,
+        genres={"groups": [{"include": names, "exclude": names}] * MAX_GENRE_GROUPS},
+    )
+    assert read_search_token(generate_search_token(filters).token) == filters
 
 
 def test_a_chat_app_links_the_whole_token():
@@ -71,8 +85,19 @@ def test_a_broken_token_reads_as_malformed(token):
 
 def test_a_zip_bomb_is_refused():
     """An unknown filter is ignored, so only the size is wrong."""
+    token = _token({"padding": " " * 500_000})
+    assert len(token) <= settings.MAX_TOKEN_LENGTH
     with pytest.raises(MalformedTokenError):
-        read_search_token(_token({"padding": " " * 5_000_000}))
+        read_search_token(token)
+
+
+def test_a_token_longer_than_the_app_makes_is_refused():
+    """What follows the compressed stream is ignored, so only the length is wrong."""
+    token = _token({"query": "spy"})
+    token += "A" * (settings.MAX_TOKEN_LENGTH - len(token))
+    assert read_search_token(token).query == "spy"
+    with pytest.raises(MalformedTokenError):
+        read_search_token(token + "AAAA")
 
 
 @pytest.mark.parametrize(("param", "value"), [

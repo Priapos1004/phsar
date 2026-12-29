@@ -2,6 +2,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.daos.base_dao import BaseDAO, rows_affected
+from app.exceptions import CouldNotValidateCredentialsError
 from app.models.users import RoleType, Users
 
 
@@ -17,8 +18,13 @@ class UserDAO(BaseDAO[Users]):
         (rules/backend.md, "A user's writes queue").
 
         `key_share` weakens the lock to `FOR NO KEY UPDATE`: the plain one would also block every
-        insert whose foreign key names the user, such as the recommender's."""
-        await db.execute(select(Users.id).where(Users.id == user_id).with_for_update(key_share=True))
+        insert whose foreign key names the user, such as the recommender's.
+
+        Raises when the user is gone: their account's deletion can commit while this waits, and
+        what the caller then wrote would name nobody."""
+        user = await db.scalar(select(Users.id).where(Users.id == user_id).with_for_update(key_share=True))
+        if user is None:
+            raise CouldNotValidateCredentialsError()
 
     async def count_non_restricted(self, db: AsyncSession) -> int:
         """Users eligible for watchlists/custom lists (admin Overview aggregate).
