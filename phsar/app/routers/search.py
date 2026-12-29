@@ -3,12 +3,10 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import Json
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, get_db, require_user_or_admin
 from app.exceptions import InvalidRatedStateError
-from app.models.media import AgeRating, MediaType, OriginalSource, RelationType
 from app.models.user_settings import SpoilerLevel
 from app.models.users import Users
 from app.schemas.anime_schema import AnimeSearchResult
@@ -18,9 +16,6 @@ from app.schemas.media_filter_schema import (
     MEDIA_RATED_STATES,
     UNDIRECTED_SORTS,
     CatalogueSearchFilters,
-    GenreFilter,
-    MatchMode,
-    MediaSearchFilters,
     RatedState,
     SearchQuery,
     SearchType,
@@ -28,14 +23,12 @@ from app.schemas.media_filter_schema import (
     SortKey,
 )
 from app.schemas.media_schema import MediaSearchResult
-from app.schemas.search_schema import SearchResultDB
 from app.services.anime_search_service import (
     anime_ranks,
     matching_anime_uuids,
     search_anime_by_query,
 )
 from app.services.media_search_service import search_media_by_query
-from app.services.search_service import handle_search_mal_api_results
 from app.services.spoiler_service import get_visible_media_ids
 from app.services.user_settings_service import get_settings
 
@@ -71,9 +64,10 @@ async def get_sort(
         "rating of a media, or the mean over an anime's rated media; unrated last. `for_you` is your "
         "recommendations' order, a media at its anime's place and in watching order within it; "
         "unranked last. `release` is the "
-        "next announced season, else the latest aired; `aired` the day the main story last finished, "
-        "else today while it airs, else its closest announced season's first day, else TBA after "
-        "every date — a media at its own. `announced` is when the newest announced "
+        "next announced season, else the latest aired; `aired` the later of the day the main story last "
+        "finished and an airing main season's finale, else today while it airs, else its closest announced "
+        "season's first day, else TBA after every date — a media at its own; a year alone stands for its last "
+        "day, a finish never past today. `announced` is when the newest announced "
         "main-story entry was added; nothing announced last.",
     ),
     current_user: Users = Depends(get_current_user),
@@ -97,98 +91,10 @@ async def get_search_type(
     return search_type
 
 
-def get_media_filters(
-    relation_type: list[RelationType] | None = Query(default=None),
-    media_type: list[MediaType] | None = Query(default=None),
-    age_rating: list[AgeRating] | None = Query(default=None),
-    airing_status: list[str] | None = Query(default=None),
-    anime_season: list[str] | None = Query(default=None),
-    studio_name: list[str] | None = Query(default=None),
-    original_source: list[OriginalSource] | None = Query(default=None),
-    score_min: float | None = None,
-    score_max: float | None = None,
-    scored_by_min: int | None = None,
-    scored_by_max: int | None = None,
-    episodes_min: int | None = None,
-    episodes_max: int | None = None,
-    duration_per_episode_min: int | None = None,
-    duration_per_episode_max: int | None = None,
-    total_watch_time_min: int | None = None,
-    total_watch_time_max: int | None = None,
-    top_percent: int | None = Query(
-        default=None, ge=1, le=100,
-        description="Keep the rows whose \"Top N%\" badge reads this percentage or better.",
-    ),
-    # `Json()` as outer `Annotated` metadata: FastAPI rejects `Json[X] | None` at import.
-    genres: Annotated[GenreFilter | None, Json(), Query(
-        description="Genre groups as JSON, `{mode, groups: [{mode, include, exclude_mode, exclude}]}`: "
-        "a group needs any or all of `include`, and not any or not all of `exclude`; `mode` joins the "
-        "groups. An anime carries a genre when most of its media do.",
-    )] = None,
-    studio_mode: MatchMode = Query(
-        default=MatchMode.ANY, description="Whether a row needs one of the selected studios or every one.",
-    ),
-) -> MediaSearchFilters:
-    return MediaSearchFilters(
-        relation_type=relation_type,
-        media_type=media_type,
-        age_rating=age_rating,
-        airing_status=airing_status,
-        anime_season=anime_season,
-        studio_name=studio_name,
-        original_source=original_source,
-        score_min=score_min,
-        score_max=score_max,
-        scored_by_min=scored_by_min,
-        scored_by_max=scored_by_max,
-        episodes_min=episodes_min,
-        episodes_max=episodes_max,
-        duration_per_episode_min=duration_per_episode_min,
-        duration_per_episode_max=duration_per_episode_max,
-        total_watch_time_min=total_watch_time_min,
-        total_watch_time_max=total_watch_time_max,
-        top_percent=top_percent,
-        genres=genres,
-        studio_mode=studio_mode,
-    )
-
-
 async def get_catalogue_filters(
-    media_filters: MediaSearchFilters = Depends(get_media_filters),
-    upcoming_main: bool = Query(
-        default=False,
-        description="Keep the anime that have aired content and an announced main-story entry; "
-        "at the media grain, those announced main-story entries.",
-    ),
-    rated: list[RatedState] | None = Query(
-        default=None,
-        description="Keep the rows in any of these states of your ratings. Anime: `none`, "
-        "`in_progress`, `on_hold`, `dropped`, `main`, `all`. Media: `none`, or your rating's watch status.",
-    ),
-    watchlisted: bool | None = Query(
-        default=None, description="Keep the rows on your watchlist, or the rows off it; an anime is on it "
-        "when any of its media is.",
-    ),
-    recommended: bool | None = Query(
-        default=None, description="Keep the rows your recommendations hold, or the rows they don't; a "
-        "media is held when its anime is.",
-    ),
-    your_score_min: float | None = Query(
-        default=None, description="Keep the rows you scored this or higher: a media's own rating, an "
-        "anime's mean over its rated media. Unrated rows never pass.",
-    ),
-    your_score_max: float | None = None,
-    your_top_percent: int | None = Query(
-        default=None, ge=1, le=100,
-        description="Keep the rows in this top percentage of your own scores, ranked as the \"Top N%\" badge.",
-    ),
+    filters: Annotated[CatalogueSearchFilters, Query()],
     current_user: Users = Depends(get_current_user),
 ) -> CatalogueSearchFilters:
-    filters = CatalogueSearchFilters(
-        **media_filters.model_dump(), upcoming_main=upcoming_main, rated=rated, watchlisted=watchlisted,
-        recommended=recommended,
-        your_score_min=your_score_min, your_score_max=your_score_max, your_top_percent=your_top_percent,
-    )
     if filters.rated or filters.watchlisted is not None or filters.recommended is not None or filters.own_score_set:
         await require_user_or_admin(current_user)
     return filters
@@ -245,19 +151,6 @@ async def search_anime_ranks(
     `/anime/uuids`."""
     _check_rated_grain(filters, ANIME_RATED_STATES)
     return await anime_ranks(db, filters, current_user.id, sort=sort)
-
-
-@router.get("/mal", response_model=list[SearchResultDB])
-async def search_mal(
-    query: SearchQuery,
-    db: AsyncSession = Depends(get_db),
-    current_user=Depends(require_user_or_admin),
-):
-    # The route returns the legacy result-list shape unchanged; the new
-    # attach_actions field is dispatcher-only (system jobs decide whether
-    # to auto-attach; the public search route never does).
-    result = await handle_search_mal_api_results(query=query, db=db)
-    return result.search_result_db_list
 
 
 @router.get("/media", response_model=list[MediaSearchResult])

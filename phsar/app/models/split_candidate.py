@@ -8,7 +8,8 @@ separate table.
 
 Lifecycle:
 - `pending` — detection has flagged disjoint substance-passing main
-  chains under this anime; admin needs to decide.
+  chains under this anime; admin needs to decide. Detection can also
+  withdraw or replace it; see `docs/features/curation.md`.
 - `dismissed` — admin reviewed and chose to keep them bundled (e.g., a
   judgment call on Mononoke 2024 trilogy ↔ original Mononoke TV).
 - `split` — execute_split has run; the rows have been re-parented and
@@ -59,8 +60,7 @@ class SplitCandidate(BaseModel):
     )
     # String, not Enum, so adding a future detector (e.g. "manual") doesn't
     # need a migration. Mirrors merge_candidates.detected_by convention.
-    detected_by: Mapped[str] = mapped_column(String(32), nullable=False)  # "scrape", "backfill", "merge_survivor"
-    notes: Mapped[str | None] = mapped_column(String, nullable=True)
+    detected_by: Mapped[str] = mapped_column(String(32), nullable=False)
 
     anime: Mapped["Anime"] = relationship("Anime", foreign_keys=[anime_id], lazy="raise")
 

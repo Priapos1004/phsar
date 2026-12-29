@@ -49,7 +49,7 @@
 			key: 'media_with_dynamic_changes',
 			label: 'Media w/ dynamic',
 			tooltip:
-				'Media whose volatile fields changed: episodes, airing_status, aired_to, score, scored_by.',
+				'Media whose volatile fields changed: episodes, airing_status, aired_to, aired_to_year, score, scored_by.',
 		},
 		{
 			key: 'media_with_static_changes',

@@ -7,11 +7,8 @@ import { createBumpStore } from '#lib/stores/_bumpStore.ts';
 // (below), which puts the bell on its active pace.
 export const [jobsRefresh, bumpJobsRefresh] = createBumpStore();
 
-// Merge/Split candidate cards bump this after a successful merge / dismiss
-// / split / dismiss action so the bell's pinned reminder reflects the new
-// pending count without waiting for its next idle poll. Same pattern as
-// jobsRefresh — pages bump after a state-changing action, bell subscribes
-// and refetches in milliseconds.
+// Every curation action bumps this. The bell refetches its pinned pending count at once, and
+// the curation cards reload, since deciding a candidate can change the other queues.
 export const [curationRefresh, bumpCurationRefresh] = createBumpStore();
 
 // The catalogue changed under whatever caches it, as far as this client can see: a scrape

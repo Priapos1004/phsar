@@ -19,9 +19,10 @@ model, or capping its input below the 512 tokens the constants are calibrated at
 re-tunes every constant calibrated on it, each marked "re-measure on a model change".
 The stored vectors follow by themselves: each boot, and each restore, re-encodes one
 stored row, and a mismatch re-embeds the catalogue (`sync_vectors_and_map`) — a model
-change needs no migration, so a dump of the old model's vectors stays restorable. The pass
+change needs no migration, so a dump of the old model's vectors stays restorable. A change that
+leaves that one row alone goes unseen (`embeddings_are_stale` says when). The pass
 runs beside live writes: a row deleted or re-encoded meanwhile is skipped rather than
-ending it (`_reembed`).
+ending it (`_reembed`), and a note saved meanwhile keeps its own vector (`_reembed_note`).
 
 **Everything is case-folded before encoding.** The model is *cased*, so the same
 text in different capitalisation produces materially different vectors — enough
@@ -137,17 +138,23 @@ and the ordering derived from it are filter-independent — pinned by
 unfiltered, so only the SQL side could ever drift.
 
 Some filters must mirror the card's own derivation rather than testing per-media:
-`age_rating` filters against `MAX(age_rating_numeric)`, `airing_status` against the
-priority-collapsed value (Currently → Finished → Not yet aired). Otherwise an anime
-with one finished side story surfaces under "Finished" while its card reads
-"Currently Airing".
+`age_rating` filters against `MAX(age_rating_numeric)`, `airing_status` against what
+the card shows: Currently Airing when any media airs, Finished when none airs and one
+finished, Not yet aired when any is still to air (the card's own Not yet aired or its
+upcoming flag). The chosen statuses are ORed, so an airing anime with a sequel announced
+passes either. Otherwise an anime with one finished side story surfaces under
+"Finished" while its card reads "Currently Airing".
+
+**Main story or all.** `airing_scope` (default all) reads those statuses off the main
+story alone under main, so a side story still airing keeps no finished season out of
+"Finished Airing", and an announced OVA puts no anime under Not yet aired; Fresh out of
+the oven asks this way. The media grain has one status and ignores it.
 
 **Genres are groups.** `genres` holds groups joined by any (the default) or all. A
 group needs any or all of its included genres, and not any of its excluded ones — or,
 under `exclude_mode` all, not every one. Why one level of groups is enough, and why all
 stays, is `GenreFilter`'s docstring; the cap is `MAX_GENRE_GROUPS`. The search takes it
-as one JSON param, the token and a carousel as the same object. A token carrying the flat `genre_name` +
-`genre_mode` pair reads as one group.
+as one JSON param, the token and a carousel as the same object.
 
 **Genre majority is a separate condition.** A genre counts for an anime when a
 majority of its media carry it (`count * 2 > total`, the same threshold that populates
@@ -165,11 +172,14 @@ categorical filters match, coupled as above.
 `top_percent_ranking`, so N keeps exactly the rows whose badge reads N% or better;
 its docstring gives the population, `top_percent_of`'s the rounding.
 
-**`upcoming_main` reads the main story** (`upcoming_main_media`), as the [release
-sort](#sorting) does. It departs from
-the card's `has_upcoming`, which counts any announced media, so that "upcoming +
-release ascending" lists the next seasons — an anime announcing only an OVA would
-sort at its last aired season.
+**With sequels counts main-story entries.** `with_sequels` keeps the anime with more than
+one [main-story](#anime-score-is-main-story-only) entry, a second cour MAL lists on its own
+included, or those with at most one; a media goes with its anime. It reads no status, so it
+combines with the airing status. With Not yet aired under main it keeps the continuations
+(`CONTINUATIONS`), which Browse's continuation rows ask for, and with one
+entry the new announcements. An unaired entry can't anchor a franchise
+([relations](relations.md)), so an anime holding a continuation has aired, unless it was
+announced as two main entries at once.
 
 **Every match, by uuid.** `GET /search/anime/uuids` runs the anime search's own filter phase
 (`anime_dao._filtered_anime`, scoped by `_personal_anime_scope`), so its set is the one
@@ -213,25 +223,34 @@ card shows ([main story only](#anime-score-is-main-story-only)); a key computed 
 the anime's media says so below; the rest read the anime's own row.
 
 **Release is one timeline.** An anime sits at its next announced season, else at
-`TBA_SEASON_KEY` if it has an announcement without a season, else at its latest aired
+`TBA_SEASON_KEY` if it has an announcement without even a year, else at its latest aired
 season, all read from its main-story media (`MAIN_STORY_RELATIONS`) alone: a recap or
 OVA neither announces a franchise nor makes it fresh. A media sits at its own
-season, side stories included, or at TBA while announced without one. TBA
-follows every real season, so ascending runs oldest → announced → TBA, and descending
-the reverse. A row with no season comes last either way. A media still "Not yet aired"
+season, side stories included, or at TBA while announced without a year. A year without a
+season sits where [the shared order](#ordering-media-within-an-anime) puts it. TBA
+follows every year, so ascending runs oldest → announced → TBA, and descending
+the reverse. A row with no year comes last either way. A media still "Not yet aired"
 after its season has passed sorts at that past season.
 
 **Latest aired says how fresh; release says what comes next.** Its key is one date. An
-anime sits at the day its main story last finished — an entry's `aired_to`, else its
-`aired_from`, the same day for a one-episode entry and the start of a series MAL gave no
-end — else at today while it airs, else at its closest announced season's first day
-(January, April, July or October 1st), else TBA, after every date. So announcements count
-only for an anime with nothing aired, one with a finished season and another airing sits at
-the finished one, and every airing anime ties at today, where the sort's tiebreak orders
-them. An announcement whose season has begun sits below the airing ones. A media sits at
-its own place by the same steps, side stories included. Release stays beside it: holding a
-continuation at its last finish, latest aired can't give
-[`upcoming_main`](#anime-view-filters) its soonest-first order. Latest aired descends by
+anime sits at the later of the day its main story last finished — an entry's `aired_to`,
+else its `aired_from`, the same day for a one-episode entry and the start of a series MAL
+gave no end (`FINISHED_ON`) — and the `aired_to` of a main entry airing now, a finale still to come
+included; else at today while it airs, else at its closest announced season's first day
+(January, April, July or October 1st), else TBA, after every date. A year alone stands for its
+December 31st, whether an announcement's or a finish's, though a finish never sits past
+today. A finish has only a year (`FINISHED_IN`) where MAL gives its end as one, even beside a
+premiere it dates, or gives no more than the premiere's year. It counts only when it is later
+than the year of every date above, so a date wins within its year. So announcements count
+only for an anime with nothing aired, a season airing without an end date, or with only its
+year, leaves the anime
+at its last finished one, and a status MAL hasn't caught up on, with a passed `aired_to`,
+can't pull an anime below a later finish. A tie at a date goes to `sort_order`'s
+tiebreak. An announcement whose
+season has begun sits below the rows airing at today. A media sits at its own place by the same
+steps, side stories included. Release stays beside it: holding a
+continuation at its last finish, latest aired can't give the continuations
+([with sequels](#anime-view-filters)) their soonest-first order. Latest aired descends by
 default.
 
 **Title sorts in the user's name language**, through `display_title`. **Random is
@@ -247,8 +266,9 @@ newest added — the anime's own `created_at` — can't surface it.
 
 **A result carries what its sort orders by**, where no other field does: the "Top N%"
 badge under top rated (relevance without a query included), the season a row sits at
-under release, whichever of the day it finished, its airing now, or its announcement's
-season places it under latest aired, the announcement's date and media type under newest
+under release, `finale_on` and `airing_now` (`finale_year` for a finish known only by its
+year, else its announcement's season) under latest
+aired, the announcement's date and media type under newest
 announcement, the caller's rating under your rating.
 `filter_service.sort_values` reads it after the search, over the page of hits, from the
 definitions the ORDER BY uses, so the value shown is the one ordered by. Newest added
@@ -301,7 +321,9 @@ rated state from `/ratings/coverage`, which the client indexes by anime uuid.
 project-wide sort key. The backend spoiler-frontier walk, the anime-detail media
 table and timeline, and the related-media carousel all call it, so the order in
 the carousel matches the table matches what the frontier walks. Diverging keys
-would be a silent UX bug.
+would be a silent UX bug. A year without a season comes after that year's seasons, and no
+year at all last; `TIMELINE_KEY` is the SQL twin and `timelineKey` (`getSeason.ts`) the
+client's.
 
 The client-side frontier walk is the one sanctioned divergence — see
 [spoilers.md](spoilers.md).
@@ -317,3 +339,4 @@ The client-side frontier walk is the one sanctioned divergence — see
 - [Search UI](../../compound-docs/2026-10-09-v0.16.1-search-ui.md) — the notes cutoff study and why the anime grain takes the nearest note
 - [Galaxy](../../compound-docs/2026-10-30-v0.16.5-galaxy.md) — why the model is multilingual-e5-small, and the margin re-measured on it
 - [Small fixes](../../compound-docs/2026-12-12-v0.16.8-small-fixes.md) — why latest aired orders by the day a main story finished
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md) — why the airing status takes a main-story scope, why With sequels is a filter of its own, and why Latest aired places an airing season at its finale

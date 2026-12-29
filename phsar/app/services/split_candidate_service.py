@@ -49,6 +49,7 @@ from app.services.anime_relation_service import reclassify_anime
 from app.services.anime_search_service import anime_title_texts
 from app.services.anime_service import strip_season_suffix
 from app.services.anime_summary import summarize_anime
+from app.services.delete_candidate_service import detect_low_signal_candidates
 from app.services.merge_detection_service import detect_merge_candidates
 from app.services.relation_classifier import (
     classify_anime_relations,
@@ -166,8 +167,8 @@ async def list_dismissed(db: AsyncSession) -> list[SplitCandidateListItem]:
 
 async def delete_decision(db: AsyncSession, uuid: UUID) -> None:
     """Delete a DISMISSED split candidate so its cluster signature leaves the
-    sticky-dismissal history and re-detection resurfaces it as pending (sweep
-    or the Re-detect button). Only dismissed rows are deletable — pending rows
+    sticky-dismissal history and re-detection resurfaces it as pending.
+    Only dismissed rows are deletable — pending rows
     belong to the live queue, and deleting a split-status row wouldn't undo an
     executed split.
 
@@ -340,6 +341,10 @@ async def execute_split(db: AsyncSession, uuid: UUID) -> tuple[str, list[str]]:
     if source_anime is not None and source_anime.media:
         await reclassify_anime(db, source_anime)
 
+    # Resolved before detection runs on the source again, which withdraws a
+    # pending row its split no longer fits.
+    candidate.status = SplitCandidateStatus.split
+
     # Detect post-split: nested splits on each new anime (rare — would
     # require the cluster itself to contain disjoint chains) plus the
     # source in case the reclassify pulled together a previously-not-
@@ -359,15 +364,13 @@ async def execute_split(db: AsyncSession, uuid: UUID) -> tuple[str, list[str]]:
                 db, new_anime, detected_by="post_split_new",
             )
 
-    # Mark the candidate resolved before merge detection runs so its
-    # cascade doesn't interact with the merge_candidate inserts.
-    candidate.status = SplitCandidateStatus.split
-
     # A freshly-split-out anime may match an existing row (e.g. the user
     # pre-scraped Vigilante separately before BNHA was re-scraped and
     # re-pulled Vigilante in).
     if new_anime_ids:
         await detect_merge_candidates(db, new_anime_ids=new_anime_ids)
+    # The source can be down to one entry.
+    await detect_low_signal_candidates(db)
 
     await db.commit()
 

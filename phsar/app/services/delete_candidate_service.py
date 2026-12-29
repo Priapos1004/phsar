@@ -18,7 +18,12 @@ from app.exceptions import (
     DeleteCandidateNotFoundError,
 )
 from app.models.anime import Anime
-from app.models.delete_candidate import DeleteCandidate, DeleteCandidateStatus
+from app.models.delete_candidate import (
+    DETECTED_BY_LOW_SIGNAL,
+    DETECTED_BY_SWEEP_404,
+    DeleteCandidate,
+    DeleteCandidateStatus,
+)
 from app.models.media import Media
 from app.schemas.admin_schema import DeleteCandidateListItem
 from app.services.anime_relation_service import reclassify_anime
@@ -28,9 +33,6 @@ from app.services.unwanted_media_service import create_unwanted_media
 logger = logging.getLogger(__name__)
 
 delete_candidate_dao = DeleteCandidateDAO()
-
-DETECTED_BY_SWEEP_404 = "sweep_404"
-DETECTED_BY_LOW_SIGNAL = "low_signal"
 
 # Goes into `media_unwanted.reason`, which is String(20) — anything longer is
 # silently a migration. It also surfaces verbatim to users in
@@ -131,8 +133,8 @@ async def dismiss(db: AsyncSession, uuid: UUID) -> None:
 
 
 async def delete_decision(db: AsyncSession, uuid: UUID) -> None:
-    """Delete a DISMISSED candidate so its mal_id leaves the detectors' skip-set
-    and resurfaces on the next detection. Only dismissed rows are deletable —
+    """Delete a DISMISSED candidate so its mal_id leaves the detectors' skip-set, then
+    run the low-signal pass. Only dismissed rows are deletable —
     pending rows belong to the live queue, and a deleted row is the audit record
     of a removal, which must not be erasable from the UI.
 
@@ -141,6 +143,7 @@ async def delete_decision(db: AsyncSession, uuid: UUID) -> None:
     if candidate is None or candidate.status != DeleteCandidateStatus.dismissed:
         raise DeleteCandidateNotFoundError(str(uuid))
     await delete_candidate_dao.delete(db, candidate)
+    await detect_low_signal_candidates(db)
     await db.commit()
 
 
@@ -164,7 +167,11 @@ async def remove(
        and `anime.mal_id` tracks the anchor's mal_id — skipping this leaves the
        umbrella pointing at a row that no longer exists.
 
-    5. Recompute a surviving anime's spoiler cache, after the commit.
+    5. Run the low-signal detection. The delete can free another entry: a sibling now
+       alone in its anime, or the other side of a pending merge the cascade took. After
+       the candidate is marked deleted, or the pass would withdraw it as a pending row
+       whose media is gone, and the record of the removal with it.
+    6. Recompute a surviving anime's spoiler cache, after the commit.
 
     Orphaned studio rows are left to the sweep's existing `delete_orphaned`
     pass rather than duplicated here.
@@ -248,13 +255,14 @@ async def remove(
     # media_id pointing at a row that no longer exists. The FK action stays the
     # backstop for media deleted by any other path.
     candidate.media_id = None
+    await detect_low_signal_candidates(db)
     await db.commit()
 
     # Only when the anime survived — an emptied one had its cache rows taken by the
     # cascade, which is why `_remove_hentai_anime` skips this entirely.
     # Post-commit and soft, like merge and split: the deletion is already durable,
     # and a recompute failure must not 5xx an admin into retrying a resolved
-    # candidate. The nightly sweep's recompute is the backstop.
+    # candidate.
     if remaining:
         # Narrowing only: anime_id is set in the same branch that computed `remaining`.
         assert anime_id is not None
@@ -274,19 +282,28 @@ async def remove(
 
 
 async def detect_low_signal_candidates(db: AsyncSession) -> int:
-    """Raise a candidate for every standalone entry that never gained MAL
-    traction. Returns how many were newly raised. Caller commits.
+    """Bring the queue's `low_signal` rows up to date: withdraw the pending ones that no
+    longer fit the rule, then raise one for every entry that does. Returns how many were
+    newly raised. Caller commits.
 
-    Idempotent twice over: the query's NOT EXISTS skips any mal_id carrying a
-    live decision, and the partial unique index catches a racer.
+    Runs after whatever can change the answer (docs/features/curation.md lists it), and
+    after merge detection where both run, since a pending merge keeps an entry out. Always
+    over the whole catalogue: any of those can hold back or free an entry it didn't touch.
+
+    Idempotent twice over: the query skips any mal_id carrying a live decision, and the
+    partial unique index catches a racer.
     """
+    withdrawn = await delete_candidate_dao.withdraw_outdated(db)
     inserted = await delete_candidate_dao.upsert_pending(
         db,
         await delete_candidate_dao.select_low_signal_media(db),
         DETECTED_BY_LOW_SIGNAL,
     )
-    if inserted:
-        logger.info("Low-signal detection raised %s delete candidate(s)", inserted)
+    if withdrawn or inserted:
+        logger.info(
+            "Low-signal detection raised %s delete candidate(s), withdrew %s",
+            inserted, withdrawn,
+        )
     return inserted
 
 
@@ -294,11 +311,15 @@ async def raise_sweep_404_candidate(db: AsyncSession, media: Media) -> bool:
     """Raise a candidate for a media MAL returned 404 for. Returns whether one
     landed. Caller commits.
 
+    A pending `low_signal` row makes way for it (why: docs/features/curation.md, "The
+    delete queue").
+
     The live-decision lookup is not redundant with the insert's ON CONFLICT: that
     index is partial on `status = 'pending'`, so it would happily add a second
     pending row for a mal_id an admin had already dismissed. This is what makes
     that dismissal stick against a nightly 404.
     """
+    await delete_candidate_dao.withdraw_low_signal(db, media.mal_id)
     if await delete_candidate_dao.has_live_decision(db, media.mal_id):
         return False
     return await delete_candidate_dao.upsert_pending(

@@ -36,6 +36,7 @@ export interface MediaConnected {
 	airing_status: string;
 	aired_from: string | null;
 	aired_to: string | null;
+	aired_to_year: number | null;
 	duration: string | null;
 	duration_seconds: number | null;
 	genres: string[];
@@ -62,8 +63,11 @@ export interface SortValues {
 	added_at: string;
 	score_top_percent?: number | null;
 	sort_season?: string | null;
-	/** A calendar date, as `"2026-09-21"`, that MAL may have padded: `formatPaddedAirDate`. */
-	finished_on?: string | null;
+	/** A calendar date, as `"2026-09-21"`; a passed one MAL may have padded. What it holds:
+	 * `SortValueFields.finale_on` in media_filter_schema.py. */
+	finale_on?: string | null;
+	/** `SortValueFields.finale_year` in media_filter_schema.py. */
+	finale_year?: number | null;
 	airing_now?: boolean | null;
 	announced_at?: string | null;
 	announced_type?: string | null;
@@ -77,9 +81,15 @@ export interface SortValues {
  *  docs/features/recommender.md, "Verdicts, the hot tier and reasons". */
 export interface Recommendation {
 	verdict: 'recommended' | 'ranked' | 'not_recommended';
-	hot: boolean;
+	/** In the hot tier: ranked after the rest, the user's hot level holding it back. */
+	held: boolean;
+	/** Why it reads hot, whatever the level, in the backend's `HOT_REASONS` order; empty when it doesn't. */
+	hot: HotReason[];
 	lines: RecommendationLine[];
 }
+
+/** Why an anime reads hot (`recommendation.HotReason`): a season airing, or one due next season. */
+export type HotReason = 'airing' | 'soon';
 
 /** Why an anime is not in the caller's ranking (`recommendation_schema.NotRanked`). */
 export type NotRanked = 'off_map' | 'unaired' | 'waiting' | 'finished' | 'dropped';
@@ -397,6 +407,9 @@ export interface AnimeMediaItem {
 	scored_by: number;
 	episodes: number | null;
 	airing_status: string;
+	aired_from: string | null;
+	aired_to: string | null;
+	aired_to_year: number | null;
 	anime_season_name: string | null;
 	anime_season_year: number | null;
 	total_watch_time: number | null;
@@ -413,9 +426,6 @@ export interface AnimeDetail extends AnimeAggregatedBase {
 	 * over the anime's main entries only (Main + AlternativeVersion), matching
 	 * avg_score / avg_scored_by. */
 	score_top_percent: number | null;
-	/** Latest `aired_to` among the currently-airing media, as `"2026-09-21"`.
-	 * Null unless MAL has published an end date for one of them. */
-	airing_until: string | null;
 	media: AnimeMediaItem[];
 }
 
@@ -484,13 +494,16 @@ export interface SearchTokenResponse {
 /** Preferred title language — the input to `resolveTitle`/`resolveSubtitles`. */
 export type NameLanguage = 'english' | 'japanese' | 'romaji';
 
+/** The hot level (`user_settings.HotSetting`): docs/features/recommender.md, "The hot tier". */
+export type HotSetting = 'all' | 'airing' | 'finale_7_days' | 'finale_3_days' | 'finale_1_day' | 'none';
+
 export interface UserSettings {
 	theme: ThemeKey;
 	name_language: NameLanguage;
 	default_search_view: 'anime' | 'media';
 	rating_step: '0.5' | '0.25' | '0.1' | '0.01';
 	spoiler_level: 'off' | 'blur' | 'hide';
-	recommend_hot: boolean;
+	recommend_hot: HotSetting;
 }
 
 export type UserSettingsUpdate = Partial<UserSettings>;
@@ -592,7 +605,7 @@ export interface WatchlistItem {
 	airing_status: string;
 	watch_status: WatchStatus | null;
 	franchise_airing: boolean;
-	/** `year * 10 + season rank` of the franchise's earliest announced season. */
+	/** `year * 10 + season rank` of the earliest announced season the franchise waits for. */
 	franchise_upcoming_key: number | null;
 	genres: string[];
 	studios: string[];
@@ -651,6 +664,23 @@ export interface PendingReclassification {
 	new_relation_type: string;
 }
 
+export interface FollowingSplitMember {
+	media_uuid: string;
+	title: string;
+	name_eng: string | null;
+	name_jap: string | null;
+	/** The side of the pair it is on now. */
+	anime_uuid: string;
+}
+
+/** The split candidate a merge would raise. */
+export interface FollowingSplit {
+	/** One list per new anime. */
+	clusters: FollowingSplitMember[][];
+	/** The sides whose keeping raises it. */
+	raised_if_kept: string[];
+}
+
 export interface MergeCandidateListItem {
 	uuid: string;
 	similarity_score: number;
@@ -661,9 +691,12 @@ export interface MergeCandidateListItem {
 	anime_a: MergeCandidateAnimeSummary;
 	anime_b: MergeCandidateAnimeSummary;
 	pending_reclassifications: PendingReclassification[];
+	/** Null where the merged anime holds no separate series, and in the dismissed list. */
+	following_split: FollowingSplit | null;
 }
 
-export interface MergeBackfillResult {
+/** What re-running detection answers, on every curation queue. */
+export interface BackfillResult {
 	inserted: number;
 }
 
@@ -701,10 +734,6 @@ export interface SplitResult {
 	new_anime_uuids: string[];
 }
 
-export interface SplitBackfillResult {
-	inserted: number;
-}
-
 // Admin — Delete candidates
 /** One row in the Delete Candidates queue. Unlike its merge/split siblings this
  *  describes a MEDIA, not an anime, and every field is a verdict the backend
@@ -734,10 +763,6 @@ export interface DeleteCandidateListItem {
 	/** What users lose. Both cascade on media deletion with nothing else warning. */
 	rating_count: number;
 	watchlist_count: number;
-}
-
-export interface DeleteBackfillResult {
-	inserted: number;
 }
 
 // Admin — Registration tokens

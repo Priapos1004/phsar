@@ -105,9 +105,7 @@ phsar/
 │   │   ├── maintenance.py
 │   │   ├── media.py
 │   │   ├── ratings.py
-│   │   ├── save.py
 │   │   ├── search.py
-│   │   ├── seeder.py
 │   │   ├── users.py
 │   │   └── watchlist.py
 │   ├── schemas/
@@ -134,7 +132,6 @@ phsar/
 │   │   ├── browse_seeder.py
 │   │   ├── embedding_backfiller.py
 │   │   ├── genre_seeder.py
-│   │   ├── media_seeder.py
 │   │   ├── relation_backfiller.py
 │   │   ├── split_candidate_backfiller.py
 │   │   └── user_seeder.py
@@ -204,6 +201,7 @@ phsar/
 │   │   │   ├── themes.ts
 │   │   │   ├── utils.ts
 │   │   │   ├── components/
+│   │   │   │   ├── AiringStatusBadge.svelte
 │   │   │   │   ├── AnimeShare.svelte
 │   │   │   │   ├── ArmIconButton.svelte
 │   │   │   │   ├── ArmTextButton.svelte
@@ -221,6 +219,7 @@ phsar/
 │   │   │   │   │   ├── AnimeUmbrellaCard.svelte
 │   │   │   │   │   ├── CompletionStatusCard.svelte
 │   │   │   │   │   ├── DismissedDecisionsSection.svelte
+│   │   │   │   │   ├── ExpandToggle.svelte
 │   │   │   │   │   ├── JobDetailCounters.svelte
 │   │   │   │   │   ├── JobDetailHeader.svelte
 │   │   │   │   │   ├── MediaChangeCard.svelte
@@ -348,7 +347,6 @@ phsar/
 │   │   │   │       ├── separator/
 │   │   │   │       ├── sheet/
 │   │   │   │       ├── slider/
-│   │   │   │       ├── switch/
 │   │   │   │       ├── textarea/
 │   │   │   │       └── tooltip/
 │   │   │   ├── stores/
@@ -386,6 +384,7 @@ phsar/
 │   │   │       ├── chartTheme.ts
 │   │   │       ├── clickThrough.ts
 │   │   │       ├── color.ts
+│   │   │       ├── curationQueue.svelte.ts
 │   │   │       ├── discoverMoods.ts
 │   │   │       ├── download.ts
 │   │   │       ├── downloadProgress.svelte.ts
@@ -466,8 +465,12 @@ phsar/
 │   │       │   ├── job.ts
 │   │       │   ├── jwt.ts
 │   │       │   ├── promise.ts
+│   │       │   ├── ratingScoreItem.ts
 │   │       │   ├── readiness-cases.json
+│   │       │   ├── recommendation.ts
 │   │       │   ├── response.ts
+│   │       │   ├── searchResults.ts
+│   │       │   ├── userSettings.ts
 │   │       │   ├── visibility.ts
 │   │       │   ├── watchlistItem.ts
 │   │       │   └── watchlistOut.ts
@@ -475,6 +478,7 @@ phsar/
 │   │       ├── admin-jobs-poll.test.ts
 │   │       ├── api-download.test.ts
 │   │       ├── api.test.ts
+│   │       ├── app-html.test.ts
 │   │       ├── arm.svelte.test.ts
 │   │       ├── attribute-aggregate.test.ts
 │   │       ├── attribute-detail-bars.test.ts
@@ -490,6 +494,7 @@ phsar/
 │   │       ├── click-through.test.ts
 │   │       ├── color.test.ts
 │   │       ├── completion-status-card.test.ts
+│   │       ├── delete-candidates-card.test.ts
 │   │       ├── dev-dependencies.test.ts
 │   │       ├── discover-moods.test.ts
 │   │       ├── dismissed-decisions-section.test.ts
@@ -551,6 +556,7 @@ phsar/
 │   │       ├── tag-select.test.ts
 │   │       ├── themes.test.ts
 │   │       ├── toast.test.ts
+│   │       ├── token-expiry-dialog.test.ts
 │   │       ├── tooltip.test.ts
 │   │       ├── type-to-confirm-dialog.test.ts
 │   │       ├── watchlist-bookmark-icon.test.ts
@@ -600,6 +606,7 @@ phsar/
     ├── test_db_engine.py
     ├── test_db_extensions.py
     ├── test_image_builds.py
+    ├── test_media_checks.py
     ├── test_migrations.py
     ├── test_readme_schema.py
     ├── test_requirements_locks.py
@@ -632,15 +639,13 @@ phsar/
     │   ├── test_rating_scores.py
     │   ├── test_ratings.py
     │   ├── test_recommender_settings.py
+    │   ├── test_request_bounds.py
     │   ├── test_route_paths.py
-    │   ├── test_save.py
     │   ├── test_search_anime.py
     │   ├── test_search_anime_filters.py
     │   ├── test_search_anime_uuids.py
-    │   ├── test_search_mal.py
     │   ├── test_search_media.py
     │   ├── test_search_ranking.py
-    │   ├── test_seeder.py
     │   ├── test_server_errors.py
     │   ├── test_user_flows_endpoints.py
     │   ├── test_user_settings.py
@@ -656,6 +661,7 @@ phsar/
         ├── test_backup_service.py
         ├── test_backup_subprocess_failures.py
         ├── test_base_dao_min_max.py
+        ├── test_concurrent_writes.py
         ├── test_curation_row_locks.py
         ├── test_delete_candidate_service.py
         ├── test_discover_draw.py
@@ -682,6 +688,7 @@ phsar/
         ├── test_spoiler_service.py
         ├── test_split_candidate_service.py
         ├── test_tag_service.py
+        ├── test_token_service.py
         ├── test_update_sweep.py
         ├── test_user_settings_events.py
         ├── test_vector_embedding_service.py
@@ -896,6 +903,7 @@ erDiagram
         varchar airing_status
         date aired_from
         date aired_to
+        integer aired_to_year
         varchar duration
         integer duration_seconds
     }
@@ -939,7 +947,6 @@ erDiagram
         float similarity_score
         varchar(32) detected_by
         mergecandidatestatus status
-        varchar notes
     }
     rating_search {
         integer id PK
@@ -980,6 +987,8 @@ erDiagram
         integer user_id FK
         integer anime_id FK
         timestamp_with_time_zone closed_at
+        hot_reason[] reasons
+        date finale
     }
     recommendation_resume {
         integer id PK
@@ -998,7 +1007,8 @@ erDiagram
         integer anime_id FK
         integer rank
         recommendation_verdict verdict
-        boolean hot
+        boolean held
+        hot_reason[] hot
         recommendation_concept heading
         jsonb lines
     }
@@ -1017,7 +1027,6 @@ erDiagram
         jsonb clusters
         splitcandidatestatus status
         varchar(32) detected_by
-        varchar notes
     }
     studio {
         integer id PK
@@ -1039,7 +1048,7 @@ erDiagram
         ratingstep rating_step
         spoilerlevel spoiler_level
         integer history_start_rating_id FK
-        boolean recommend_hot
+        hotsetting recommend_hot
     }
     user_settings_events {
         integer id PK

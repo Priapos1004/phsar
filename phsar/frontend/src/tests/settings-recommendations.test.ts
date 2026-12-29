@@ -5,12 +5,9 @@ import { api } from '#lib/api.ts';
 import { userSettings } from '#lib/stores/userSettings.ts';
 import RecommendationSettings from '#lib/components/RecommendationSettings.svelte';
 import SettingsPage from '../routes/settings/+page.svelte';
-import type { HistoryStart, HistoryStartRating, UserSettings } from '#lib/types/api.ts';
-
-const SETTINGS: UserSettings = {
-	theme: 'default', name_language: 'english', default_search_view: 'anime', rating_step: '0.5',
-	spoiler_level: 'off', recommend_hot: true,
-};
+import type { HistoryStart, HistoryStartRating } from '#lib/types/api.ts';
+import { HOT_LEVELS } from '#lib/utils/recommendation.ts';
+import { settings } from './fixtures/userSettings.ts';
 
 const rating = (uuid: string, title: string, at: string): HistoryStartRating => (
 	{ uuid, title, name_eng: null, name_jap: null, cover_image: null, at }
@@ -38,10 +35,10 @@ afterEach(() => {
 });
 
 /** The card over `start`; the PUT answers with no body, as the endpoint does. */
-function renderCard(start: HistoryStart, { isRestricted = false, settings = SETTINGS } = {}) {
+function renderCard(start: HistoryStart, { isRestricted = false, saved = settings() } = {}) {
 	const get = vi.spyOn(api, 'get').mockResolvedValue(start);
 	const put = vi.spyOn(api, 'put').mockResolvedValue(undefined);
-	render(RecommendationSettings, { settings, isRestricted, onSave: vi.fn() });
+	render(RecommendationSettings, { settings: saved, isRestricted, onSave: vi.fn() });
 	return { get, put };
 }
 
@@ -93,20 +90,37 @@ describe('RecommendationSettings', () => {
 
 	it('names each rating in the user\'s name language', async () => {
 		const named = { ...START, ratings: START.ratings.map((r) => ({ ...r, name_jap: `${r.title} (jp)` })) };
-		renderCard(named, { settings: { ...SETTINGS, name_language: 'japanese' } });
+		renderCard(named, { saved: settings({ name_language: 'japanese' }) });
 		expect(await screen.findByText('First Natural (jp)')).toBeTruthy();
 	});
 
-	it('asks a guest for nothing', () => {
+	it('asks a guest for nothing, and offers no hot level', () => {
 		const { get } = renderCard(START, { isRestricted: true });
 		expect(get).not.toHaveBeenCalled();
 		expect(screen.getByText('Guest accounts get no recommendations')).toBeTruthy();
+		expect(screen.getByRole('combobox', { name: 'Recommend hot anime' })).toBeDisabled();
+	});
+
+	it('says what the chosen hot level recommends, and saves the one picked', async () => {
+		vi.spyOn(api, 'get').mockResolvedValue(START);
+		const onSave = vi.fn();
+		render(RecommendationSettings, { settings: settings({ recommend_hot: 'finale_7_days' }), isRestricted: false, onSave });
+		const trigger = screen.getByRole('combobox', { name: 'Recommend hot anime' });
+		expect(trigger.textContent?.trim()).toBe('Finale within 7 days');
+		expect(screen.getByText(HOT_LEVELS.finale_7_days.hint)).toBeTruthy();
+		await fireEvent.pointerDown(trigger, { pointerType: 'mouse', button: 0 });
+		await fireEvent.pointerUp(trigger, { pointerType: 'mouse', button: 0 });
+		const options = await screen.findAllByRole('option');
+		expect(options.map((o) => o.textContent?.trim())).toEqual(Object.values(HOT_LEVELS).map((level) => level.label));
+		await fireEvent.pointerUp(options[1], { pointerType: 'mouse', button: 0 });
+		await fireEvent.click(options[1]);
+		expect(onSave).toHaveBeenCalledWith({ recommend_hot: 'airing' });
 	});
 });
 
 describe('the settings page', () => {
 	it('opens the tab ?tab= names, and General otherwise', () => {
-		userSettings.set(SETTINGS);
+		userSettings.set(settings());
 		vi.spyOn(api, 'get').mockResolvedValue(START);
 		const context = new Map([['userRole', () => 'user']]);
 		setUrl('http://localhost:5173/settings?tab=recommendations');

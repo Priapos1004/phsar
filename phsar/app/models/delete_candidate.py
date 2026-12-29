@@ -6,7 +6,8 @@ detectors look for, and why nothing deletes on its own, is in
 `docs/features/curation.md`; `detected_by` names which one raised the row.
 
 Lifecycle:
-- `pending` — a detector flagged it; admin needs to decide.
+- `pending` — a detector flagged it; admin needs to decide. A `low_signal` row can
+  also be withdrawn; see `docs/features/curation.md`.
 - `dismissed` — admin reviewed and chose to keep it. Sticky; see
   `docs/features/curation.md`.
 - `deleted` — the media (and its anime, if that was the last one) is gone.
@@ -55,6 +56,10 @@ class DeleteCandidateStatus(str, enum.Enum):
 # stop re-fetching a media that is already waiting on an admin.
 LIVE_DECISION_STATUSES = (DeleteCandidateStatus.pending, DeleteCandidateStatus.dismissed)
 
+# What `detected_by` holds.
+DETECTED_BY_SWEEP_404 = "sweep_404"
+DETECTED_BY_LOW_SIGNAL = "low_signal"
+
 
 class DeleteCandidate(BaseModel):
     __tablename__ = "delete_candidates"
@@ -77,7 +82,7 @@ class DeleteCandidate(BaseModel):
 
     # String, not Enum, so adding a future detector doesn't need a migration.
     # Mirrors merge_candidates.detected_by.
-    detected_by: Mapped[str] = mapped_column(String(32), nullable=False)  # "sweep_404", "low_signal"
+    detected_by: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[DeleteCandidateStatus] = mapped_column(
         Enum(DeleteCandidateStatus),
         nullable=False,

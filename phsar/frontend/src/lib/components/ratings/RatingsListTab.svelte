@@ -4,7 +4,7 @@
 	import RatingsTable from '#lib/components/ratings/RatingsTable.svelte';
 	import { ratingsFilter } from '#lib/stores/ratingsFilter.ts';
 	import { decimalPlaces } from '#lib/utils/formatString.ts';
-	import { SEASON_ORDER } from '#lib/utils/getSeason.ts';
+	import { timelineKey } from '#lib/utils/getSeason.ts';
 	import { filterItems, groupByAnime, toMediaRows, sortAnimeRows, seasonLabel, type SortKey } from '#lib/utils/ratingStats.ts';
 	import type { RatingScoreItem } from '#lib/types/api.ts';
 
@@ -22,15 +22,13 @@
 		[...new Set(items.map((i) => i.age_rating_numeric).filter((a): a is number => a != null))].sort((a, b) => a - b),
 	);
 	let seasonOptions = $derived.by(() => {
-		const seen = new Map<string, { year: number; idx: number }>();
+		const seen = new Map<string, number>();
 		for (const it of items) {
 			const label = seasonLabel(it);
-			if (label && it.anime_season_year != null && !seen.has(label)) {
-				seen.set(label, { year: it.anime_season_year, idx: SEASON_ORDER[it.anime_season_name ?? ''] ?? 0 });
-			}
+			if (label) seen.set(label, timelineKey(it.anime_season_name, it.anime_season_year));
 		}
 		// Newest first (year desc, then later-in-year season first).
-		return [...seen.entries()].sort((a, b) => b[1].year - a[1].year || b[1].idx - a[1].idx).map(([label]) => label);
+		return [...seen.entries()].sort((a, b) => b[1] - a[1]).map(([label]) => label);
 	});
 
 	let scoreDecimals = $derived(Math.max(1, decimalPlaces(ratingStep)));

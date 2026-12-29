@@ -13,7 +13,7 @@
 	import { chartTooltipStyle } from '#lib/utils/chartTheme.ts';
 	import { ratingsFilter } from '#lib/stores/ratingsFilter.ts';
 	import { searchBySource, searchByStudio } from '#lib/utils/navigation.ts';
-	import { AGE_RATING_LABELS, formatDecimalDigits, formatDuration, escapeHtml } from '#lib/utils/formatString.ts';
+	import { AGE_RATING_LABELS, formatDecimalDigits, formatDuration, formatSeasonFilter, glued, escapeHtml } from '#lib/utils/formatString.ts';
 	import { ensureGenresLoaded } from '#lib/stores/genres.ts';
 	import type { RatingScoreItem } from '#lib/types/api.ts';
 
@@ -54,9 +54,13 @@
 		genres: { label: 'Genres', singular: 'genre', format: (t) => t },
 		sources: { label: 'Source', singular: 'source', format: (t) => t },
 		studios: { label: 'Studios', singular: 'studio', format: (t) => t },
-		seasons: { label: 'Seasons', singular: 'season', format: (t) => t },
+		seasons: { label: 'Seasons', singular: 'season', format: formatSeasonFilter },
 		ageRatings: { label: 'Age', singular: 'age rating', format: (t) => AGE_RATING_LABELS[Number(t)] ?? t },
 	};
+
+	// For where a season MAL doesn't name reads too long: the label beside the bar, whose column on
+	// a phone is about as wide as "Summer 2012", and the tooltip on the narrowest phones.
+	const shortLabel = (t: string) => (dim === 'seasons' && !t.includes(' ') ? `Unknown ${t}` : DIMS[dim].format(t));
 
 	let dim = $state<TagDim>('genres');
 	let sortKey = $state<MetricKey>('avg');
@@ -131,9 +135,11 @@
 			formatter: (params: unknown) => {
 				const idx = (params as { dataIndex: number }[])[0]?.dataIndex ?? 0;
 				const t = rows[idx];
-				return t
-					? `<strong>${escapeHtml(DIMS[dim].format(t.tag))}</strong><br/>Avg ${formatDecimalDigits(t.avg, 2)} · ${t.count} anime · ${formatDuration(t.watchSeconds)}`
-					: '';
+				if (!t) return '';
+				const title = `<span class="max-xs:hidden">${escapeHtml(DIMS[dim].format(t.tag))}</span><span class="xs:hidden">${escapeHtml(shortLabel(t.tag))}</span>`;
+				// A narrow tooltip breaks between two facts, never inside one.
+				const facts = [`Avg ${formatDecimalDigits(t.avg, 2)}`, `${t.count} anime`, formatDuration(t.watchSeconds)];
+				return `<strong>${title}</strong><br/>${facts.map(glued).join('\u00a0· ')}`;
 			},
 		},
 		xAxis: {
@@ -224,7 +230,7 @@
 				{#each labels as t (t.tag)}
 					<div class="flex items-center justify-end min-w-0 text-xs" style="height:{ROW}px">
 						<TagBarLabel
-							name={DIMS[dim].format(t.tag)}
+							name={shortLabel(t.tag)}
 							describeGenre={dim === 'genres'}
 							onClick={labelAction(t.tag)}
 						/>

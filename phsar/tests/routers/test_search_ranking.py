@@ -61,23 +61,28 @@ from app.models.media_search import MediaSearch
 from app.models.media_studio import MediaStudio
 from app.models.rating_search import RatingSearch
 from app.models.ratings import Ratings
-from app.models.recommendation import Recommendation, RecommendationVerdict
+from app.models.recommendation import HotReason, Recommendation, RecommendationVerdict
 from app.models.studio import Studio
 from app.models.tag import Tag
+from app.models.user_settings import NameLanguage
 from app.routers.search import MAX_SEARCH_LIMIT
 from app.schemas.media_filter_schema import (
     ASCENDING_SORTS,
     MAX_GENRE_GROUPS,
     UNDIRECTED_SORTS,
+    SortKey,
+    SortValueFields,
 )
-from app.seeders.browse_seeder import CAROUSELS
+from app.seeders.browse_seeder import CAROUSELS, CONTINUATIONS
 from app.services import anime_search_service, media_search_service, recommender_service
+from app.services.filter_service import sort_values
 from app.services.media_search_service import media_title_texts
 from app.services.vector_embedding_service import (
     create_media_embedding,
     generate_query_embedding,
 )
 from tests._helpers import (
+    OUT_OF_BOUNDS_FILTERS,
     SentinelSeason,
     genres_param,
     list_media,
@@ -683,11 +688,13 @@ async def test_limit_cuts_the_sorted_list(client, user_auth_headers, score_set, 
 
 @_BOTH_VIEWS
 @pytest.mark.parametrize(("param", "value"), [
-    ("limit", 0), ("limit", 1001), ("top_percent", 0), ("top_percent", 101), ("query", "x" * 201),
+    ("limit", 0), ("limit", 1001), ("query", "x" * 201),
     ("genres", "Action"), ("genres", genres_param()), ("genres", genres_param(*[{"include": ["Action"]}] * 4)),
     ("genres", genres_param({})), ("genres", genres_param({"include": [f"G{n}" for n in range(6)]})),
     ("genres", genres_param({"include": ["Action"], "not": ["Drama"]})),
-], ids=lambda value: str(value)[:40])
+    ("genres", genres_param({"include": ["a\0b"]})), ("query", "a\0b"), ("studio_name", ["Bones"] * 101),
+    *OUT_OF_BOUNDS_FILTERS,
+], ids=lambda value: ascii(value)[:40])
 async def test_out_of_range_is_rejected(client, user_auth_headers, url, param, value):
     resp = await client.get(url, params={param: value}, headers=user_auth_headers)
     assert resp.status_code == 422
@@ -801,7 +808,7 @@ async def test_random_sort_is_one_order_per_day(
             assert ordered == _daily_order(day)
 
 
-def _season(name: SeasonType, year: int) -> dict:
+def _season(name: SeasonType | None, year: int) -> dict:
     return {"anime_season_name": name, "anime_season_year": year}
 
 
@@ -839,6 +846,10 @@ _RELEASE_FIXTURE = {
         ("Zqv Recap Movie", {**_season(SeasonType.Winter, 2029), **_UNAIRED, **_SIDE}),
         ("Zqv Recap Special", {**_UNAIRED, **_SIDE}),
     ],
+    "Zqv Year": [
+        ("Zqv Year", _season(SeasonType.Fall, 2011)),
+        ("Zqv Year 2", {**_season(None, 2030), **_UNAIRED}),
+    ],
 }
 
 
@@ -861,11 +872,11 @@ async def release_set(db_session):
 # stories aired Fall 2025, are announced for Winter 2029 and announced undated) · Newer
 # its latest aired, Winter 2015 (not Fall 2003) · Announced its next announced, Winter
 # 2030 (not Spring 2031, and not its undated one or its aired Summer 2020) · Sequel Fall
-# 2030 · Someday TBA, though it aired Fall 2018 · Undated nothing, last either way.
+# 2030 · Year 2030 without a season, after every season of it · Someday TBA, though it aired Fall 2018 · Undated nothing, last either way.
 _ANIME_RELEASE_SEASONS = {
     "Zqv Old": "Spring 2001", "Zqv Middle": "Summer 2008", "Zqv Recap": "Spring 2012",
     "Zqv Newer": "Winter 2015", "Zqv Announced": "Winter 2030", "Zqv Sequel": "Fall 2030",
-    "Zqv Someday": "TBA", "Zqv Undated": None,
+    "Zqv Year": "2030", "Zqv Someday": "TBA", "Zqv Undated": None,
 }
 _ANIME_RELEASE_ASC = list(_ANIME_RELEASE_SEASONS)
 
@@ -873,8 +884,8 @@ _ANIME_RELEASE_ASC = list(_ANIME_RELEASE_SEASONS)
 # Each media at its own season, side stories included; the undated announcements tie at
 # TBA and, all unscored, follow their ids.
 _MEDIA_RELEASE_ASC = [
-    "Zqv Old", "Zqv Newer", "Zqv Middle", "Zqv Sequel", "Zqv Recap", "Zqv Newer 2", "Zqv Someday",
-    "Zqv Announced", "Zqv Recap OVA", "Zqv Recap Movie", "Zqv Announced 2", "Zqv Sequel 2",
+    "Zqv Old", "Zqv Newer", "Zqv Middle", "Zqv Sequel", "Zqv Year", "Zqv Recap", "Zqv Newer 2", "Zqv Someday",
+    "Zqv Announced", "Zqv Recap OVA", "Zqv Recap Movie", "Zqv Announced 2", "Zqv Sequel 2", "Zqv Year 2",
     "Zqv Announced 3", "Zqv Someday 2", "Zqv Announced TBA", "Zqv Recap Special", "Zqv Undated",
 ]
 
@@ -946,26 +957,48 @@ _AIRED_FIXTURE = {
         ("Zqa Late Finish", {
             **_season(SeasonType.Summer, 2026), **_ran(date(2026, 7, 2), date(2026, 12, 12)), "score": 6.0, "scored_by": 1000,
         }),
+        ("Zqa Late Finish Side", {**_season(SeasonType.Summer, 2026), **_SIDE, **_AIRING, **_ran(date(2026, 7, 5), date(2026, 12, 20))}),
     ],
     "Zqa Movie": [
         ("Zqa Movie", {**_season(SeasonType.Summer, 2024), **_ran(date(2024, 8, 30)), **_MOVIE, "episodes": 1}),
     ],
     "Zqa Late Announcement": [("Zqa Late Announcement", {**_season(SeasonType.Summer, 2026), **_UNAIRED})],
+    "Zqa Coming Finale": [
+        ("Zqa Coming Finale", {**_season(SeasonType.Fall, 2025), **_ran(date(2025, 10, 4), date(2025, 12, 20))}),
+        ("Zqa Coming Finale 2", {**_season(SeasonType.Fall, 2026), **_AIRING, **_ran(date(2026, 10, 3), date(2026, 12, 26))}),
+    ],
+    "Zqa Lagging": [
+        ("Zqa Lagging", {**_season(SeasonType.Spring, 2026), **_AIRING, **_ran(date(2026, 4, 3), date(2026, 6, 26))}),
+        ("Zqa Lagging Movie", {**_season(SeasonType.Summer, 2026), **_ran(date(2026, 8, 14)), **_MOVIE, "episodes": 1}),
+    ],
+    "Zqa Finale Today": [("Zqa Finale Today", {**_season(SeasonType.Fall, 2026), **_AIRING, **_ran(date(2026, 10, 4), _TODAY)})],
+    "Zqa Year Finish": [("Zqa Year Finish", _season(None, 2024))],
+    "Zqa Year Announced": [("Zqa Year Announced", {**_season(None, 2027), **_UNAIRED})],
 }
 
-# Each anime's place, newest first, as (finished_on, airing_now, sort_season). Late Finish
-# leads Early Finish, which premiered later in the same season and scores higher. Announced Only sits
-# at its closest announcement, Airing Only at today rather than its sequel's season. Late
-# Announcement's season has passed, so its first day puts it under the airing one. Movie MAL
-# gave no end. Side Later sits at its main story, not its OVA, and Finished Airing and
-# Finished Announced at their finish, not today or their announcement.
+# Each anime's place, newest first, as (finale_on or finale_year, airing_now, sort_season). The
+# Year ones, of which MAL gives only the year, sit at its last day. Late Finish
+# leads Early Finish, which premiered later in the same season and scores higher, and its side
+# story's finale moves it nowhere. Announced Only sits at its closest announcement, Coming
+# Finale at its airing season's finale, ahead of today, and Airing Only at today rather than
+# its sequel's season — after Finale Today, which ends today and so leads that day's undated
+# airing rows, though it scores nothing. Late Announcement's season has passed, so its first day puts it under
+# the airing one. Lagging's status still says airing past its finale, so its later movie
+# places it. Movie MAL gave no end. Side Later sits at its main story, not its OVA, and
+# Finished Airing, whose airing season MAL gives no end, and Finished Announced at their
+# finish, not today or their announcement.
 _ANIME_AIRED = {
     "Zqa Undated Only": (None, False, "TBA"),
+    "Zqa Year Announced": (None, False, "2027"),
     "Zqa Announced Only": (None, False, "Winter 2027"),
+    "Zqa Coming Finale": ("2026-12-26", True, None),
+    "Zqa Finale Today": ("2026-12-13", True, None),
     "Zqa Airing Only": (None, True, None),
     "Zqa Late Finish": ("2026-12-12", False, None),
     "Zqa Early Finish": ("2026-09-20", False, None),
+    "Zqa Lagging": ("2026-08-14", False, None),
     "Zqa Late Announcement": (None, False, "Summer 2026"),
+    "Zqa Year Finish": (2024, False, None),
     "Zqa Movie": ("2024-08-30", False, None),
     "Zqa Finished Announced": ("2020-12-19", False, None),
     "Zqa Side Later": ("2019-06-29", False, None),
@@ -975,11 +1008,14 @@ _ANIME_AIRED = {
 _ANIME_AIRED_DESC = list(_ANIME_AIRED)
 
 # Each media at its own place, newest first: every announcement at its season's first day,
-# the airing media at today, the side story's OVA included.
+# an airing media at its finale, else today, the side stories included.
 _MEDIA_AIRED_DESC = [
-    "Zqa Undated Only", "Zqa Finished Announced 2", "Zqa Airing Only 2", "Zqa Announced Only 2", "Zqa Announced Only",
-    "Zqa Airing Only", "Zqa Finished Airing 2", "Zqa Late Finish", "Zqa Early Finish", "Zqa Late Announcement",
-    "Zqa Side Later OVA", "Zqa Movie", "Zqa Finished Announced", "Zqa Side Later", "Zqa Finished Airing",
+    "Zqa Undated Only", "Zqa Finished Announced 2", "Zqa Airing Only 2", "Zqa Year Announced", "Zqa Announced Only 2",
+    "Zqa Announced Only",
+    "Zqa Coming Finale 2", "Zqa Late Finish Side", "Zqa Finale Today", "Zqa Airing Only", "Zqa Finished Airing 2",
+    "Zqa Late Finish",
+    "Zqa Early Finish", "Zqa Lagging Movie", "Zqa Late Announcement", "Zqa Lagging", "Zqa Coming Finale",
+    "Zqa Side Later OVA", "Zqa Year Finish", "Zqa Movie", "Zqa Finished Announced", "Zqa Side Later", "Zqa Finished Airing",
     "Zqa Nothing",
 ]
 
@@ -989,7 +1025,7 @@ _MEDIA_AIRED_DESC = [
     (ANIME_SEARCH_URL, {"sort_dir": "asc"}, [*reversed(_ANIME_AIRED_DESC[:-1]), _ANIME_AIRED_DESC[-1]]),
     (MEDIA_SEARCH_URL, {}, _MEDIA_AIRED_DESC),
 ], ids=["anime_desc", "anime_asc", "media"])
-async def test_aired_sort_is_the_day_the_main_story_last_finished(
+async def test_aired_sort_is_the_main_story_latest_finale(
     client, user_auth_headers, db_session, pinned_today, url, params, expected,
 ):
     """Newest first by default; ascending reverses every dated row, and the row without a
@@ -1003,21 +1039,115 @@ async def test_aired_sort_is_the_day_the_main_story_last_finished(
 
 @pytest.mark.parametrize(("key", "first_day"), [
     (20261, date(2026, 1, 1)), (20262, date(2026, 4, 1)), (20263, date(2026, 7, 1)), (20264, date(2026, 10, 1)),
-    (search_filters.TBA_SEASON_KEY, date.max),
-], ids=["winter", "spring", "summer", "fall", "tba"])
-async def test_an_announcement_sits_at_its_season_first_day(db_session, key, first_day):
+    (20265, date(2026, 12, 31)), (search_filters.TBA_SEASON_KEY, date.max),
+], ids=["winter", "spring", "summer", "fall", "bare_year", "tba"])
+async def test_an_announcement_sits_at_its_day_on_the_timeline(db_session, key, first_day):
     assert await db_session.scalar(select(search_filters._season_start(literal(key)))) == first_day
 
 
 async def test_aired_rows_carry_the_place_each_sits_at(client, user_auth_headers, db_session, pinned_today):
-    """The finish date where one decides the place, an anime finished and airing included,
-    else whether it airs, else its announcement's season."""
+    """The date where one decides the place, and whether its season airs, an anime finished
+    and airing included, else whether it airs, else its announcement's season. Against the
+    order the SQL key gives the same fixture above, so the two readings can't part."""
     await _make_franchises(db_session, _AIRED_FIXTURE, mal_id=87691, in_season=False)
     rows = await _fixture_rows(
         client, user_auth_headers, url=ANIME_SEARCH_URL, expect=set(_ANIME_AIRED), in_season=False,
         query="zqa", sort="aired",
     )
-    assert {row["title"]: (row["finished_on"], row["airing_now"], row["sort_season"]) for row in rows} == _ANIME_AIRED
+    assert {
+        row["title"]: (row["finale_on"] or row["finale_year"], row["airing_now"], row["sort_season"]) for row in rows
+    } == _ANIME_AIRED
+
+
+@_BOTH_VIEWS
+async def test_a_finish_in_the_running_year_sits_no_later_than_today(
+    client, user_auth_headers, db_session, pinned_today, url,
+):
+    """The year's last day is still ahead, and would put a finished show above a finale to come."""
+    await _make_franchises(db_session, {
+        "Zqy Yesterday": [("Zqy Yesterday", _ran(date(2026, 10, 1), date(2026, 12, 12)))],
+        "Zqy This Year": [("Zqy This Year", _season(None, 2026))],
+        "Zqy Tomorrow": [("Zqy Tomorrow", {**_AIRING, **_ran(date(2026, 10, 1), date(2026, 12, 14))})],
+    }, mal_id=87711, in_season=False)
+    rows = await _fixture_rows(
+        client, user_auth_headers, url=url, expect={"Zqy Yesterday", "Zqy This Year", "Zqy Tomorrow"}, in_season=False,
+        query="zqy", sort="aired",
+    )
+    assert [(row["title"], row["finale_on"], row["finale_year"]) for row in rows] == [
+        ("Zqy Tomorrow", "2026-12-14", None), ("Zqy This Year", None, 2026), ("Zqy Yesterday", "2026-12-12", None),
+    ]
+
+
+@_BOTH_VIEWS
+async def test_an_end_given_only_as_a_year_places_a_finish_there(client, user_auth_headers, db_session, pinned_today, url):
+    """At the year's last day, or today in the running one, and never at the premiere, dated or a
+    year itself. A season still airing sits at today, as without any end."""
+    await _make_franchises(db_session, {
+        "Zqw Tomorrow": [("Zqw Tomorrow", {**_AIRING, **_ran(date(2026, 10, 1), date(2026, 12, 14))})],
+        "Zqw Airing": [("Zqw Airing", {**_AIRING, **_ran(date(2026, 10, 5)), "aired_to_year": 2027})],
+        "Zqw This Year": [("Zqw This Year", {**_ran(date(2026, 1, 9)), "aired_to_year": 2026})],
+        "Zqw Yesterday": [("Zqw Yesterday", _ran(date(2026, 10, 1), date(2026, 12, 12)))],
+        "Zqw Spring": [("Zqw Spring", {**_ran(date(2023, 4, 27)), "aired_to_year": 2023})],
+        "Zqw Winter": [("Zqw Winter", _ran(date(2023, 10, 1), date(2023, 12, 20)))],
+        "Zqw Long": [("Zqw Long", {**_season(None, 1995), "aired_to_year": 2002})],
+        "Zqw Short": [("Zqw Short", _ran(date(2002, 1, 10), date(2002, 3, 28)))],
+    }, mal_id=87741, in_season=False)
+    expected = [
+        ("Zqw Tomorrow", "2026-12-14", None, True), ("Zqw This Year", None, 2026, False), ("Zqw Airing", None, None, True),
+        ("Zqw Yesterday", "2026-12-12", None, False),
+        ("Zqw Spring", None, 2023, False), ("Zqw Winter", "2023-12-20", None, False),
+        ("Zqw Long", None, 2002, False), ("Zqw Short", "2002-03-28", None, False),
+    ]
+    rows = await _fixture_rows(
+        client, user_auth_headers, url=url, expect={title for title, *_ in expected}, in_season=False, query="zqw", sort="aired",
+    )
+    assert [(row["title"], row["finale_on"], row["finale_year"], row["airing_now"]) for row in rows] == expected
+
+
+@pytest.mark.parametrize("sort", [s for s in SortKey if s != SortKey.RELEVANCE])
+async def test_a_row_deleted_since_the_search_has_an_empty_sort_value(db_session, sort):
+    """The search reads each hit's value by its id, so a missing one would end in a 500."""
+    values = await sort_values(db_session, sort, "", [-1], -1, per_anime=True, name_language=NameLanguage.english)
+    assert values == {-1: SortValueFields()}
+
+
+async def test_within_one_year_a_dated_finish_beats_a_year(client, user_auth_headers, db_session, pinned_today):
+    """An anime sits at the date where MAL gives one in the latest year, a passed finale of a season
+    still airing included, and at a year only when that is later."""
+    await _make_franchises(db_session, {
+        "Zqu Lagging": [
+            ("Zqu Lagging", {**_AIRING, **_ran(date(2026, 7, 1), date(2026, 9, 20))}),
+            ("Zqu Lagging 2", {**_ran(date(2026, 2, 1)), "aired_to_year": 2026}),
+        ],
+        "Zqu Later": [
+            ("Zqu Later", _ran(date(2021, 1, 5), date(2021, 3, 20))), ("Zqu Later 2", {**_ran(date(2021, 4, 1)), "aired_to_year": 2022}),
+        ],
+        "Zqu Same": [
+            ("Zqu Same", _ran(date(2022, 1, 5), date(2022, 3, 20))), ("Zqu Same 2", {**_ran(date(2021, 4, 1)), "aired_to_year": 2022}),
+        ],
+    }, mal_id=87751, in_season=False)
+    rows = await _fixture_rows(
+        client, user_auth_headers, url=ANIME_SEARCH_URL, expect={"Zqu Lagging", "Zqu Later", "Zqu Same"}, in_season=False,
+        query="zqu", sort="aired",
+    )
+    assert [(row["title"], row["finale_on"], row["finale_year"], row["airing_now"]) for row in rows] == [
+        ("Zqu Lagging", "2026-09-20", None, True), ("Zqu Later", None, 2022, False), ("Zqu Same", "2022-03-20", None, False),
+    ]
+
+
+@_BOTH_VIEWS
+@pytest.mark.parametrize(("seasons", "expected"), [
+    (["1904"], {"Zqs Bare"}),
+    (["Winter 1904"], {"Zqs Winter"}),
+    (["Winter 1904", "1904"], {"Zqs Bare", "Zqs Winter"}),
+], ids=["bare_year", "season", "both"])
+async def test_a_bare_year_finds_only_what_has_no_season(client, user_auth_headers, db_session, url, seasons, expected):
+    await _make_franchises(db_session, {
+        "Zqs Bare": [("Zqs Bare", _season(None, 1904))],
+        "Zqs Winter": [("Zqs Winter", _season(SeasonType.Winter, 1904))],
+        "Zqs None": [("Zqs None", {})],
+    }, mal_id=87721, in_season=False)
+    await _fixture_rows(client, user_auth_headers, url=url, expect=expected, in_season=False, anime_season=seasons)
 
 
 CLIENT_SEARCH = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "utils" / "search.ts"
@@ -1069,7 +1199,7 @@ def test_the_sheet_offers_the_genre_groups_the_search_takes():
 
 def _own_season(columns: dict) -> str | None:
     if "anime_season_name" in columns:
-        return f"{columns['anime_season_name'].value} {columns['anime_season_year']}"
+        return search_filters.season_filter(columns["anime_season_name"], columns["anime_season_year"])
     return "TBA" if columns.get("airing_status") == AIRING_STATUS_NOT_YET_AIRED else None
 
 
@@ -1105,7 +1235,7 @@ async def test_other_sorts_carry_no_sort_value(client, user_auth_headers, db_ses
     uuids = await _media_uuids(db_session, [_BALANCED])
     await rate_media(client, user_auth_headers, uuids[_BALANCED], _DONE, 8.0)
     rows = await _fixture_rows(client, user_auth_headers, url=url, expect=_SCORE_TITLES, **params)
-    fields = ("score_top_percent", "sort_season", "finished_on", "airing_now", "your_rating")
+    fields = ("score_top_percent", "sort_season", "finale_on", "finale_year", "airing_now", "your_rating")
     assert all(row[field] is None for row in rows for field in fields)
 
 
@@ -1208,44 +1338,53 @@ async def test_announced_sort_at_the_media_grain_is_each_announcement(client, us
 
 
 # ---------------------------------------------------------------------------
-# Upcoming main story, top N%, and any/all genres and studios
+# With sequels, top N%, and any/all genres and studios
 # ---------------------------------------------------------------------------
 
 
 # Anime → its media (title, columns); Main and finished unless the columns say otherwise.
-_UPCOMING_FIXTURE = {
+_SEQUELS_FIXTURE = {
     "Upm Continued": [("Upm Continued", {}), ("Upm Continued 2", _UNAIRED)],
     "Upm Airing": [
         ("Upm Airing", _AIRING),
         ("Upm Airing Alt", {**_UNAIRED, "relation_type": RelationType.AlternativeVersion}),
     ],
     "Upm Side": [("Upm Side", {}), ("Upm Side OVA", {**_UNAIRED, **_SIDE})],
+    "Upm Seasons": [("Upm Seasons", {}), ("Upm Seasons 2", {}), ("Upm Seasons OVA", {**_UNAIRED, **_SIDE})],
     "Upm New": [("Upm New", _UNAIRED)],
+    "Upm First": [("Upm First", _AIRING)],
     "Upm Done": [("Upm Done", {})],
 }
 
 
 @pytest.fixture
-async def upcoming_set(db_session):
-    await _make_franchises(db_session, _UPCOMING_FIXTURE, mal_id=87701)
+async def sequels_set(db_session):
+    await _make_franchises(db_session, _SEQUELS_FIXTURE, mal_id=87701)
 
 
-@pytest.mark.parametrize(("url", "upcoming_main", "expected"), [
-    (ANIME_SEARCH_URL, True, {"Upm Continued", "Upm Airing"}),
-    (MEDIA_SEARCH_URL, True, {"Upm Continued 2", "Upm Airing Alt"}),
-    (ANIME_SEARCH_URL, False, set(_UPCOMING_FIXTURE)),
-    (MEDIA_SEARCH_URL, False, {title for media in _UPCOMING_FIXTURE.values() for title, _ in media}),
-], ids=["anime", "media", "anime_off", "media_off"])
-async def test_upcoming_main_keeps_announced_main_story_of_aired_anime(
-    client, user_auth_headers, upcoming_set, url, upcoming_main, expected,
-):
-    """Continued (finished, then a season announced) and Airing (airing, then an
-    alternative version announced — main story too) qualify. Side announces only a side
-    story, New has aired nothing, Done announces nothing. The media grain keeps just the
-    two announcements. Off, it filters nothing."""
-    await _ordered_fixture_titles(
-        client, user_auth_headers, url=url, expect=expected, upcoming_main=upcoming_main,
-    )
+@pytest.mark.parametrize(("url", "params", "expected"), [
+    (ANIME_SEARCH_URL, {"with_sequels": True}, {"Upm Continued", "Upm Airing", "Upm Seasons"}),
+    (ANIME_SEARCH_URL, {"with_sequels": False}, {"Upm Side", "Upm New", "Upm First", "Upm Done"}),
+    (ANIME_SEARCH_URL, CONTINUATIONS, {"Upm Continued", "Upm Airing"}),
+    (ANIME_SEARCH_URL, {**CONTINUATIONS, "with_sequels": False}, {"Upm New"}),
+    (ANIME_SEARCH_URL, {"with_sequels": False, "airing_status": AIRING_STATUS_NOT_YET_AIRED}, {"Upm New", "Upm Side"}),
+    (ANIME_SEARCH_URL, {"with_sequels": False, "airing_status": AIRING_STATUS_CURRENTLY_AIRING}, {"Upm First"}),
+    (MEDIA_SEARCH_URL, {"with_sequels": True}, {
+        "Upm Continued", "Upm Continued 2", "Upm Airing", "Upm Airing Alt",
+        "Upm Seasons", "Upm Seasons 2", "Upm Seasons OVA",
+    }),
+    (ANIME_SEARCH_URL, {}, set(_SEQUELS_FIXTURE)),
+], ids=["only", "none", "continuations", "new_announcements", "none_any_announced", "first_season_airing",
+        "media", "any"])
+async def test_with_sequels_counts_main_story_entries(client, user_auth_headers, sequels_set, url, params, expected):
+    """Continued (finished, then a season announced) and Airing (airing, then an alternative
+    version announced — main story too) have more than one main-story entry, and so does
+    Seasons, whose only announcement is a side story. Side's second entry is a side story,
+    and New, First and Done hold one. It reads no status, so it
+    composes with the airing status filter: with Not yet aired under Main it keeps the
+    continuations or the new announcements, and None with Currently Airing keeps a first
+    season airing. The media grain keeps every media of an anime with sequels."""
+    await _ordered_fixture_titles(client, user_auth_headers, url=url, expect=expected, **params)
 
 
 _TOP_ANCHOR, _TOP_HIGH, _TOP_MID, _TOP_UNSCORED = "Topp Anchor", "Topp High", "Topp Mid", "Topp Unscored"
@@ -1723,7 +1862,7 @@ def _announced(name: SeasonType, year: int) -> dict:
 
 # Inserted latest announcement first; Dropped and Unrated announce earliest, so either
 # would lead if it slipped in, and Finished is all done but announces nothing.
-_CONTINUATIONS = {
+_ANC_FIXTURE = {
     "Anc Later": [("Anc Later", {}, _DONE), ("Anc Later 2", _announced(SeasonType.Fall, 2031), None)],
     "Anc Hold": [("Anc Hold", {}, _HOLD), ("Anc Hold 2", _announced(SeasonType.Spring, 2031), None)],
     "Anc Main": [
@@ -1736,10 +1875,12 @@ _CONTINUATIONS = {
     ],
     "Anc Dropped": [("Anc Dropped", {}, _DROP), ("Anc Dropped 2", _announced(SeasonType.Winter, 2029), None)],
     "Anc Unrated": [("Anc Unrated", {}, None), ("Anc Unrated 2", _announced(SeasonType.Winter, 2029), None)],
-    "Anc Finished": [("Anc Finished", {}, _DONE)],
+    # Sequels and nothing announced: what the rows' Not yet aired keeps out.
+    "Anc Finished": [("Anc Finished", {}, _DONE), ("Anc Finished 2", {}, _DONE)],
 }
+# The row's own params, so the test follows the seeder.
 _CONTINUATIONS_QUERY = {
-    "sort": "release", "upcoming_main": True, "rated": ["in_progress", "on_hold", "main", "all"], "limit": 25,
+    **next(c.params for c in CAROUSELS if c.key == "announced-continuations"), "limit": 25,
 }
 
 
@@ -1748,7 +1889,7 @@ async def test_announced_continuations_carousel(
 ):
     """The anime you have rated, short of dropping them, with a main story announced —
     the next season first."""
-    await _make_rated(db_session, client, user_auth_headers, _CONTINUATIONS, mal_id=87841)
+    await _make_rated(db_session, client, user_auth_headers, _ANC_FIXTURE, mal_id=87841)
     expected = ["Anc Progress", "Anc Main", "Anc Hold", "Anc Later"]
     ordered = await _ordered_fixture_titles(
         client, user_auth_headers, url=ANIME_SEARCH_URL, expect=set(expected), **_CONTINUATIONS_QUERY,
@@ -1829,7 +1970,7 @@ async def ranked(db_session, user_auth_headers, monkeypatch):
     region = GalaxyGroup(fit_id=fit.id, number=1, name="Fy region", auto_name="Fy unnamed", x=0.0, y=0.0)
     db_session.add_all([sector, region])
     await db_session.flush()
-    recommended = {"verdict": RecommendationVerdict.RECOMMENDED, "hot": False}
+    recommended = {"verdict": RecommendationVerdict.RECOMMENDED, "held": False}
     db_session.add_all([
         Recommendation(
             user_id=user_id, anime_id=ids["Fy First"], rank=1, **recommended,
@@ -1843,7 +1984,8 @@ async def ranked(db_session, user_auth_headers, monkeypatch):
             ],
         ),
         Recommendation(
-            user_id=user_id, anime_id=ids["Fy Third"], rank=3, verdict=RecommendationVerdict.RECOMMENDED, hot=True,
+            user_id=user_id, anime_id=ids["Fy Third"], rank=3, verdict=RecommendationVerdict.RECOMMENDED, held=True,
+            hot=[HotReason.AIRING, HotReason.SOON],
             lines=[{"concept": "watchlist", "multiplier": 20.0, "timing": None, "priority": 1, "list_id": tag.id, "listed_ago": 2}],
         ),
     ])
@@ -1896,13 +2038,13 @@ async def test_for_you_rows_carry_their_reasons(client, user_auth_headers, ranke
     )
     rec = {row["title"]: row["recommendation"] for row in rows}
     assert rec["Fy Unranked"] is None
-    assert (rec["Fy First"]["verdict"], rec["Fy First"]["hot"]) == ("recommended", False)
+    assert (rec["Fy First"]["verdict"], rec["Fy First"]["held"], rec["Fy First"]["hot"]) == ("recommended", False, [])
     assert rec["Fy First"]["lines"][0]["continues"] is True
     favourite, galaxy = rec["Fy Second"]["lines"]
     third = await db_session.scalar(select(Anime.uuid).where(Anime.id == ranked["Fy Third"]))
     assert (favourite["anime"], favourite["title"]) == (str(third), "Fy Third")
     assert (galaxy["sector"], galaxy["region"]) == ("Fy sector", "Fy region")
-    assert rec["Fy Third"]["hot"] is True
+    assert (rec["Fy Third"]["held"], rec["Fy Third"]["hot"]) == (True, ["airing", "soon"])
     assert rec["Fy Third"]["lines"][0] | {"multiplier": None} == {
         "concept": "watchlist", "family": "list", "multiplier": None, "timing": None, "priority": 1,
         "list_name": "Fy renamed", "listed_ago": 2,

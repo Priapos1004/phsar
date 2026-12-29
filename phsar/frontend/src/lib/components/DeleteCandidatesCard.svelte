@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { api, ApiError } from '#lib/api.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -14,27 +12,16 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Search from '@lucide/svelte/icons/search';
 	import TriangleExclamationPoint from '@lucide/svelte/icons/triangle-exclamation-point';
-	import { bumpCatalogueChanged, bumpCurationRefresh } from '#lib/stores/jobs.ts';
 	import { buildDetailHref } from '#lib/utils/navigation.ts';
 	import { formatMediaType, formatShortDate, resolveTitle } from '#lib/utils/formatString.ts';
 	import { userSettings } from '#lib/stores/userSettings.ts';
-	import type { DeleteBackfillResult, DeleteCandidateListItem } from '#lib/types/api.ts';
+	import type { DeleteCandidateListItem } from '#lib/types/api.ts';
 	import { confirmClick } from '#lib/utils/arm.svelte.ts';
+	import { CurationQueue } from '#lib/utils/curationQueue.svelte.ts';
 
 	let nameLanguage = $derived($userSettings?.name_language ?? 'english');
 
-	let candidates = $state<DeleteCandidateListItem[]>([]);
-	// `loading` flips off after the first fetch and stays off; subsequent
-	// fetches only toggle `refreshing`. That keeps the keyed each-block mounted
-	// across refreshes so Svelte diffs the list in place — no full unmount, no
-	// scroll jump. Same split as the merge and split cards.
-	let loading = $state(true);
-	let refreshing = $state(false);
-	let redetecting = $state(false);
-	let busy = $derived(loading || refreshing || redetecting);
-	let error = $state('');
-	let info = $state('');
-	let busyUuid = $state<string | null>(null);
+	const queue = new CurationQueue<DeleteCandidateListItem>('delete');
 	let confirmDismissUuid = $state<string | null>(null);
 
 	// Removal is the one action behind the username dialog rather than an
@@ -43,69 +30,11 @@
 	// restore itself, so the same gate.
 	let removeUuid = $state<string | null>(null);
 	let removeBlacklist = $state(false);
-	let removing = $state(false);
 	let removeError = $state('');
 
-	let removeTarget = $derived(candidates.find((c) => c.uuid === removeUuid) ?? null);
-
-	onMount(async () => {
-		await fetchCandidates();
-		loading = false;
-	});
-
-	async function refreshCandidates() {
-		// Manual user-initiated refresh — clear the stale re-detect summary so
-		// it doesn't outlive the run that produced it.
-		info = '';
-		await fetchCandidates();
-	}
-
-	async function fetchCandidates() {
-		refreshing = true;
-		error = '';
-		try {
-			candidates = await api.get<DeleteCandidateListItem[]>('/admin/delete-candidates');
-		} catch (err) {
-			error = err instanceof ApiError ? err.detail : 'Failed to load delete candidates';
-		} finally {
-			refreshing = false;
-		}
-	}
-
-	async function handleRedetect() {
-		redetecting = true;
-		error = '';
-		info = '';
-		try {
-			const result = await api.post<DeleteBackfillResult>('/admin/delete-candidates/backfill', {});
-			info =
-				result.inserted === 0
-					? 'No new candidates found.'
-					: `Flagged ${result.inserted} new candidate${result.inserted === 1 ? '' : 's'}.`;
-			await fetchCandidates();
-			if (result.inserted > 0) bumpCurationRefresh();
-		} catch (err) {
-			error = err instanceof ApiError ? err.detail : 'Failed to re-run detection';
-		} finally {
-			redetecting = false;
-		}
-	}
-
-	async function handleDismiss(uuid: string) {
-		busyUuid = uuid;
-		error = '';
-		info = '';
-		try {
-			await api.post('/admin/delete-candidates/dismiss', {}, { params: { uuid } });
-			confirmDismissUuid = null;
-			candidates = candidates.filter((c) => c.uuid !== uuid);
-			bumpCurationRefresh();
-		} catch (err) {
-			error = err instanceof ApiError ? err.detail : 'Failed to dismiss';
-		} finally {
-			busyUuid = null;
-		}
-	}
+	// Null once the row leaves the queue, deleted here or withdrawn elsewhere, which closes the dialog.
+	let removeTarget = $derived(queue.rows.find((c) => c.uuid === removeUuid) ?? null);
+	let removing = $derived(removeUuid !== null && queue.busyUuid === removeUuid);
 
 	function openRemove(c: DeleteCandidateListItem) {
 		removeUuid = c.uuid;
@@ -119,27 +48,12 @@
 	}
 
 	async function handleRemove(confirm: string) {
-		if (!removeUuid) return;
 		const uuid = removeUuid;
-		removing = true;
+		if (!uuid) return;
 		removeError = '';
-		try {
-			await api.post(
-				'/admin/delete-candidates/remove',
-				{ confirm, blacklist: removeBlacklist },
-				{ params: { uuid } },
-			);
-			removeUuid = null;
-			// Refetch rather than filtering locally: removing the last media of
-			// an anime deletes the anime, which can resolve sibling candidates.
-			await fetchCandidates();
-			bumpCurationRefresh();
-			bumpCatalogueChanged();
-		} catch (err) {
-			removeError = err instanceof ApiError ? err.detail : 'Failed to remove';
-		} finally {
-			removing = false;
-		}
+		const answer = await queue.decide(uuid, 'remove', { confirm, blacklist: removeBlacklist });
+		// The dialog can have been closed meanwhile, and opened for another row.
+		if (answer === null && removeUuid === uuid) removeError = queue.error;
 	}
 
 	/** Why the detector flagged this row, in the admin's terms. */
@@ -179,7 +93,7 @@
 	<Card.Header>
 		<div class="flex items-center justify-between">
 			<h2 class="text-lg font-semibold text-card-foreground">
-				Delete Candidates ({candidates.length})
+				Delete Candidates ({queue.rows.length})
 			</h2>
 			<div class="flex items-center gap-1">
 				<Tooltip text="Re-run low-signal detection across the catalog (useful after restoring a backup)">
@@ -188,11 +102,11 @@
 							{...props}
 							variant="ghost"
 							size="sm"
-							onclick={handleRedetect}
-							disabled={busy}
+							onclick={() => queue.redetect()}
+							disabled={queue.busy}
 							aria-label="Re-run delete detection"
 						>
-							<Search class="size-4 {redetecting ? 'animate-pulse' : ''}" />
+							<Search class="size-4 {queue.redetecting ? 'animate-pulse' : ''}" />
 						</Button>
 					{/snippet}
 				</Tooltip>
@@ -202,11 +116,11 @@
 							{...props}
 							variant="ghost"
 							size="sm"
-							onclick={refreshCandidates}
-							disabled={busy}
+							onclick={() => queue.load()}
+							disabled={queue.busy}
 							aria-label="Refresh"
 						>
-							<RefreshCw class="size-4 {refreshing ? 'animate-spin' : ''}" />
+							<RefreshCw class="size-4 {queue.refreshing ? 'animate-spin' : ''}" />
 						</Button>
 					{/snippet}
 				</Tooltip>
@@ -216,22 +130,22 @@
 			Entries MAL deleted upstream, and standalone entries that never gained MAL traction.
 			Nothing is removed automatically — a MAL outage would otherwise strip the catalog.
 		</p>
-		{#if info}
-			<p class="text-xs text-primary mt-1">{info}</p>
+		{#if queue.info}
+			<p class="text-xs text-primary mt-1">{queue.info}</p>
 		{/if}
 	</Card.Header>
 	<Card.Content>
-		{#if error}
-			<p class="text-destructive text-sm mb-3">{error}</p>
+		{#if queue.error}
+			<p class="text-destructive text-sm mb-3">{queue.error}</p>
 		{/if}
 
-		{#if loading}
+		{#if queue.loading}
 			<p class="text-muted-foreground text-sm">Loading…</p>
-		{:else if candidates.length === 0}
+		{:else if queue.rows.length === 0}
 			<p class="text-muted-foreground text-sm">No pending delete candidates.</p>
 		{:else}
 			<div class="space-y-3">
-				{#each candidates as c (c.uuid)}
+				{#each queue.rows as c (c.uuid)}
 					{@const userData = userDataLine(c)}
 					<div class="rounded-lg border bg-muted/30 px-4 py-3 space-y-3">
 						<div class="flex items-center gap-2 flex-wrap text-xs">
@@ -270,14 +184,14 @@
 									variant="secondary"
 									size="sm"
 									onclick={() => (confirmDismissUuid = null)}
-									disabled={busyUuid === c.uuid}>Cancel</Button
+									disabled={queue.busyUuid === c.uuid}>Cancel</Button
 								>
 								<Button
 									size="sm"
-									onclick={confirmClick(() => void handleDismiss(c.uuid))}
-									disabled={busyUuid === c.uuid}
+									onclick={confirmClick(() => void queue.decide(c.uuid, 'dismiss'))}
+									disabled={queue.busyUuid === c.uuid}
 								>
-									{busyUuid === c.uuid ? 'Keeping…' : 'Confirm keep'}
+									{queue.busyUuid === c.uuid ? 'Keeping…' : 'Confirm keep'}
 								</Button>
 							{:else}
 								<Tooltip text="Keep it — not a removal candidate">
@@ -311,15 +225,11 @@
 			</div>
 		{/if}
 
-		<!-- onResurfaced refreshes rather than re-detecting: `/backfill` runs the
-		     low-signal pass only, so resurfacing a `sweep_404` decision would report
-		     "No new candidates found" and read as a failure. Resurfacing clears the
-		     dismissal; what brings the row back is the next detection to reach it. -->
+		<!-- No onResurfaced: the backend re-detects as it deletes the decision, and the
+		     section's bump reloads the list. -->
 		<DismissedDecisionsSection
 			kind="delete"
-			listUrl="/admin/delete-candidates/dismissed"
-			basePath="/admin/delete-candidates"
-			onResurfaced={refreshCandidates}
+			basePath={queue.path}
 		>
 			{#snippet row(item: DeleteCandidateListItem)}
 				<div class="min-w-0">
@@ -336,9 +246,13 @@
 </Card.Root>
 
 <TypeToConfirmDialog
-	open={removeUuid !== null}
+	open={removeTarget !== null}
 	onOpenChange={(open) => {
-		if (!open) removeUuid = null;
+		if (!open) {
+			removeUuid = null;
+			// Already read in the dialog, so the card needn't repeat it.
+			if (removeError) queue.error = '';
+		}
 	}}
 	title="Delete from catalog"
 	action={removeBlacklist ? 'Delete + block' : 'Delete'}

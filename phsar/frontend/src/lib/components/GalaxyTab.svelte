@@ -391,7 +391,7 @@
 	<p class={cls.noticeCard}>The map has not been drawn yet. It appears after the first rebuild.</p>
 {:else}
 	<div class="space-y-3">
-		<div class="flex flex-wrap items-center gap-2">
+		<div class="relative flex flex-wrap items-center gap-2">
 			{#each COLOURS as c (c.value)}
 				{@const inert = personal(c.value) && isGuest}
 				{#if inert}
@@ -429,7 +429,10 @@
 				<SlidersHorizontal class="size-4" /> Filters
 				{#if filterCount}<span class={cls.countBadge}>{filterCount}</span>{/if}
 			</button>
-			<div class="relative max-sm:w-full sm:ml-auto sm:w-64">
+			<!-- The minimum moves it to a line of its own where Filters would leave too little to type
+			     in. Positioned from `sm` only: on a phone the suggestions take the whole row's width,
+			     so a title still fits. -->
+			<div class="min-w-48 max-sm:flex-1 sm:relative sm:ml-auto sm:w-64">
 				<Input
 					type="text"
 					role="combobox"

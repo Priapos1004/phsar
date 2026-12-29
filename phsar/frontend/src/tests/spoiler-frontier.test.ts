@@ -113,6 +113,15 @@ describe('computeVisibleMediaUuids', () => {
 		expect(visible.has('unknown')).toBe(false);
 	});
 
+	it('a year without a season sorts after the seasons of that year', () => {
+		const items = [
+			media('some-time-2021', 'main', 2021, null),
+			media('s1', 'main', 2020, 'Winter'),
+			media('s2', 'main', 2021, 'Fall'),
+		];
+		expect(computeVisibleMediaUuids(items, new Set(['s1']))).toEqual(new Set(['s1', 's2']));
+	});
+
 	it('alternative_version acts as anchor (Evangelion shape)', () => {
 		// TV (main) anchored on 1995, four Rebuild Movies as alt_versions.
 		// Each Rebuild gates the next; rating TV reveals Movie 1 but not

@@ -119,7 +119,7 @@
 		{
 			key: 'dynamic',
 			label: 'Dynamic (no rating)',
-			tooltip: 'Volatile fields excluding score / scored_by: episodes, airing_status, aired_to.',
+			tooltip: 'Volatile fields excluding score / scored_by: episodes, airing_status, aired_to, aired_to_year.',
 		},
 		{
 			key: 'rating',

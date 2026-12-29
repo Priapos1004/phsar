@@ -13,8 +13,10 @@ from app.models.media_studio import MediaStudio
 from app.models.merge_candidate import MergeCandidate, MergeCandidateStatus
 from app.models.studio import Studio
 from app.models.users import RoleType, Users
+from app.routers.admin import backups_router
 from app.schemas import admin_schema
-from app.services import recommender_audit
+from app.schemas.backup_schema import BackupSource
+from app.services import backup_service, recommender_audit
 from app.services.admin_stats_service import JOB_HEALTH_WINDOW_DAYS, _media_per_night
 from tests._helpers import media_kwargs
 from tests.routers.conftest import CRON_AUTH_HEADER
@@ -456,12 +458,13 @@ async def test_create_backup_with_label_carries_label_in_payload(
     assert job.payload == {"source": "manual", "label": "pre-migration"}
 
 
-@pytest.mark.asyncio
-async def test_create_backup_requires_admin(client, user_auth_headers):
-    """Regular users can't enqueue backups — same auth surface as
-    pre-async. The 403 here is what stops a regular user from
-    DoS'ing the worker queue with backup jobs."""
-    resp = await client.post(BACKUPS_URL, headers=user_auth_headers)
+@pytest.mark.parametrize(("method", "path"), [
+    (method, route.path) for route in backups_router.routes for method in sorted(route.methods)
+])
+async def test_every_backup_route_requires_admin(client, user_auth_headers, method, path):
+    """Walks the router, so a new route is covered: a dump holds every user's data. The check
+    comes before the route's own params, so none are sent."""
+    resp = await client.request(method, f"/admin{path}", headers=user_auth_headers)
     assert resp.status_code == 403
 
 
@@ -490,17 +493,28 @@ async def test_backup_auto_returns_202_with_job_uuid(
     assert job.requested_by_user_id is None
 
 
-@pytest.mark.asyncio
-async def test_backup_auto_requires_cron_token(cron_client):
-    """No bearer → 401. Wrong bearer → 401. Same fail-closed pattern
-    as schedule-sweep."""
-    resp = await cron_client.post(AUTO_BACKUP_URL)
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}, {"Authorization": "Bearer é".encode()}])
+async def test_backup_auto_requires_cron_token(cron_client, headers):
+    resp = await cron_client.post(AUTO_BACKUP_URL, headers=headers)
     assert resp.status_code == 401
 
-    resp = await cron_client.post(
-        AUTO_BACKUP_URL, headers={"Authorization": "Bearer wrong"},
+
+async def test_an_uploaded_dump_arrives_whole(client, admin_auth_headers, backup_dir):
+    """Only then does its content match the dump it was read from."""
+    dump = backup_dir / (await backup_service.create_backup(BackupSource.manual)).filename
+    resp = await client.post(
+        f"{BACKUPS_URL}/upload", files={"file": ("x.dump", dump.read_bytes())}, headers=admin_auth_headers,
     )
-    assert resp.status_code == 401
+    assert resp.status_code == 409, resp.text
+
+
+async def test_uploading_a_file_that_is_no_dump_is_refused(client, admin_auth_headers, backup_dir):
+    resp = await client.post(
+        f"{BACKUPS_URL}/upload", files={"file": ("x.dump", b"not a dump")}, headers=admin_auth_headers,
+    )
+    assert resp.status_code == 422, resp.text
+    assert "pg_restore" in resp.json()["detail"]
+    assert not list(backup_dir.iterdir())
 
 
 STATS_URL = "/admin/stats/overview"

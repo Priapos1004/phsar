@@ -31,8 +31,8 @@ aggregation that exists to be one query, or a write whose transaction boundary
 would break if a DAO owned it.
 
 **Seeders reach the model layer directly too**, outside `routers → services →
-DAOs`. They run at startup and are also invoked directly by a few routers and
-services, so treat them as a backfill layer that may reach the session, not as
+DAOs`. They run at startup and are also invoked directly by a router and
+by services, so treat them as a backfill layer that may reach the session, not as
 services with a different name. **A seeder does not own its transaction** — it
 leaves the commit to whoever called it, so that a caller can batch several into
 one. That is why a handler invoking one ends in a bare `db.commit()`.
@@ -83,6 +83,17 @@ when the callee genuinely handles it — `vector_embedding_service` takes
 payload `dict[str, Any]` so reads are `Any`; on a dict whose key is known to exist,
 index it, so a missing key is loud at the source rather than a `None` travelling on.
 
+## Every request value is bounded
+
+Text has a pattern and a maximum length, a number both ends, a list a maximum; an unbounded value
+can be one Postgres refuses, which ends in a 500. Build on the types in `common_schema.py`. Pinned by
+`test_every_input_has_a_limit`, which walks the inputs in the API docs, so a handler reading `Request`
+itself has to bound its own. A new limit also joins a table of refused values: beside that test, or
+`OUT_OF_BOUNDS_FILTERS` for a search filter's.
+
+`main.py` caps the body as a whole. A route that takes more sets its own `max_body_size` and reads the
+body in its handler; the backup upload in `routers/admin.py` says why.
+
 ## A constrained param type goes inside `Annotated`
 
 `query: SearchQuery = Query(default="")` silently drops the type's
@@ -90,6 +101,10 @@ index it, so a missing key is loud at the source rather than a `None` travelling
 string. Write `query: Annotated[SearchQuery, Query(...)] = ""`, or no `Query` at
 all. Pinned by `test_out_of_range_is_rejected`, whose `url` list a new search route
 joins.
+
+A model built from loose params inside a dependency refuses a value too late: its error is a 500,
+not a 422. So the search filters' model is the routes' query params itself
+(`Annotated[CatalogueSearchFilters, Query()]`), and a filter is declared once, with its bound, there.
 
 ## A row's id goes in the query
 
@@ -107,6 +122,26 @@ allowlist a new closed-set route joins.
 `onupdate` runs only through SQLAlchemy, so an `on_conflict_do_update` names the column in its
 `set_` and raw SQL sets it by hand. The recommender's catalogue cache keys on these stamps
 (`RecommendationDAO.catalogue_key`): a write that skips one can serve every user a stale catalogue.
+
+## A user's writes queue
+
+Code that writes a user's ratings, watchlist or lists, a row that goes with them (a note's vector,
+say, or the spoiler cache), or one that points at them (the history start, say), calls
+`UserDAO.lock` before it reads the user's rows it decides on, and builds its answer before the
+commit that releases it. Otherwise two writes at the same moment, from a double click, two tabs or a
+background pass, act on the same old read: one ends in a 500, or stores the older state over the
+newer one without an error. Deleting the account takes the lock too, then the ranking's state row.
+A pass over many users commits after each, so it never holds more than one user's lock.
+
+The lock raises when the user is gone, as the ranking's own (`RecommendationDAO.lock`) does. In a
+request that is the right 401; a pass over many users catches it and goes on.
+
+No lock is taken by a write while nobody else can write for the user, as at registration; by a boot
+backfill that only adds a missing row; by deleting media from the catalogue, whose cascade reaches
+many users' rows in one transaction; or by the stored recommendations, which each read checks
+against their inputs.
+
+Pinned by `test_concurrent_writes.py`, which a new such write joins.
 
 ## Exceptions
 

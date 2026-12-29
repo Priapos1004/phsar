@@ -64,6 +64,7 @@ def media_to_dict(media: Media) -> dict:
         "airing_status": media.airing_status,
         "aired_from": media.aired_from,
         "aired_to": media.aired_to,
+        "aired_to_year": media.aired_to_year,
         "duration": media.duration,
         "duration_seconds": media.duration_seconds,
         # A→Z: one media has no frequency to rank by. The same order as the ratings and

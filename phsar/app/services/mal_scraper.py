@@ -2,8 +2,9 @@ import asyncio
 import enum
 import logging
 import re
+import unicodedata
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime
 from time import monotonic
 from typing import TYPE_CHECKING, Any
@@ -187,30 +188,40 @@ def is_hentai(anime_info: dict) -> bool:
 
 
 def parse_mal_date(value: str | None) -> date | None:
-    """Parse a MAL v2 date (`YYYY`, `YYYY-MM`, or `YYYY-MM-DD`), padding a
-    missing month/day with `01`. None-safe, and None rather than an exception
-    on a malformed value so one bad record can't abort the scrape holding it.
-
-    Serves the wire form and the stored form both, because `_mal_date_to_iso`
-    normalizes to the same `YYYY-MM-DD` MAL sends. The season derivation reads
-    `.month` off it, which is why it returns the object rather than a string."""
+    """Parse a MAL v2 date, on the wire or as stored: `YYYY-MM-DD`, or `YYYY-MM` as
+    that month's 1st. None for a bare year (`_bare_year` reads it) and for a malformed
+    value, so one bad record can't abort the scrape holding it."""
     if not value:
         return None
     parts = value.split("-")
     try:
-        year = int(parts[0])
-        month = int(parts[1]) if len(parts) > 1 else 1
-        day = int(parts[2]) if len(parts) > 2 else 1
-        return date(year, month, day)
+        return date(int(parts[0]), int(parts[1]), int(parts[2]) if len(parts) > 2 else 1)
     except (ValueError, IndexError):
         return None
 
 
-def _mal_date_to_iso(value: str | None) -> str | None:
-    """Normalize a MAL v2 date to the `YYYY-MM-DD` the catalog stores. See
-    `docs/features/scraping.md` for what the `01` padding costs."""
-    d = parse_mal_date(value)
-    return d.isoformat() if d else None
+def _bare_year(value: str | None) -> int | None:
+    """The year of a MAL date that is nothing more, None for any other value. Only 1900 to 2199: a
+    year the table's checks refuse would abort the save."""
+    return int(value) if value and re.fullmatch(r"(19|20|21)\d\d", value) else None
+
+
+# The spaces, control and format characters. A bare `strip()` keeps the zero-width spaces and direction
+# marks MAL's text also starts or ends with.
+_EDGE_CHARS = "".join(
+    char for char in map(chr, range(0x10000)) if unicodedata.category(char) in {"Zs", "Zl", "Zp", "Cc", "Cf"}
+)
+
+
+def _trim(text: str | None) -> str | None:
+    """MAL's text without the spaces and invisible characters around it, None when nothing is left."""
+    return (text or "").strip(_EDGE_CHARS) or None
+
+
+def _trim_all(names: Iterable[str]) -> list[str]:
+    """The names trimmed, without blanks and repeats: a studio or genre named twice would link the
+    media to it twice, which the table refuses."""
+    return list(dict.fromkeys(filter(None, map(_trim, names))))
 
 
 def _normalize_cover_url(url: str | None) -> str | None:
@@ -260,6 +271,31 @@ def next_season(year: int, season: str) -> tuple[int, str]:
     if idx == len(_SEASON_ORDER) - 1:
         return year + 1, _SEASON_ORDER[0]
     return year, _SEASON_ORDER[idx + 1]
+
+
+def _season_of(premiere: date, end: date | None, media_type: str | None) -> tuple[int, str]:
+    """The season MAL would file a premiere under, for an entry it names none for: a TV show
+    that starts in a quarter's last month and runs past it belongs to the next one, everything
+    else to its own quarter. MAL documents no such rule; it is read off the seasons MAL does
+    send. An unknown end counts as running on."""
+    year, season = premiere.year, _month_to_season(premiere.month)
+    runs_past = end is None or (end.year, end.month) > (premiere.year, premiere.month)
+    if media_type == "TV" and premiere.month % 3 == 0 and runs_past:
+        return next_season(year, season)
+    return year, season
+
+
+def _premiere(anime: dict[str, Any], media_type: str | None) -> tuple[date | None, str | None, int | None]:
+    """An entry's premiere as far as MAL gives it: its date, season and year. The season is MAL's
+    own, else the one `_season_of` reads off the date, else none, as for a bare year."""
+    aired_from = parse_mal_date(anime.get("start_date"))
+    named = anime.get("start_season") or {}
+    if named.get("season") and named.get("year"):
+        return aired_from, catalog_season_name(named["season"]), int(named["year"])
+    if aired_from:
+        year, season = _season_of(aired_from, parse_mal_date(anime.get("end_date")), media_type)
+        return aired_from, catalog_season_name(season), year
+    return None, None, _bare_year(anime.get("start_date"))
 
 
 # Relation labels MAL applies to identity-breaking derivatives. `spin_off` is
@@ -435,20 +471,6 @@ class MalScraper:
         response.raise_for_status()
         return response.json()
 
-    @staticmethod
-    def __get_anime_season(anime: dict) -> tuple[str | None, int | None]:
-        start_season = anime.get("start_season") or {}
-        season = start_season.get("season")
-        year = start_season.get("year")
-        if season and year:
-            return catalog_season_name(season), int(year)
-
-        # Fallback when MAL omits start_season: derive from the premiere date.
-        premiere = parse_mal_date(anime.get("start_date"))
-        if not premiere:
-            return None, None
-        return catalog_season_name(_month_to_season(premiere.month)), premiere.year
-
     # MAL synopses commonly end with one or more credit tags
     # ("[Written by MAL Rewrite]", "[Source: AniDB]", "[Source: Anime News
     # Network]", sometimes stacked). They aren't part of the plot, hurt
@@ -465,25 +487,22 @@ class MalScraper:
     def _clean_synopsis(synopsis: str | None) -> str | None:
         if not synopsis:
             return synopsis
-        cleaned = synopsis
-        # Loop to peel stacked tags ("...\n\n[Source: A]\n\n[Written by MAL Rewrite]").
-        while True:
-            stripped = MalScraper._SYNOPSIS_CREDIT_TAG_RE.sub("", cleaned)
-            if stripped == cleaned:
-                break
-            cleaned = stripped
-        cleaned = cleaned.strip()
-        return cleaned or None
+        cleaned = _trim(synopsis)
+        # Loop to peel stacked tags ("...\n\n[Source: A]\n\n[Written by MAL Rewrite]"), trimming
+        # each time: an invisible character after a tag hides it from the pattern.
+        while cleaned and (peeled := _trim(MalScraper._SYNOPSIS_CREDIT_TAG_RE.sub("", cleaned))) != cleaned:
+            cleaned = peeled
+        return cleaned
 
     def extract_information(self, anime: dict[str, Any]) -> dict:
         alt_titles = anime.get("alternative_titles") or {}
-        genres = [genre["name"] for genre in anime.get("genres", [])]
-        anime_season_name, anime_season_year = MalScraper.__get_anime_season(anime)
         scored_by = anime.get("num_scoring_users") or 0
         media_type = anime.get("media_type")
         # Only the 6 insertable enum types translate; music/cm/pv pass through
         # (lowercase) for the skip-rule to filter; unknown → None.
         media_type = _MEDIA_TYPE_MAP.get(media_type, media_type) if media_type is not None else None
+        aired_from, anime_season_name, anime_season_year = _premiere(anime, media_type)
+        aired_to = parse_mal_date(anime.get("end_date"))
         # average_episode_duration is already seconds — no string parsing. MAL
         # provides no human duration string, so the display column is dropped
         # (the frontend renders from duration_seconds via formatDuration).
@@ -492,13 +511,13 @@ class MalScraper:
         return {
             "mal_id": anime_id,
             "mal_url": f"https://myanimelist.net/anime/{anime_id}" if anime_id else None,
-            "title": anime.get("title"),
-            "name_eng": alt_titles.get("en") or None,
-            "name_jap": alt_titles.get("ja") or None,
-            "other_names": alt_titles.get("synonyms") or [],
+            "title": _trim(anime.get("title")),
+            "name_eng": _trim(alt_titles.get("en")),
+            "name_jap": _trim(alt_titles.get("ja")),
+            "other_names": _trim_all(alt_titles.get("synonyms") or []),
             "media_type": media_type,
-            "genres": genres,
-            "studio": [studio["name"] for studio in anime.get("studios", [])],
+            "genres": _trim_all(genre["name"] for genre in anime.get("genres", [])),
+            "studio": _trim_all(studio["name"] for studio in anime.get("studios", [])),
             **{column: table.get(anime.get(key, "")) for column, (key, table) in _TRANSLATED_COLUMNS.items()},
             "description": MalScraper._clean_synopsis(anime.get("synopsis")),
             "cover_image": _normalize_cover_url((anime.get("main_picture") or {}).get("large")),
@@ -507,8 +526,9 @@ class MalScraper:
             "episodes": anime.get("num_episodes") or None,
             "anime_season_name": anime_season_name,
             "anime_season_year": anime_season_year,
-            "aired_from": _mal_date_to_iso(anime.get("start_date")),
-            "aired_to": _mal_date_to_iso(anime.get("end_date")),
+            "aired_from": aired_from.isoformat() if aired_from else None,
+            "aired_to": aired_to.isoformat() if aired_to else None,
+            "aired_to_year": _bare_year(anime.get("end_date")),
             "airing_status": _AIRING_STATUS_MAP.get(status, status) if (status := anime.get("status")) is not None else None,
             "duration": None,
             "duration_seconds": duration_seconds,
@@ -544,7 +564,7 @@ class MalScraper:
         franchise, and the main BFS propagates WALK across it natively.
 
         Stops at:
-          - `excluded_ids` (catalog members): main BFS surfaces as cross_link.
+          - `excluded_ids` (catalog or unwanted): main BFS surfaces as cross_link.
           - terminal nodes (no upward edges): added to `discovered`.
           - `_ANCHOR_DISCOVERY_MAX_HOPS`: frontier becomes fallback anchors
             so pathological data never produces zero output.
@@ -647,7 +667,7 @@ class MalScraper:
             entries = payload.get("data", []) or []
             for entry in entries:
                 node = entry.get("node") or {}
-                results.append({"mal_id": node.get("id"), "title": node.get("title")})
+                results.append({"mal_id": node.get("id"), "title": _trim(node.get("title"))})
             if not payload.get("paging", {}).get("next"):
                 break
             offset += limit
@@ -743,10 +763,10 @@ class MalScraper:
                 raise TransientUpstreamError(
                     f"q={title!r}: all {len(candidate_ids)} search hits returned empty detail",
                 )
-            # excluded_ids = pre-existing in catalog (frozen for the run);
+            # excluded_ids = in the catalog or unwanted (frozen for the run);
             # visited_ids = traversed in *this* run. Splitting them so we can
             # detect "BFS hit a media that already lives under a different anime
-            # in the catalog" — that's the relation_link merge-candidate signal.
+            # in the catalog": a cross-link, see `would_be_dropped_as_weak_anchor`.
             excluded_ids = frozenset(excluded_mal_ids)
 
         # Anchor discovery pre-pass: from each search root, walk structural-
@@ -782,8 +802,8 @@ class MalScraper:
         # ensures the TV-shaped chain root walks the franchise BEFORE any
         # side-story-shaped result iter does.
         def _search_result_tier_sort(payload: dict) -> tuple:
-            aired_from = _mal_date_to_iso(payload.get("start_date")) or ""
-            return (anchor_tier(payload.get("media_type")), aired_from)
+            # MAL's own text: a bare year sorts ahead of its dates, as the earliest it can be.
+            return (anchor_tier(payload.get("media_type")), payload.get("start_date") or "")
 
         results.sort(key=_search_result_tier_sort)
 
@@ -809,10 +829,8 @@ class MalScraper:
                     continue
 
                 if current_mal_id in excluded_ids:
-                    # Already in catalog. Crossings from the current graph into
-                    # a catalog member become relation_link merge-candidate
-                    # signals; the owning anime is resolved later in
-                    # save_service.
+                    # In the catalog or unwanted: only `search_mal_api` takes the
+                    # unwanted ids out of the cross-links.
                     if current_mal_id != mal_id:
                         cross_link_mal_ids.add(current_mal_id)
                     visited_ids.add(current_mal_id)
@@ -868,7 +886,6 @@ class MalScraper:
                     related_anime_graph[current_mal_id] = {
                         "mal_id": current_mal_id,
                         "title": anime_info["title"],
-                        "aired_from": anime_info["aired_from"],
                         "media_type": anime_info["media_type"],
                     }
 
@@ -924,16 +941,12 @@ class MalScraper:
                     logger.warning(f"Anime without media_type:\n{anime_info}")
                     unwanted_media.add((current_mal_id, anime_info["title"], "Unknown"))
 
-            # Roll back visited_ids claims for any graph that save_service
-            # would silently drop. Without this, a short-form franchise
-            # whose first season is a search root (Isekai Quartet S1 —
-            # 11-min TV with empty MAL relations) produces a 1-node
-            # weak-anchor graph that gets dropped, but its mal_ids stay
-            # claimed in visited_ids — the next root's BFS then skips
-            # those mal_ids and the franchise loses that season
-            # permanently. `would_be_dropped_as_weak_anchor` mirrors
-            # search_service's actual skip predicate so the two sites
-            # can't drift.
+            # Drop a graph with a weak anchor and no single cross-link, and roll
+            # back its visited_ids claims. Without the rollback, a short-form
+            # franchise whose first season is a search root (Isekai Quartet S1 —
+            # 11-min TV with empty MAL relations) produces a 1-node weak-anchor
+            # graph whose mal_ids stay claimed — the next root's BFS then skips
+            # those mal_ids and the franchise loses that season permanently.
             if related_anime_graph:
                 check_nodes = build_classifier_nodes(related_anime_graph, all_info)
                 _, check_anchor = classify_anime_relations(check_nodes, edges)
@@ -949,11 +962,9 @@ class MalScraper:
                     continue
 
             if related_anime_graph:
+                # Undated last.
                 sorted_graph = dict(
-                    sorted(
-                        related_anime_graph.items(),
-                        key=lambda item: (item[1]["aired_from"] is None, item[1]["aired_from"]),
-                    )
+                    sorted(related_anime_graph.items(), key=lambda item: check_nodes[item[0]]["aired_from"] or "9999")
                 )
                 # Persist edges UNFILTERED, including targets outside
                 # this anime's graph. When the same media later sits

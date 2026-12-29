@@ -81,15 +81,17 @@ export function listLines(entries: ListedEntry[], withPriority: boolean): ListLi
 	}));
 }
 
-/** "Added Mar 4, 2026", or "First added …" over several entries, which date from their earliest. */
-export function addedLabel(iso: string, several: boolean): string {
-	return `${several ? 'First added' : 'Added'} ${formatShortDate(iso)}`;
-}
-
-/** The added line over a set of entries; ISO timestamps compare as strings. */
+/** "Added Mar 4, 2026", or "First added …" over entries added on several days, dated from
+ *  their earliest. Days as the viewer reads them: entries added on one day read as one add.
+ *  ISO timestamps compare as strings. */
 export function entriesAddedLabel(entries: ListedEntry[]): string {
-	const earliest = entries.reduce((min, e) => (e.added_at < min ? e.added_at : min), entries[0].added_at);
-	return addedLabel(earliest, entries.length > 1);
+	let [earliest, latest] = [entries[0].added_at, entries[0].added_at];
+	for (const { added_at } of entries) {
+		if (added_at < earliest) earliest = added_at;
+		if (added_at > latest) latest = added_at;
+	}
+	const first = formatShortDate(earliest);
+	return `${first === formatShortDate(latest) ? 'Added' : 'First added'} ${first}`;
 }
 
 // A `background` value for a set of tag colors: a single solid color, or — for an anime

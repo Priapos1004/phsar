@@ -53,7 +53,7 @@
 							<div class="flex-1 h-2 rounded-full bg-muted/40 overflow-hidden">
 								<div class="h-full" style="width: {percentOf(row.count, watch.offered)}%; background: {row.colour}"></div>
 							</div>
-							<div class="w-8 shrink-0 text-right tabular-nums text-card-foreground font-medium">{row.count}</div>
+							<div class="min-w-8 shrink-0 text-right tabular-nums text-card-foreground font-medium">{row.count}</div>
 						</div>
 					{/each}
 				</div>

@@ -31,7 +31,8 @@ def alembic_config() -> Config:
 
 
 def migration_module(revision: str):
-    """A migration's module, for the SQL it runs."""
+    """A migration's module, for the SQL it runs. A test runs that SQL against today's schema, so
+    a later migration that renames or retypes a column it reads breaks the test."""
     return ScriptDirectory.from_config(alembic_config()).get_revision(revision).module
 
 

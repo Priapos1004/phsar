@@ -9,15 +9,15 @@ franchises.
 `services/merge_detection_service.py`, `services/merge_candidate_service.py`,
 `services/split_candidate_service.py` (admin queues).
 
-Three passes run at three sites: on scrape, on merge (over the consolidated set),
-and in the relation backfiller (per catalogue row).
+When pass 3 runs is in [curation](curation.md#the-shared-lifecycle).
 
 ## Pass 1 — capture
 
 The BFS records relation **edges** without classifying them (see
 [scraping](scraping.md)). Edges persist unfiltered in the `media_relation_edges`
 sidecar, including targets outside the local catalogue, so a bridge edge activates
-later when the other side arrives.
+later when the other side arrives. MAL may store a link on one end only, so a reader
+checks both media's edges.
 
 `alternative_setting`, `character` and `adaptation` are dropped before capture.
 `alternative_setting` is MAL's explicit "different story, shared themes" — folding
@@ -33,8 +33,8 @@ relabels recaps.
 
 Relation types: `Main`, `Summary`, `SideStory`, `AlternativeVersion`.
 
-**Anchor choice**: substance gate, then tier (TV > ONA > Movie > other), then oldest
-`aired_from`.
+**Anchor choice**: substance gate, then tier (TV > ONA > Movie > other), then the
+oldest premiere (`Media.premiere_day`, so a first season with only a year keeps its place).
 
 ### The substance gate
 
@@ -105,9 +105,10 @@ sibling franchises — a long-running detective franchise's movies trip the
 disjoint-cluster detector through sequel chains between the movies themselves.
 Clusters with TV-tier members are unaffected.
 
-Detection is **skipped when the anchor itself fails the substance gate**: with no
+A scrape **skips detection when the anchor itself fails the substance gate**: with no
 meaningful main chain, any substance-passing sub-chain would be a false positive.
-Real contamination re-detects when a strong-anchor sibling lands.
+Real contamination re-detects when a strong-anchor sibling lands. Detection over an anime
+already stored has no such gate.
 
 ## Merge detection
 
@@ -136,15 +137,15 @@ cross-anime edges. The allowlist is shared with the classifier's alt-chain edge
 set, since both ask "does MAL say these belong together?". Extend with care.
 
 `detect_merge_candidates` runs the title signals itself via `_flag_if_similar`,
-and takes the relation-link signal as `cross_link_pairs` computed outside it by
-`find_cross_anime_relation_pairs`. Scopes differ per call site: on save, the new
-anime; on sweep, the cross-link query widens to every sidecar-touched anime —
-a refresh alone rewrites sidecars and can surface a fresh pair — while detection
-stays on the narrower probe-attached set. Callers that pass no `cross_link_pairs`
-(the post-merge and post-split re-runs) get title signals only; backfill is the
-mirror case, running its own whole-catalogue `_flag_if_similar` pass and then
-calling `detect_merge_candidates` with an empty `new_anime_ids`, which makes that
-call relation-link only.
+and looks the relation links up through `find_cross_anime_relation_pairs`, both for
+the anime it is given: the new ones on save, the survivor after a merge, the
+split-off ones after a split. A caller whose two scopes differ passes its own
+`cross_link_pairs` instead. On sweep, the cross-link query widens to every
+sidecar-touched anime — a refresh alone rewrites sidecars and can surface a fresh
+pair — while detection stays on the narrower probe-attached set. Backfill runs its
+own whole-catalogue `_flag_if_similar` pass and then calls
+`detect_merge_candidates` with an empty `new_anime_ids`, which makes that call
+relation-link only.
 
 A `seen_pairs` pre-fetch short-circuits already-flagged and admin-resolved pairs
 before any signal is computed — the pair-shaped instance of the skip-set every
@@ -159,11 +160,16 @@ shares it. What is specific to these two:
 Each pending merge candidate carries `pending_reclassifications` — the per-media
 changes that *would* land (substance-gate demotions, alt-version labels, anchor
 flips), so the admin sees the consequence before clicking merge rather than after.
+`following_split` beside it is the split candidate the merge would raise: every disjoint
+franchise of the joined graph. Whether one is raised depends on the side kept, since a side
+that already had this very split [keeps that decision](curation.md#the-shared-lifecycle).
 
 **Merge** re-parents B's media onto A, deletes B, reclassifies the
 consolidated set, re-runs detection against the survivor, and recomputes the
 spoiler cache. The delete is explicit; the cascade on
-`merge_candidates.anime_b_id` is what clears the candidate rows pointing at B.
+`merge_candidates.anime_b_id` is what clears the candidate rows pointing at B. That
+takes a dismissed B–C along, so the pair can come back as A–C: a new question, since
+A–C can be the merge a split depends on.
 `keep_uuid` swaps which side survives — the DB invariant
 `anime_a_id < anime_b_id` is unchanged, A/B is presentation only. A shared
 `Media.mal_id` between the two sides **fails loud**: a global unique violation
@@ -174,6 +180,17 @@ needs a human.
 per cluster, re-parents media by FK assignment, expires the source's cached
 collection, reclassifies both sides, then re-runs split *and* merge detection on
 the results — a freshly-split franchise may match an existing parallel row.
+
+Both end by updating the [delete queue](curation.md#the-delete-queue).
+
+**A merge can be the way to a split.** When one season of a spin-off sits in its parent's
+row and the rest have a row of their own, no split can come up: the parent's row holds too
+little of the series, and the other row holds nothing else. Merging the two brings the
+seasons together, and the split it raises moves them out as one series. Dismissing the pair
+instead leaves that season stranded, since [a dismissal is
+sticky](curation.md#the-shared-lifecycle). After the split, the halves can come back as a merge
+candidate, by similar titles or where MAL calls an entry of one an `alternative_version` of the
+other's.
 
 **Rating safety**: media UUIDs are stable across re-parenting, so every
 `Ratings.media_id` stays attached to the same media. Only the anime aggregation

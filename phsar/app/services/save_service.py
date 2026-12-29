@@ -9,14 +9,12 @@ from app.models.anime_freshness import AnimeFreshness
 from app.schemas.search_schema import SearchResultDB
 from app.services.anime_search_service import anime_title_texts
 from app.services.anime_service import create_anime_from_media
+from app.services.delete_candidate_service import detect_low_signal_candidates
 from app.services.media_service import (
     media_unconnected_from_info,
     persist_media_with_links,
 )
-from app.services.merge_detection_service import (
-    detect_merge_candidates,
-    find_cross_anime_relation_pairs,
-)
+from app.services.merge_detection_service import detect_merge_candidates
 from app.services.progress_reporter import ProgressReporter
 from app.services.relation_classifier import outgoing_edges
 from app.services.spoiler_service import refresh_spoiler_cache_for_anime_ids
@@ -34,10 +32,6 @@ async def save_search_results(
     saved_media_count = 0
     new_anime_ids: list[int] = []
     for result in search_results:
-        if not result.unconnected_media_list:
-            continue  # Nothing to save if no media in result
-
-        # Pick the first media item to create Anime from
         anime_as_media_in = result.unconnected_media_list[0]
         anime = await create_anime_from_media(db, anime_as_media_in)
         # Every catalog row born with its freshness sidecar so the nightly
@@ -91,17 +85,14 @@ async def save_search_results(
     # something goes wrong; either both land or neither. relation_link pairs
     # come from the sidecars written above in this transaction.
     if new_anime_ids:
-        cross_link_pairs = await find_cross_anime_relation_pairs(
-            db, scope_anime_ids=new_anime_ids,
-        )
-        await detect_merge_candidates(db, new_anime_ids, cross_link_pairs)
+        await detect_merge_candidates(db, new_anime_ids)
+        await detect_low_signal_candidates(db)
 
     await db.commit()
 
     if new_anime_ids:
         # Existing users' spoiler caches need a recompute against the new
-        # media set; otherwise spoiler_level=hide filters the new animes out
-        # until the next backend restart triggers backfill_spoiler_visibility.
+        # media set; otherwise spoiler_level=hide keeps the new animes hidden.
         # Scoped to the anime created this call (this path only creates new
         # anime; attach-to-existing is a separate function).
         await refresh_spoiler_cache_for_anime_ids(db, new_anime_ids)

@@ -3,8 +3,6 @@
 Tests compute_visible_media() — a pure function with no DB dependency.
 """
 
-from uuid import uuid4
-
 import pytest
 
 from app.services.spoiler_service import _MediaEntry, compute_visible_media
@@ -14,7 +12,6 @@ pytestmark = pytest.mark.nodb
 
 def _entry(
     id: int,
-    anime_id: int = 1,
     relation_type: str = "main",
     season_year: int | None = None,
     season_name: str | None = None,
@@ -23,8 +20,6 @@ def _entry(
     """Helper to create a _MediaEntry with defaults."""
     return _MediaEntry(
         id=id,
-        uuid=uuid4(),
-        anime_id=anime_id,
         relation_type=relation_type,
         season_year=season_year,
         season_name=season_name,
@@ -33,11 +28,8 @@ def _entry(
 
 
 def _group(*entries: _MediaEntry) -> dict[int, list[_MediaEntry]]:
-    """Group entries by anime_id."""
-    groups: dict[int, list[_MediaEntry]] = {}
-    for e in entries:
-        groups.setdefault(e.anime_id, []).append(e)
-    return groups
+    """The entries as one anime's."""
+    return {1: list(entries)}
 
 
 def test_no_ratings_first_main_visible():
@@ -119,16 +111,16 @@ def test_single_media_anime_rated():
 def test_multiple_anime_independent():
     """Multiple anime are computed independently."""
     # Anime 1: S1 rated, S2 is frontier
-    a1_s1 = _entry(1, anime_id=1, season_year=2020)
-    a1_s2 = _entry(2, anime_id=1, season_year=2021)
-    a1_s3 = _entry(3, anime_id=1, season_year=2022)
+    a1_s1 = _entry(1, season_year=2020)
+    a1_s2 = _entry(2, season_year=2021)
+    a1_s3 = _entry(3, season_year=2022)
 
     # Anime 2: no ratings, first main visible
-    a2_s1 = _entry(4, anime_id=2, season_year=2020)
-    a2_s2 = _entry(5, anime_id=2, season_year=2021)
+    a2_s1 = _entry(4, season_year=2020)
+    a2_s2 = _entry(5, season_year=2021)
 
     visible = compute_visible_media(
-        _group(a1_s1, a1_s2, a1_s3, a2_s1, a2_s2),
+        {1: [a1_s1, a1_s2, a1_s3], 2: [a2_s1, a2_s2]},
         rated_media_ids={1},
     )
     assert visible == {1, 2, 4}  # anime1: S1+S2; anime2: S1 only

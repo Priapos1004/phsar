@@ -73,8 +73,6 @@
     let role = $derived(getUserRole());
     let isRestricted = $derived(role === 'restricted_user');
 
-    const prefRow = `flex items-center justify-between gap-4 ${cls.stackOnPhone}`;
-
     function isSelectedTheme(storedKey: string, themeKey: string): boolean {
         if (isValidTheme(storedKey)) return storedKey === themeKey;
         return themeKey === 'default';
@@ -129,7 +127,7 @@
             </Card.Header>
             <Card.Content class="space-y-5">
                 <!-- Name Language -->
-                <div class={prefRow}>
+                <div class={cls.settingRow}>
                     <Label>Name Language</Label>
                     <Select.Root
                         type="single"
@@ -150,7 +148,7 @@
                 <Separator />
 
                 <!-- Default Search View -->
-                <div class={prefRow}>
+                <div class={cls.settingRow}>
                     <div class="flex items-center gap-1.5">
                         <Label>Default Search View</Label>
                         <InfoTip
@@ -180,7 +178,7 @@
                 <Separator />
 
                 <!-- Rating Step — disabled for guests (they can't rate) -->
-                <div class={prefRow}>
+                <div class={cls.settingRow}>
                     <div>
                         <Label>Rating Step</Label>
                         <p class="text-xs text-muted-foreground mt-0.5">
@@ -212,7 +210,7 @@
                 <!-- Spoiler Level — pinned off + disabled for guests: they
                      can't rate, so a frontier would freeze at episode 1 of
                      every anime and "hide" would blank the catalogue. -->
-                <div class={prefRow}>
+                <div class={cls.settingRow}>
                     <div>
                         <div class="flex items-center gap-1.5">
                             <Label>Spoiler Protection</Label>

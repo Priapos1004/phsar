@@ -5,7 +5,7 @@ import io
 import json
 import math
 import typing
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -40,13 +40,17 @@ def _key(season, year):
 
 
 def _media(media_id, anime_id, *, main=True, episodes=12, duration=1440, year=2024, season="Winter",
-           unaired=False, airing=False, aired_from=None, aired_to=None):
+           unaired=False, airing=False, aired_from=None, premiere_day=None, aired_to=None, ended_in=None, awaited=None):
+    """Without a date, a media ended in `ended_in`, else in its `year`, as `FINISHED_IN` reads it."""
+    finished_on = aired_to or aired_from
     return rc.MediaRow(
         media_id=media_id, anime_id=anime_id, mal_id=media_id, main=main, media_type="TV",
         episodes=episodes, duration_seconds=duration,
         total_watch_time=episodes * duration if episodes and duration else None,
         season_year=year, season_name=season, season_key=_key(season, year),
-        aired_from=aired_from, aired_to=aired_to, unaired=unaired, airing=airing,
+        premiere_day=premiere_day or aired_from, aired_to=aired_to, finished_on=finished_on,
+        finished_in=None if finished_on else ended_in or year, unaired=unaired, airing=airing,
+        awaited=main if awaited is None else awaited,
     )
 
 
@@ -262,11 +266,12 @@ def test_a_standalone_media_is_a_commitment_of_its_own():
 # --- Readiness ----------------------------------------------------------------------------------------
 
 def test_the_hot_setting_leaves_out_hot_anime_and_waiting_ones_never_show():
-    """Off, anything the watchlist would call Hot goes to the hot tier: an airing season even in
-    its finale week, or, read off the whole main story of an unlisted anime, a season due
-    next season. A listed rewatch whose sequel has not landed is Waiting, and never shown."""
+    """Under None, anything the watchlist would call Hot goes to the hot tier: an airing season
+    even in its finale week, or, read off the whole main story of an unlisted anime, a season due
+    next season. A listed rewatch whose sequel has not landed is Waiting, and never shown. What
+    reads hot, and why and when it ends, is the same whatever the level."""
     media = [
-        _media(10, 1, airing=True, aired_from=date(2026, 7, 13)),
+        _media(10, 1, airing=True, aired_from=date(2026, 7, 13), aired_to=date(2026, 10, 4)),
         _media(20, 2), _media(21, 2, unaired=True, year=2026, season="Fall"),
         _media(30, 3, aired_to=date(2026, 3, 20)),
         _media(40, 4), _media(41, 4, unaired=True, year=2028, season="Winter"),
@@ -274,19 +279,93 @@ def test_the_hot_setting_leaves_out_hot_anime_and_waiting_ones_never_show():
     cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4)], media)
     rewatch = [rc.ListingRow(40, 1, T0 - DAY, None), rc.ListingRow(41, 1, T0 - DAY, None)]
     led = _ledger(cat, [_rating(40, T0 - 30 * DAY)], rewatch)
-    assert {t.anime_id for t in rc.rank(cat, led, T0, hot=False).tiles if not t.hot} == {3}
+    assert {t.anime_id for t in rc.rank(cat, led, T0, level="none").tiles if not t.held} == {3}
     assert {t.anime_id for t in rc.rank(cat, led, T0).tiles} == {1, 2, 3}
-    assert rc.rank(cat, led, T0).hot_anime == rc.rank(cat, led, T0, hot=False).hot_anime == {1, 2}
+    hot, none = rc.rank(cat, led, T0).hot_anime, rc.rank(cat, led, T0, level="none").hot_anime
+    assert {a: r for a, (r, _) in hot.items()} == {a: r for a, (r, _) in none.items()} == {1: ("airing",), 2: ("soon",)}
+    assert hot[1][1] == none[1][1] == rc._day(T0) + 3 and hot[2][1] == math.inf  # nothing of anime 2 airs
 
 
 def test_a_listed_unaired_sequel_leaves_the_aired_season_a_candidate():
     """With only an unannounced sequel listed, the list commits to nothing yet, so the verdict
-    reads the main story like an unlisted anime's: the aired season left is ready, not
+    reads the awaited story like an unlisted anime's: the aired season left is ready, not
     Waiting on the sequel."""
     media = [_media(10, 1, year=2020), _media(11, 1, year=2021), _media(12, 1, unaired=True, year=None, season=None)]
     cat = _catalogue([_star(1, [0.0])], media)
     led = _ledger(cat, [_rating(10, T0 - 30 * DAY)], [rc.ListingRow(12, 1, T0 - DAY, None)])
     assert [t.anime_id for t in rc.rank(cat, led, T0).tiles] == [1]
+
+
+def test_an_unstarted_retelling_is_in_the_story_only_once_listed():
+    """An airing show with a remake due next season is hot for airing alone, so the level that
+    leaves a due season out still takes it. The user listing the remake makes it a season they
+    wait for, though a list with nothing aired is read over the awaited story. The second anime, a
+    sequel due, shows the level holds a due season back."""
+    media = [
+        _media(10, 1, year=2020), _media(11, 1, airing=True, aired_from=date(2026, 7, 1)),
+        _media(12, 1, unaired=True, year=2027, awaited=False),
+        _media(20, 2), _media(21, 2, unaired=True, year=2027),
+    ]
+    cat = _catalogue([_star(1, [0.0]), _star(2, [1.0])], media)
+
+    def read(listing):
+        return {t.anime_id: (t.hot, t.held) for t in rc.rank(cat, _ledger(cat, [], listing), T0, level="airing").tiles}
+
+    assert read([]) == {1: (("airing",), False), 2: (("soon",), True)}
+    assert read([rc.ListingRow(12, 1, T0 - DAY, None)])[1] == (("airing", "soon"), True)
+
+
+@pytest.mark.parametrize("awaited", [True, False], ids=["sequel", "remake"])
+def test_a_premiere_date_passed_while_unaired_starts_nothing(awaited):
+    """MAL can list an entry as not yet aired past its date. It is nothing to watch yet: whoever
+    finished the rest is offered nothing, listing it alone plans nothing, and picking the anime
+    fresh doesn't commit to it."""
+    media = [_media(10, 1, year=2020), _media(11, 1, unaired=True, year=2026, aired_from=date(2026, 9, 1), awaited=awaited)]
+    cat = _catalogue([_star(1, [0.0])], media)
+    assert rc.rank(cat, _ledger(cat, [_rating(10, T0 - 30 * DAY)]), T0).tiles == []
+    assert not rc.state(cat, T0, *NO_RATINGS, np.array([cat.position_of[11]])).planned[0]
+    assert rc.state(cat, T0, *NO_RATINGS).hours[0] == cat.hours[cat.position_of[10]]
+
+
+def test_each_hot_level_admits_a_subset_of_the_one_before():
+    """Over anime ending 1, 3, 7 and 8 days after T0, each on a window's edge, one whose end date
+    passed while it still reads airing, one airing undated, one with a season due next season and
+    one ready, each level ranks exactly its set with the rest and holds the others back."""
+    airing = {"airing": True, "aired_from": date(2026, 7, 1)}
+    ending = {1: 1, 2: 3, 7: 7, 8: 8}  # anime → days after T0
+    media = [
+        *(_media(10 * a, a, aired_to=date(2026, 10, 1) + timedelta(days=k), **airing) for a, k in ending.items()),
+        _media(30, 3, aired_to=date(2026, 9, 28), **airing), _media(40, 4, **airing),
+        _media(50, 5), _media(51, 5, unaired=True, year=2026, season="Fall"), _media(60, 6),
+    ]
+    cat = _catalogue([_star(a, [float(a)]) for a in range(1, 9)], media)
+    led = _ledger(cat, [])
+    admitted = {
+        "all": set(range(1, 9)), "airing": {1, 2, 3, 4, 6, 7, 8}, "finale_7_days": {1, 2, 3, 6, 7},
+        "finale_3_days": {1, 2, 3, 6}, "finale_1_day": {1, 3, 6}, "none": {6},
+    }
+    assert {level: {t.anime_id for t in rc.rank(cat, led, T0, level=level).tiles if not t.held} for level in admitted} == admitted
+
+
+def test_the_hold_names_what_holds_an_anime_hot():
+    """Readiness reads hot where `_hold` finds a blocker, and the blockers say why: a season
+    airing, one due next season, both, or the franchise's airing main story alone, which a
+    standalone selection is never held by."""
+    key = rc.next_season_key(T0)
+    aired, airing = rc.ReadyItem(True, "aired", None, None, 3600), rc.ReadyItem(True, "airing", None, None, 3600)
+    soon = rc.ReadyItem(True, "unaired", key, None, None)
+
+    def held(items, franchise_airing=False, upcoming=None):
+        blockers, _ = rc._hold(items, franchise_airing, upcoming, key)
+        return None if blockers is None else (blockers.reasons, blockers.airing, blockers.franchise)
+
+    assert held([aired]) is None
+    assert held([aired, airing]) == (("airing",), (1,), False)
+    assert held([aired, soon]) == (("soon",), (), False)
+    assert held([airing, soon]) == (("airing", "soon"), (0,), False)
+    assert held([aired], franchise_airing=True) == (("airing",), (), True)
+    assert held([aired], upcoming=key) == (("soon",), (), False)
+    assert held([rc.ReadyItem(True, "aired", None, None, rc.STANDALONE_SECONDS)], franchise_airing=True) is None
 
 
 def test_a_hot_anime_with_nothing_to_start_now_waits():
@@ -298,19 +377,29 @@ def test_a_hot_anime_with_nothing_to_start_now_waits():
     listing = [rc.ListingRow(10, 1, T0 - DAY, None), rc.ListingRow(11, 1, T0 - DAY, None)]
     led = _ledger(cat, [_rating(10, T0 - 30 * DAY)], listing)
     items = [cat.ready[cat.position_of[m]]._replace(watch_status=s) for m, s in ((10, "completed"), (11, None))]
-    assert rc.readiness(items, False, None, rc.next_season_key(T0)) == "hot"
+    assert rc.readiness(items, False, None, rc.next_season_key(T0))[0] == "hot"
     assert rc.rank(cat, led, T0).tiles == []
 
 
 def test_the_franchise_signals_reach_the_verdict():
     """A listed season is Hot when the franchise has an unlisted season airing — the signal
-    the watchlist's own query computes, dropped seasons already excused."""
-    cat = _catalogue([_star(1, [0.0])], [_media(10, 1), _media(11, 1, year=2026, airing=True)])
+    the watchlist's own query computes, dropped seasons already excused — and that season's
+    finale is the one the finale levels read."""
+    airing_season = _media(11, 1, year=2026, airing=True, aired_from=date(2026, 7, 1), aired_to=date(2026, 10, 4))
+    cat = _catalogue([_star(1, [0.0])], [_media(10, 1), airing_season])
     listing = [rc.ListingRow(10, 1, T0 - DAY, None)]
     airing = _ledger(cat, [], listing, franchise={1: (True, None)})
     quiet = _ledger(cat, [], listing, franchise={1: (False, None)})
-    assert [t.hot for t in rc.rank(cat, airing, T0, hot=False).tiles] == [True]
-    assert [t.hot for t in rc.rank(cat, quiet, T0, hot=False).tiles] == [False]
+    assert [(t.held, t.hot) for t in rc.rank(cat, airing, T0, level="none").tiles] == [(True, ("airing",))]
+    assert [(t.held, t.hot) for t in rc.rank(cat, quiet, T0, level="none").tiles] == [(False, ())]
+    assert rc.rank(cat, airing, T0).hot_anime == {1: (("airing",), rc._day(T0) + 3)}
+    # A second airing season, undated: the latest finale is unknown, unless the user dropped it.
+    undated = _media(12, 1, year=2026, airing=True, aired_from=date(2026, 7, 1))
+    cat = _catalogue([_star(1, [0.0])], [_media(10, 1), airing_season, undated])
+    both = _ledger(cat, [], listing, franchise={1: (True, None)})
+    dropped = _ledger(cat, [_rating(12, T0 - DAY, "dropped")], listing, franchise={1: (True, None)})
+    assert rc.rank(cat, both, T0).hot_anime[1][1] == math.inf
+    assert rc.rank(cat, dropped, T0).hot_anime[1][1] == rc._day(T0) + 3
 
 
 _CASES = json.loads(
@@ -335,7 +424,7 @@ def test_the_verdict_matches_the_watchlists(case):
             watch_status=o["watch_status"], total_watch_time=o["total_watch_time"],
         ))
     upcoming = _key(*case["franchise_upcoming"]) if case.get("franchise_upcoming") else None
-    verdict = rc.readiness(items, case.get("franchise_airing", False), upcoming, rc.next_season_key(_NOW))
+    verdict, _ = rc.readiness(items, case.get("franchise_airing", False), upcoming, rc.next_season_key(_NOW))
     assert verdict == case["expected"]
 
 
@@ -344,25 +433,44 @@ def test_next_season_rolls_fall_into_winter():
 
 
 @pytest.mark.parametrize(("media", "days"), [
-    # Airing, the finale weeks ahead: out of the clock's reach, apart from what just finished.
-    ({"airing": True, "aired_from": date(2026, 9, 20), "episodes": 12}, "airing"),
-    # Airing with no end date and no episode count: still airing.
-    ({"airing": True, "aired_from": date(2026, 9, 20), "episodes": None}, "airing"),
-    # A week per episode puts its finale four days ahead: within the week it reads on the clock.
-    ({"airing": True, "aired_from": date(2026, 7, 20), "episodes": 12}, -4),
+    # Airing without MAL's end date: undated, though a week per episode would put its finale four
+    # days ahead.
+    ({"airing": True, "aired_from": date(2026, 7, 20), "episodes": 12}, "airing"),
+    # MAL's end date weeks ahead: out of the clock's reach.
+    ({"airing": True, "aired_from": date(2026, 9, 20), "aired_to": date(2026, 10, 20)}, "airing"),
+    # Four days ahead: on the clock, read as finale day (`_finale_fade` weighs the days before).
+    ({"airing": True, "aired_from": date(2026, 7, 20), "aired_to": date(2026, 10, 5)}, 0),
+    # MAL's end date passed while its status still reads airing: dated all the same.
+    ({"airing": True, "aired_from": date(2026, 7, 20), "aired_to": date(2026, 9, 25)}, 6),
     # Finished ten days ago.
     ({"aired_to": date(2026, 9, 21)}, 10),
     # No dates at all.
     ({}, "unknown"),
 ])
 def test_freshness_runs_from_the_finale_not_the_start(media, days):
-    """The finale clock is log(days since + 8); a finale weeks ahead, or none at all, is off it."""
+    """The finale clock is log(days since + 8), a finale within the week ahead at finale day; one
+    further ahead, or none at all, is off it."""
     cat = _catalogue([_star(1, [0.0])], [_media(10, 1, **media)])
     finale = rc.state(cat, T0, *NO_RATINGS).finale
     u = rc._finale_u(finale, T0)
     assert math.isnan(u[0]) != isinstance(days, int)
     if isinstance(days, int):
         assert u[0] == pytest.approx(math.log(days + 8))
+
+
+@pytest.mark.parametrize(("parts", "finale"), [
+    ([{"aired_to": date(2013, 11, 23)}, {"year": 2016}], None),
+    # Started first, ended last.
+    ([{"year": 1995, "ended_in": 2002}, {"aired_to": date(1998, 7, 1)}], None),
+    ([{"year": 2010}, {"aired_to": date(2013, 11, 23)}], date(2013, 11, 23)),
+    # A date wins within its year, January 1st included, and over a part without even a year.
+    ([{"aired_to": date(2013, 1, 1)}, {"year": 2013}], date(2013, 1, 1)),
+    ([{"aired_to": date(2013, 11, 23)}, {"year": None}], date(2013, 11, 23)),
+])
+def test_a_part_that_ended_in_a_later_year_leaves_the_anime_undated(parts, finale):
+    cat = _catalogue([_star(1, [0.0])], [_media(10 + i, 1, **part) for i, part in enumerate(parts)])
+    read = rc.state(cat, T0, *NO_RATINGS).finale[0]
+    assert math.isnan(read) if finale is None else read == (finale - rc.EPOCH).days
 
 
 def test_the_finale_clock_reads_back_in_days():
@@ -537,6 +645,22 @@ def test_release_and_finale_count_runs_since_on_the_run_clock():
     assert since == {"release": [1.0], "finale_fresh": [1.0], "finale_sequel": [2.0]}
 
 
+@pytest.mark.parametrize(("ended_in", "since"), [(2021, 2.0), (2019, 1.0)])
+def test_a_pick_that_was_no_candidate_visits_only_a_dated_finale(ended_in, since):
+    """Anime 10, side stories alone and so never a candidate, is the last pick: one part ended on a
+    day in 2020, MAL gives the other's end as a year. A later year leaves the pick no finale to
+    visit, so the last visit is the pick before."""
+    old = {"aired_to": date(2020, 1, 1)}
+    media = [
+        *(_media(10 * a, a, **old) for a in range(1, 10)),
+        _media(100, 10, main=False, **old), _media(101, 10, main=False, ended_in=ended_in),
+    ]
+    cat = _catalogue([_star(a, [float(a)]) for a in range(1, 11)], media)
+    m = rc._replay(cat, _ledger(cat, _days(*((10 * a, 20 - a) for a in range(1, 9)), (100, 3), (101, 3))), T0)[0]
+    assert [int(cat.anime_id[r]) for r in m.M.C.tolist()] == [9]
+    assert m.due_top["finale_fresh"][1].tolist() == [since]
+
+
 @pytest.mark.parametrize("bw", [0.5, 40.0])
 def test_the_last_visit_within_a_width_is_the_pairwise_tests(bw):
     """`_last_within` against the pairwise test: the last visit, in append order, whose value is
@@ -564,20 +688,88 @@ def test_taste_reads_neutral_on_a_continuation():
 
 
 def test_an_airing_or_undated_finale_is_no_reason():
-    """A fresh start's finale curve reads ×1 on an airing or undated anime, its static λ and its
-    dueness alike, while a finished one reads its place on the curve (`_dated`). What it learns
+    """A fresh start's finale curve reads ×1 on an airing or undated anime, one MAL gives only a
+    year included, its static λ and its dueness alike, while a finished one reads its place on
+    the curve (`_dated`). What it learns
     goes through the same scope, so this pins that too. Fresh starts only: off a continuation the
     sequel curve is ×1 already."""
     media = [
-        _media(10, 1, airing=True, aired_from=date(2026, 9, 20), episodes=12), _media(20, 2),
-        _media(30, 3, aired_to=date(2026, 9, 21)),
+        _media(10, 1, airing=True, aired_from=date(2026, 9, 20), aired_to=date(2026, 12, 6)), _media(20, 2),
+        _media(30, 3, aired_to=date(2026, 9, 21)), _media(40, 4, year=2026, season=None, premiere_day=date(2026, 1, 1)),
     ]
-    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3)], media)
+    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4)], media)
     m = rc._replay(cat, _ledger(cat, []), T0)[0]
-    airing, undated, finished = (m.M.C.tolist().index(cat.row_of[a]) for a in (1, 2, 3))
-    for i in (airing, undated):
+    airing, undated, finished, by_year = (m.M.C.tolist().index(cat.row_of[a]) for a in (1, 2, 3, 4))
+    for i in (airing, undated, by_year):
         assert m.static["finale_fresh"][i] == 0 and m.due["finale_fresh"][i] == 0
     assert m.static["finale_fresh"][finished] != 0
+
+
+def test_a_finale_ahead_fades_the_finale_day_lift_and_names_no_timing():
+    """A finale k days ahead reads the finale-day lift × (1 − k/8), the same λ, since the clock
+    clamps at finale day; ×1 at 8 days, off the clock. Only a finale already aired reads its
+    dueness, and the line still names the real days ("ends in k days"). The picks before, all of
+    finales years back while anime 9's months-old one went unpicked, give the never-visited
+    finale window a dueness of its own."""
+    old = {"aired_to": date(2020, 1, 1)}
+    media = [*(_media(10 * a, a, **old) for a in range(1, 9)), _media(90, 9, aired_to=date(2026, 6, 1))]
+    ahead = range(9)  # anime 10 + k: airing, its finale k days after T0
+    media += [_media(100 + k, 10 + k, airing=True, aired_from=date(2026, 7, 1),
+                     aired_to=date(2026, 10, 1) + timedelta(days=k)) for k in ahead]
+    cat = _catalogue([_star(a, [float(a)]) for a in range(1, 10 + len(ahead))], media)
+    m = rc._replay(cat, _ledger(cat, _days(*((10 * a, 20 - a) for a in range(1, 9)))), T0)[0]
+    at = {k: m.M.C.tolist().index(cat.row_of[10 + k]) for k in ahead}
+    finale_day = m.static["finale_fresh"][at[0]]
+    assert finale_day != 0 and m.due["finale_fresh"][at[0]] != 0
+    for k in range(1, 8):
+        assert m.static["finale_fresh"][at[k]] == pytest.approx(finale_day * (1 - k / 8))
+        assert m.due["finale_fresh"][at[k]] == 0 and rc._timing(at[k], "finale", m, cat) is None
+        assert rc._facts(at[k], "finale", m, cat, 0.5)["days"] == -k
+    assert m.static["finale_fresh"][at[8]] == 0 and m.due["finale_fresh"][at[8]] == 0
+
+
+def test_a_sequel_finale_ahead_fades_alike():
+    """The sequel curve fades as the fresh one does: a continuation whose next season ends 4 days
+    ahead reads half the finale-day lift of one ending today. Anime 3's season, ended a year back,
+    keeps the curve from centring flat. Its dueness gate shares its condition with the fresh
+    curve's, but only the fresh facet's is tested: this curve learns only from continuation picks,
+    so making its dueness read anything would take a sequel history in two windows."""
+    ahead = {1: 0, 2: 4}  # anime → days its airing season ends after T0
+    media = [m for a, k in ahead.items() for m in (
+        _media(10 * a, a, aired_to=date(2025, 1, 1)),
+        _media(10 * a + 1, a, airing=True, aired_from=date(2026, 7, 1), aired_to=date(2026, 10, 1) + timedelta(days=k)),
+    )]
+    media += [_media(30, 3, aired_to=date(2024, 1, 1)), _media(31, 3, aired_to=date(2025, 10, 1))]
+    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3)], media)
+    m = rc._replay(cat, _ledger(cat, _days((10, 30), (20, 29), (30, 28))), T0)[0]
+    at = {a: m.M.C.tolist().index(cat.row_of[a]) for a in ahead}
+    assert m.cont[at[1]] and m.cont[at[2]]
+    finale_day = m.static["finale_sequel"][at[1]]
+    assert finale_day != 0
+    assert m.static["finale_sequel"][at[2]] == pytest.approx(finale_day * (1 - 4 / 8))
+
+
+def test_a_finale_within_the_week_ahead_is_a_finale_day_chance():
+    """A show ending within the week before MAL's end date is a finale-day chance and a pick of
+    one a finale-day pick (why: docs/features/recommender.md, "The ranking"): anime 9, ending on
+    the day the ranking is read and so ahead at every earlier pick, adds to the fresh finale
+    curve's chances at finale day while unpicked; picked 2 days before its end date, it counts
+    there."""
+    media = [_media(10 * a, a, aired_to=date(2026, 9, 20)) for a in range(1, 6)]
+    ending = _media(90, 9, airing=True, aired_from=date(2026, 7, 1), aired_to=date(2026, 10, 1))
+    picks = _days(*((10 * a, 7 - a) for a in range(1, 5)))  # 6 to 3 days before T0
+
+    def evidence(media, ratings):
+        cat = _catalogue([_star(m.anime_id, [float(m.anime_id)]) for m in media], media)
+        return rc._replay(cat, _ledger(cat, ratings), T0)[0].evidence["finale_fresh"]
+
+    alone, beside = evidence(media, picks), evidence([*media, ending], picks)
+    finale_day = int(np.argmin(np.abs(alone.at - math.log(8))))
+    assert beside.exp[finale_day] > alone.exp[finale_day]
+    np.testing.assert_allclose(beside.obs, alone.obs)
+    picked = evidence([*media, ending], [*picks, _rating(90, T0 - 2 * DAY)])
+    assert picked.obs.sum() == pytest.approx(alone.obs.sum() + 1)
+    assert int(np.argmax(picked.obs - alone.obs)) == finale_day
 
 
 def test_an_undated_start_is_no_reason():
@@ -654,21 +846,24 @@ def test_a_past_moment_finds_the_candidates_now_would():
     """A past moment tells waiting apart through the catalogue's answer for an untouched star,
     and must find what judging each candidate whole finds: an untouched airing season with its
     sequel announced waits; a started franchise and a listed rewatch wait on their statuses and
-    their list, which the kept answer, read off the main story alone, would not see."""
+    their list, which the kept answer, read off the awaited story alone, would not see, and neither
+    would it see a listed remake with nothing out."""
     media = [
         _media(10, 1, airing=True, aired_from=date(2026, 7, 13)), _media(11, 1, unaired=True, year=2027),
         _media(20, 2),
         _media(30, 3), _media(31, 3, airing=True, aired_from=date(2026, 7, 13)), _media(32, 3, unaired=True, year=2027),
         _media(40, 4), _media(41, 4, unaired=True, year=2027),
+        _media(50, 5, airing=True, aired_from=date(2026, 5, 1)),
+        _media(51, 5, unaired=True, year=2027, awaited=False),
     ]
-    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4)], media)
-    listing = [rc.ListingRow(40, 1, T0 - 50 * DAY, None), rc.ListingRow(41, 1, T0 - 50 * DAY, None)]
+    cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4, 5)], media)
+    listing = [rc.ListingRow(m, 1, T0 - 50 * DAY, None) for m in (40, 41, 51)]
     led = _ledger(cat, [_rating(30, T0 - 40 * DAY), _rating(40, T0 - 60 * DAY)], listing)
     for t in (T0 - 30 * DAY, T0 - 120 * DAY, T0):
         past = rc._moment(cat, led, t, None, {None: 0}, now=False)
         assert past.C.tolist() == rc._moment(cat, led, t, None, {None: 0}, now=True).C.tolist(), t
     assert [int(cat.anime_id[r]) for r in past.C] == [2]
-    assert cat.waits.tolist() == [True, False, False, False]
+    assert cat.waits.tolist() == [True, False, False, False, False]
 
 
 def test_an_untouched_star_waits_alike_in_every_season():
@@ -681,7 +876,7 @@ def test_an_untouched_star_waits_alike_in_every_season():
     cat = _catalogue([_star(a, [float(a)]) for a in (1, 2, 3, 4, 5)], media)
     for next_key in (0, _key("Spring", 2026), _key("Summer", 2026), _key("Fall", 2026), _key("Winter", 2028)):
         assert cat.waits.tolist() == [
-            not rc.something_to_watch([cat.ready[p] for p in ps], next_key) for ps in cat.main_of
+            not rc.something_to_watch([cat.ready[p] for p in ps], next_key) for ps in cat.awaited_of
         ], next_key
     assert cat.waits.tolist() == [True, True, True, False, False]
 
@@ -760,16 +955,16 @@ def _hot_catalogue(genres=()):
     return _catalogue([_star(a, [float(a)], genres=genres) for a in (1, 2, 3)], media)
 
 
-def test_hot_anime_follow_the_rest_when_the_setting_is_off():
-    """Listed high, airing anime 1 outscores the rest: first with the setting on, behind the
-    anime that isn't hot with it off, which is the only time a tile is in the hot tier."""
+def test_hot_anime_follow_the_rest_under_none():
+    """Listed high, airing anime 1 outscores the rest: first under All, behind the anime that
+    isn't hot under None, where every hot tile is held back."""
     cat = _hot_catalogue()
     led = _ledger(cat, [], [rc.ListingRow(10, 1, T0 - DAY, None)])
-    on, off = rc.rank(cat, led, T0).tiles, rc.rank(cat, led, T0, hot=False).tiles
+    on, off = rc.rank(cat, led, T0).tiles, rc.rank(cat, led, T0, level="none").tiles
     assert on[0].anime_id == 1
     assert off[0].anime_id == 3
-    assert {t.anime_id for t in off if t.hot} == {1, 2}
-    assert not any(t.hot for t in on)
+    assert {t.anime_id for t in off if t.held} == {1, 2}
+    assert not any(t.held for t in on)
 
 
 # --- A kept past ----------------------------------------------------------------------------------

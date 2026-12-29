@@ -90,7 +90,7 @@ async def schedule_sweep(
 async def schedule_seasonal(
     delay_minutes: int = Query(20, ge=0, le=1440),
     season: SeasonType | None = None,
-    year: int | None = Query(None, ge=1917),
+    year: int | None = Query(None, ge=1917, le=2200),
     db: AsyncSession = Depends(get_db),
 ):
     if (season is None) != (year is None):

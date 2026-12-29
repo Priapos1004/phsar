@@ -12,6 +12,7 @@ from app.core.security import (
     needs_rehash,
     verify_password,
 )
+from app.daos.recommendation_dao import RecommendationDAO
 from app.daos.registration_token_dao import RegistrationTokenDAO
 from app.daos.user_dao import UserDAO
 from app.exceptions import (
@@ -25,12 +26,13 @@ from app.models.registration_token import RegistrationToken
 from app.models.users import RoleType, Users
 from app.schemas.auth_schema import UserCreateWithToken
 from app.services import tag_service, user_settings_service
-from app.services.spoiler_service import recompute_visibility_for_user
+from app.services.spoiler_service import recompute_visibility
 
 logger = logging.getLogger(__name__)
 
 user_dao = UserDAO()
 registration_token_dao = RegistrationTokenDAO()
+recommendation_dao = RecommendationDAO()
 
 # A hash (its cost is on security.py's `_hasher`) stalls every other request when run on
 # the event loop, and stacks its memory per thread when run uncapped. One at a time in a
@@ -56,7 +58,7 @@ async def create_user(db: AsyncSession, username: str, hashed_password: str, rol
     # Restricted users are pinned to spoiler=off and never read the cache, so skip building
     # one. They also can't write watchlists, so they get no default tag.
     if role != RoleType.RestrictedUser:
-        await recompute_visibility_for_user(db, user.id)
+        await recompute_visibility(db, user.id, None)
         await tag_service.create_default_tag(db, user.id)
     return user
 
@@ -115,9 +117,14 @@ async def authenticate(username: str, password: str, db: AsyncSession):
 
 
 async def delete_account(user: Users, password: str, db: AsyncSession) -> None:
-    """Delete user account after verifying password. DB cascades handle related data."""
+    """Delete user account after verifying password. The ORM and DB cascades take the related data."""
     if not await _verify_password(password, user.hashed_password):
         raise InvalidPasswordError()
+    # The delete reaches the ratings before the user, the reverse of a save's order: without the
+    # lock first, the two deadlock.
+    await user_dao.lock(db, user.id)
+    # The same for a recompute of the ranking, which holds this row while it inserts rows naming the user.
+    await recommendation_dao.lock(db, user.id)
     await user_dao.delete(db, user)
     await db.commit()
 

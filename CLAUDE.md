@@ -156,14 +156,13 @@ several `admin_*` modules). The live contract is FastAPI's own
 |---|---|
 | `/auth` | login, register, validate, refresh (sliding session) |
 | `/browse` | page carousels, one carousel with its filter sets switched, Discover's moods, the day's spin and an admin's preview of any mood, the galaxy map and a star's neighbours |
-| `/search` | `/media` per-entry, `/anime` aggregated, `/anime/uuids` every match, `/mal` |
+| `/search` | `/media` per-entry, `/anime` aggregated, `/anime/uuids` every match, `/anime/ranks` the galaxy's rankings |
 | `/media` | media + anime detail |
 | `/ratings` | rating CRUD, rewatch, scores projection, rated coverage, spoiler visibility, the recommender's history start |
 | `/watchlist` | entries + lists (a "list" is a tag) |
 | `/users` | settings, export, account deletion |
 | `/jobs` | user-triggered scrapes, own-job polling |
 | `/library`, `/filters` | recent additions; filter options + genres + the search-token pair |
-| `/save`, `/seed` | internal save + seed entry points (not frontend-consumed) |
 | `/maintenance` | public status for the pre-warning banner |
 | `/admin*` | stats, jobs log, backups, registration tokens, merge/split/delete/completion curation, cron schedulers, galaxy rebuild + group names |
 
@@ -244,7 +243,7 @@ session. Two points govern the rest:
 ## Configuration
 
 **Backend, required** — `phsar/.env` with: `DB_USER`, `DB_PASSWORD`, `DB_NAME`,
-`ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SECRET_KEY`, `SEARCH_SECRET_KEY`,
+`ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SECRET_KEY`,
 `MY_ANIME_LIST_CLIENT_ID` (the scraper fails closed without it). `DB_HOST` and
 `DB_PORT` default to `localhost:5432`.
 
@@ -272,6 +271,8 @@ Self-hosted on a Coolify-managed VM. Images are built in GitHub Actions and pull
 Tag any commit with `v*` (stable `v0.13.0` or preview `v0.13.0-rc1`) and push. `build-images.yml` tags the images `ghcr.io/priapos1004/phsar-<name>:<tag>` only once all of them pass its release gate (its header says what that checks); a run the gate fails publishes no tag, and its summary says why. In Coolify, point each service at the new image tag and redeploy, the database first. The database moves on stable releases only, so a preview builds no database image and leaves it on its stable tag. Every build applies Debian's and PGDG's latest fixes, so moving the database each stable release keeps it patched; its data stays in its volume, so a redeploy is a restart, not a restore.
 
 Move the backend and frontend to the same tag whenever a release changes an API **path or response shape** rather than only adding to it. The frontend is typed against the backend's DTOs with no version negotiation between them, so a mixed pair breaks the affected page outright instead of degrading. An addition is safe in one direction only — a frontend reading a new field breaks against the old backend — so deploy the backend before the frontend.
+
+Deploy with no job running: a migration that waits for a table a scrape is reading can block every page until the scrape ends. Rolling back past a migration starts with `alembic downgrade <the older release's revision>` run from the newer image, because the older image doesn't know the newer revisions and won't start.
 
 ### Backups — operations
 

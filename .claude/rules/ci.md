@@ -21,6 +21,10 @@ but push and `pull_request` carry different `github.ref` values and so never col
 into each other: that overlap is the price of pre-PR feedback. Cancelling is off on
 `main`, where it would leave the branch the README badges track on a cancelled status.
 
+A workflow that saves Actions caches also names `branches: ['**']` under `push:`, to stay
+off tags. GitHub ignores `paths:` on a tag push, and no other ref can restore a cache saved
+on a tag, so each one only crowds out those `main` and open branches use.
+
 ## Pinned by commit
 
 Every `uses:` names a full commit SHA, with its version as a comment

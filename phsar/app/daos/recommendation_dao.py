@@ -1,5 +1,5 @@
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -19,13 +19,18 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Row
+from sqlalchemy.exc import IntegrityError, NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.daos.base_dao import BaseDAO
 from app.daos.rating_dao import rating_of, your_rating_key
 from app.daos.search_filters import (
+    AWAITED_STORY,
+    FINISHED_IN,
+    FINISHED_ON,
     MAIN_STORY,
     SEASON_KEY,
+    TIMELINE_KEY,
     anime_genre_majority_relation,
     anime_mal_figures,
     display_title,
@@ -33,6 +38,10 @@ from app.daos.search_filters import (
     utc_today,
 )
 from app.daos.watchlist_dao import franchise_signals
+from app.exceptions import (
+    CouldNotValidateCredentialsError,
+    UserSettingsNotFoundError,
+)
 from app.models.anime import Anime
 from app.models.galaxy import GalaxyGroup, GalaxyStar
 from app.models.genre import Genre, GenreType
@@ -43,6 +52,7 @@ from app.models.media import (
     Media,
 )
 from app.models.media_genre import MediaGenre
+from app.models.media_relation_edges import MediaRelationEdges
 from app.models.ratings import Ratings
 from app.models.recommendation import (
     Recommendation,
@@ -72,7 +82,7 @@ def _recommended(user_id: int) -> tuple:
     row."""
     return (
         Recommendation.user_id == user_id, Recommendation.verdict == RecommendationVerdict.RECOMMENDED,
-        Recommendation.hot.is_(False),
+        Recommendation.held.is_(False),
     )
 
 
@@ -114,7 +124,7 @@ def for_you_key(*, per_anime: bool) -> tuple:
     if per_anime:
         return func.min(Recommendation.rank), ()
     ranked = Recommendation.rank.is_not(None)
-    return Recommendation.rank, (case((ranked, SEASON_KEY)).asc().nulls_last(), case((ranked, Media.mal_id)).asc())
+    return Recommendation.rank, (case((ranked, TIMELINE_KEY)).asc().nulls_last(), case((ranked, Media.mal_id)).asc())
 
 
 def personal_sort(
@@ -188,7 +198,9 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
                 Media.id, Media.anime_id, Media.mal_id, Media.relation_type, Media.media_type,
                 Media.episodes, Media.duration_seconds, Media.total_watch_time,
                 Media.anime_season_year, Media.anime_season_name, SEASON_KEY.label("season_key"),
-                Media.aired_from, Media.aired_to, Media.airing_status,
+                Media.premiere_day.label("premiere_day"), Media.aired_to, FINISHED_ON.label("finished_on"),
+                FINISHED_IN.label("finished_in"), Media.airing_status,
+                AWAITED_STORY.label("awaited"),
             ).where(Media.anime_id.in_(on_map))
         )).all()
         media = [
@@ -198,9 +210,11 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
                 episodes=m.episodes, duration_seconds=m.duration_seconds, total_watch_time=m.total_watch_time,
                 season_year=m.anime_season_year,
                 season_name=m.anime_season_name.value if m.anime_season_name else None,
-                season_key=m.season_key, aired_from=m.aired_from, aired_to=m.aired_to,
+                season_key=m.season_key, premiere_day=m.premiere_day, aired_to=m.aired_to, finished_on=m.finished_on,
+                finished_in=m.finished_in,
                 unaired=m.airing_status == AIRING_STATUS_NOT_YET_AIRED,
                 airing=m.airing_status == AIRING_STATUS_CURRENTLY_AIRING,
+                awaited=m.awaited,
             )
             for m in rows
         ]
@@ -215,7 +229,7 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
         catalogue."""
         return tuple((await db.execute(select(*(
             select(func.sum(func.extract("epoch", table.modified_at))).scalar_subquery()
-            for table in (Media, MediaGenre, GalaxyStar)
+            for table in (Media, MediaGenre, MediaRelationEdges, GalaxyStar)
         )))).one())
 
     async def franchise(self, db: AsyncSession, user_id: int) -> dict[int, tuple[bool, int | None]]:
@@ -229,7 +243,7 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
         """Everything a user's ranking is computed from, short of the date and the model's own
         version: docs/features/recommender.md, "Serving". Carries the recommender settings
         by name: `history_start`, the media whose rating the user's own order starts at (one
-        rating per media), and `recommend_hot`."""
+        rating per media), and `recommend_hot`, the hot level."""
         ratings, log = _changes(Ratings, user_id, "ratings"), _changes(WatchlistEvent, user_id, "log")
         watched = _changes(WatchEvent, user_id, "watched")  # a rewatch moves only this
         stars = select(func.count().label("stars_n"), func.max(GalaxyStar.id).label("stars_newest")).subquery()
@@ -243,7 +257,10 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
             .outerjoin(Ratings, Ratings.id == UserSettings.history_start_rating_id)
             .where(UserSettings.user_id == user_id)
         )
-        return (await db.execute(stmt)).one()
+        try:
+            return (await db.execute(stmt)).one()
+        except NoResultFound:
+            raise UserSettingsNotFoundError() from None
 
     async def stored(self, db: AsyncSession, user_id: int) -> Row | None:
         """The state row's `inputs_key` and `exposed`."""
@@ -251,12 +268,17 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
 
     async def lock(self, db: AsyncSession, user_id: int) -> Row:
         """`stored`, read under a lock on the user's state row (created empty if missing), so two
-        recomputes or two exposure logs for one user queue rather than race."""
-        await db.execute(
-            pg_insert(RecommendationState).values(user_id=user_id, inputs_key="", uuid=func.gen_random_uuid())
-            .on_conflict_do_nothing(index_elements=["user_id"])
-        )
-        return (await db.execute(_state(user_id).with_for_update())).one()
+        recomputes or two exposure logs for one user queue rather than race. Raises when the user is
+        gone, as `UserDAO.lock` does."""
+        try:
+            await db.execute(
+                pg_insert(RecommendationState).values(user_id=user_id, inputs_key="", uuid=func.gen_random_uuid())
+                .on_conflict_do_nothing(index_elements=["user_id"])
+            )
+            return (await db.execute(_state(user_id).with_for_update())).one()
+        except (IntegrityError, NoResultFound):
+            # The account's deletion took the state row, or the user a new one would name.
+            raise CouldNotValidateCredentialsError() from None
 
     async def replace(self, db: AsyncSession, user_id: int, tiles: list[Tile], key: str) -> None:
         """Store a new ranking whole, its row not yet logged."""
@@ -264,8 +286,8 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
         if tiles:
             # executemany: one statement per row would cost a round-trip each.
             await db.execute(insert(Recommendation), [
-                {"user_id": user_id, "anime_id": t.anime_id, "rank": t.rank, "verdict": t.verdict, "hot": t.hot,
-                 "heading": t.heading, "lines": [_stored(line) for line in t.lines]}
+                {"user_id": user_id, "anime_id": t.anime_id, "rank": t.rank, "verdict": t.verdict, "held": t.held,
+                 "hot": list(t.hot), "heading": t.heading, "lines": [_stored(line) for line in t.lines]}
                 for t in tiles
             ])
         await db.execute(update(RecommendationState).where(RecommendationState.user_id == user_id).values(
@@ -296,29 +318,36 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
             await db.execute(insert(stretch), entered)
         await db.execute(update(RecommendationState).where(RecommendationState.user_id == user_id).values(exposed=True))
 
-    async def log_hot(self, db: AsyncSession, user_id: int, anime: frozenset[int], now: datetime) -> None:
-        """Log the anime a stored ranking read hot, against the stretches open:
-        docs/features/recommender.md, "The hot log"."""
+    async def log_hot(
+        self, db: AsyncSession, user_id: int, anime: Mapping[int, tuple[tuple[str, ...], date | None]], now: datetime,
+    ) -> None:
+        """Log the anime a stored ranking read hot, each with its reasons and finale, against the
+        stretches open: docs/features/recommender.md, "The hot log"."""
         stretch = RecommendationHot
-        open_ = dict((await db.execute(
-            select(stretch.anime_id, stretch.id).where(stretch.user_id == user_id, stretch.closed_at.is_(None))
-        )).tuples().all())
-        if gone := [id_ for a, id_ in open_.items() if a not in anime]:
-            await db.execute(update(stretch).where(stretch.id.in_(gone)).values(closed_at=now))
-        if new := [{"user_id": user_id, "anime_id": a, "created_at": now} for a in anime if a not in open_]:
+        open_ = {a: (id_, (tuple(reasons), finale)) for a, id_, reasons, finale in (await db.execute(
+            select(stretch.anime_id, stretch.id, stretch.reasons, stretch.finale)
+            .where(stretch.user_id == user_id, stretch.closed_at.is_(None))
+        )).tuples().all()}
+        kept = {a for a, (_, facts) in open_.items() if anime.get(a) == facts}
+        # Closed before the new ones open, so the unique open index never holds two.
+        if ended := [id_ for a, (id_, _) in open_.items() if a not in kept]:
+            await db.execute(update(stretch).where(stretch.id.in_(ended)).values(closed_at=now))
+        if new := [{"user_id": user_id, "anime_id": a, "created_at": now, "reasons": list(reasons), "finale": finale}
+                   for a, (reasons, finale) in anime.items() if a not in kept]:
             await db.execute(insert(stretch), new)
 
     async def hot_log(self, db: AsyncSession, user_id: int) -> Sequence[Row]:
-        """The user's hot log: `anime_id`, `created_at`, `closed_at`."""
+        """The user's hot log: `anime_id`, `created_at`, `closed_at`, `reasons`, `finale`."""
         stretch = RecommendationHot
         return (await db.execute(
-            select(stretch.anime_id, stretch.created_at, stretch.closed_at).where(stretch.user_id == user_id)
+            select(stretch.anime_id, stretch.created_at, stretch.closed_at, stretch.reasons, stretch.finale)
+            .where(stretch.user_id == user_id)
         )).all()
 
     async def ranking(self, db: AsyncSession, user_id: int) -> list[tuple[int, str, bool]]:
-        """The stored ranking in order: anime id, verdict, hot."""
+        """The stored ranking in order: anime id, verdict, held."""
         rows = await db.execute(
-            select(Recommendation.anime_id, Recommendation.verdict, Recommendation.hot)
+            select(Recommendation.anime_id, Recommendation.verdict, Recommendation.held)
             .where(Recommendation.user_id == user_id).order_by(Recommendation.rank)
         )
         return list(rows.tuples())
@@ -369,19 +398,19 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
         reads them, each line's ids `named` in the caller's title language."""
         owner = Recommendation.anime_id if per_anime else Media.id
         stmt = (
-            select(owner, Recommendation.verdict, Recommendation.hot, Recommendation.lines)
+            select(owner, Recommendation.verdict, Recommendation.held, Recommendation.hot, Recommendation.lines)
             .where(Recommendation.user_id == user_id)
         )
         if not per_anime:
             stmt = stmt.join(Media, Media.anime_id == Recommendation.anime_id)
         rows = (await db.execute(stmt.where(owner.in_(ids)))).tuples().all()
-        held = [line for *_, lines in rows for line in lines]
+        stored_lines = [line for *_, lines in rows for line in lines]
 
-        def held_ids(*keys: str) -> set[int]:
-            return {line[k] for line in held for k in keys if line.get(k) is not None}
+        def ids_named(*keys: str) -> set[int]:
+            return {line[k] for line in stored_lines for k in keys if line.get(k) is not None}
 
         # Each lookup runs only when the page holds such an id: a round trip for nothing otherwise.
-        list_ids, group_ids, anime_ids = held_ids("list_id"), held_ids("sector_id", "region_id"), held_ids("anime_id")
+        list_ids, group_ids, anime_ids = ids_named("list_id"), ids_named("sector_id", "region_id"), ids_named("anime_id")
         lists = dict((await db.execute(
             select(Tag.id, Tag.name).where(Tag.user_id == user_id, Tag.id.in_(list_ids))
         )).tuples().all()) if list_ids else {}
@@ -394,17 +423,17 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
             )).tuples().all()
         } if anime_ids else {}
         return {
-            id_: {"verdict": verdict, "hot": hot, "lines": [named(line, lists, groups, anime) for line in lines]}
-            for id_, verdict, hot, lines in rows
+            id_: {"verdict": verdict, "held": held, "hot": hot, "lines": [named(line, lists, groups, anime) for line in lines]}
+            for id_, verdict, held, hot, lines in rows
         }
 
     async def standing(self, db: AsyncSession, user_id: int, anime_uuid: UUID) -> Row | None:
         """What decides whether an anime can be a candidate before its ratings do: `anime_id`,
-        `on_map`, `aired_main` (a main-story media aired, by `recommender_compute.state`'s rule: its
-        air date, or its status where it has none) and `listed` (any of its media on the user's
-        watchlist). None when no anime has the uuid."""
+        `on_map`, `aired_main` (a main-story media aired, by `recommender_compute.Catalogue.aired_day`'s
+        rule) and `listed` (any of its media on the user's watchlist). None when no anime has the
+        uuid."""
         of_anime = Media.anime_id == Anime.id
-        aired = func.coalesce(Media.aired_from <= utc_today(), Media.is_rateable)
+        aired = Media.is_rateable & func.coalesce(Media.premiere_day <= utc_today(), true())
         stmt = select(
             Anime.id.label("anime_id"),
             exists().where(GalaxyStar.anime_id == Anime.id).label("on_map"),

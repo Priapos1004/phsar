@@ -1,7 +1,6 @@
-import logging
 import re
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import (
     Boolean,
@@ -15,11 +14,11 @@ from sqlalchemy import (
     cast,
     desc,
     distinct,
+    exists,
     false,
     func,
     or_,
     select,
-    tuple_,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by, array
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,11 +35,14 @@ from app.models.media import (
     RELATION_SCORE_WEIGHTS,
     SEASON_ORDER,
     SEASONS_IN_ORDER,
+    YEAR_ONLY_RANK,
     Media,
     MediaType,
+    RelationType,
     SeasonType,
 )
 from app.models.media_genre import MediaGenre
+from app.models.media_relation_edges import MediaRelationEdges
 from app.models.media_search import MediaSearch
 from app.models.media_studio import MediaStudio
 from app.models.studio import Studio
@@ -48,16 +50,15 @@ from app.models.user_settings import NameLanguage
 from app.schemas.media_filter_schema import (
     ASCENDING_SORTS,
     UNDIRECTED_SORTS,
+    AiringScope,
     CatalogueSearchFilters,
     GenreFilter,
     GenreGroup,
     MatchMode,
-    MediaSearchFilters,
     SortDir,
     SortKey,
+    SortValueFields,
 )
-
-logger = logging.getLogger(__name__)
 
 
 def weighted_score_expr(score, scored_by):
@@ -198,32 +199,29 @@ def _carrying_studios(credits, key, studio_names: list[str], mode: MatchMode):
     )
 
 
-def _parse_season_filters(anime_season: list[str]) -> list[tuple]:
-    """Parse 'Season Year' strings into (year, SeasonType) tuples."""
-    filter_pairs = []
-    for part in anime_season:
-        try:
-            season, year = part.split(" ", 1)
-            filter_pairs.append((int(year), SeasonType[season]))
-        except (ValueError, KeyError):
-            logger.warning("Ignoring malformed anime_season filter: %s", part)
-    return filter_pairs
+def _season_condition(anime_season: list[str]):
+    """A media in any of the chosen seasons (`FilterSeason`). A bare year matches only the media
+    MAL names no season for, not that whole year."""
+    return or_(*(
+        (Media.anime_season_year == int(year)) & (Media.anime_season_name == (SeasonType(name) if name else None))
+        for name, _, year in (value.rpartition(" ") for value in anime_season)
+    ))
 
 
-def season_filter(season: SeasonType, year: int) -> str:
-    """The 'Season Year' value `_parse_season_filters` reads ("Fall 2026")."""
-    return f"{season.value} {year}"
+def season_filter(season: SeasonType | None, year: int) -> str:
+    """The value `_season_condition` reads: "Fall 2026", or "2026" without a season."""
+    return f"{season.value} {year}" if season else str(year)
 
 
 def _build_categorical_conditions(
-    filters: MediaSearchFilters, *, for_anime: bool = False,
+    filters: CatalogueSearchFilters, *, for_anime: bool = False,
 ) -> list:
     """Build WHERE conditions for categorical media filters.
 
     `for_anime=True` excludes `age_rating` and `airing_status` — those move
     to HAVING-clause aggregations in `apply_anime_having_filters` so the
     filter matches the card's derived display value (max age across media,
-    priority-collapsed airing status) instead of the any-media WHERE
+    the airing status and its upcoming flag) instead of the any-media WHERE
     semantics that media-view search uses.
     """
     conditions = []
@@ -238,15 +236,11 @@ def _build_categorical_conditions(
     if filters.original_source:
         conditions.append(Media.original_source.in_(filters.original_source))
     if filters.anime_season:
-        filter_pairs = _parse_season_filters(filters.anime_season)
-        if filter_pairs:
-            conditions.append(
-                tuple_(Media.anime_season_year, Media.anime_season_name).in_(filter_pairs)
-            )
+        conditions.append(_season_condition(filters.anime_season))
     return conditions
 
 
-def apply_media_filters(stmt, filters: MediaSearchFilters):
+def apply_media_filters(stmt, filters: CatalogueSearchFilters):
     """Apply media metadata filters (genre, studio, scores, etc.) to a query.
     The statement must already have Media accessible (via select or join)."""
 
@@ -392,28 +386,48 @@ def _genre_match(key, carried, genres: GenreFilter):
 
 MAIN_STORY = Media.relation_type.in_(MAIN_STORY_RELATIONS)
 
-# A main-story media not aired yet: what `_announced_keys` counts as an announcement and
-# what `upcoming_main` keeps, which "closest to release" needs to agree.
+# A main-story media not aired yet: what `_announced_keys` counts as an announcement.
 ANNOUNCED_MAIN_STORY = MAIN_STORY & (Media.airing_status == AIRING_STATUS_NOT_YET_AIRED)
 
 
-def upcoming_main_media():
-    """The media is an announced main-story entry of an anime that has aired content:
-    `upcoming_main` at the media grain, and the anime grain keeps the anime holding
-    one. Why main story only, unlike the card's `has_upcoming`
-    (`anime_search_service._compute_airing_status`): docs/features/search.md.
+def _unstarted_retelling() -> ColumnElement[bool]:
+    """The unstarted retellings of docs/features/readiness.md, "The verdict", their links read off
+    both ends (docs/features/relations.md, "Pass 1 — capture").
 
-    Aired content is the card's Currently/Finished pair, not `Media.is_rateable`, so
-    the two agree on any other status."""
-    aired = aliased(Media)
-    return and_(
-        ANNOUNCED_MAIN_STORY,
-        Media.anime_id.in_(
-            select(aired.anime_id).where(
-                aired.airing_status.in_((AIRING_STATUS_CURRENTLY_AIRING, AIRING_STATUS_FINISHED_AIRING))
-            )
-        ),
+    An uncorrelated `IN` finds the few there are once per query. As an `EXISTS` on each row, the
+    planner prices it over every media, enough to JIT-compile a catalogue-wide query for longer
+    than it runs."""
+    retelling, prequel = aliased(Media), aliased(Media)
+
+    def link(mal_id, relation: str):
+        return func.jsonb_build_array(func.jsonb_build_array(mal_id, relation))
+
+    premiered = exists().where(
+        prequel.anime_id == retelling.anime_id,
+        prequel.airing_status != AIRING_STATUS_NOT_YET_AIRED,
+        MediaRelationEdges.media_id.in_((retelling.id, prequel.id)),
+        MediaRelationEdges.edges.contains(link(prequel.mal_id, "prequel"))
+        | MediaRelationEdges.edges.contains(link(retelling.mal_id, "sequel")),
     )
+    return Media.id.in_(select(retelling.id).where(
+        retelling.relation_type == RelationType.AlternativeVersion,
+        retelling.airing_status == AIRING_STATUS_NOT_YET_AIRED,
+        ~premiered,
+    ))
+
+
+# F of docs/features/readiness.md, "The verdict", less any unstarted retelling the user listed, which
+# each reader adds back. Derived rather than stored, since the rows it reads each change on their own.
+AWAITED_STORY = MAIN_STORY & ~_unstarted_retelling()
+
+
+def with_sequels(key, value: bool) -> ColumnElement[bool]:
+    """`key` (an anime id, or a media's `anime_id`) belongs to an anime with more than one
+    main-story entry, or, with `value` false, to one with at most one
+    (docs/features/search.md#anime-view-filters). One non-correlated pass, so both grains
+    share it."""
+    several = select(Media.anime_id).where(MAIN_STORY).group_by(Media.anime_id).having(func.count() > 1)
+    return key.in_(several) if value else key.not_in(several)
 
 
 def apply_anime_pre_filters(stmt, filters: CatalogueSearchFilters):
@@ -455,13 +469,13 @@ def apply_anime_pre_filters(stmt, filters: CatalogueSearchFilters):
     if filters.top_percent is not None:
         stmt = stmt.where(Anime.id.in_(_top_percent_ids(filters.top_percent, per_anime=True)))
 
-    if filters.upcoming_main:
-        stmt = stmt.where(Anime.id.in_(select(Media.anime_id).where(upcoming_main_media())))
+    if filters.with_sequels is not None:
+        stmt = stmt.where(with_sequels(Anime.id, filters.with_sequels))
 
     return stmt
 
 
-def apply_anime_having_filters(stmt, filters: MediaSearchFilters, agg_columns: dict):
+def apply_anime_having_filters(stmt, filters: CatalogueSearchFilters, agg_columns: dict):
     """Apply HAVING-clause filters on aggregated values for anime-level search.
     agg_columns maps field names to SQLAlchemy aggregate column expressions.
 
@@ -494,28 +508,23 @@ def apply_anime_having_filters(stmt, filters: MediaSearchFilters, agg_columns: d
         tiers = [AGE_RATING_TIERS[rating] for rating in filters.age_rating]
         conditions.append(func.max(Media.age_rating_numeric).in_(tiers))
 
-    # Airing-status filter: reproduce `_compute_airing_status`'s priority
-    # ladder (Currently → Finished → Not yet aired) in SQL, then check
-    # membership. Without this, an anime with one Currently-Airing media
-    # and one Finished side-story would show up when the user filters
-    # "Finished" — the WHERE-based any-media match wouldn't respect the
-    # card's collapsed status.
+    # Airing-status filter: the card's status and its upcoming flag in SQL
+    # (`_compute_airing_status`, docs/features/search.md#anime-view-filters). An unknown
+    # status matches nothing.
     if filters.airing_status:
-        # Mirror `_compute_airing_status` in anime_search_service.py: the
-        # card collapses to Currently → Finished → Not yet aired by
-        # priority. Filter against that derived value, not any-media
-        # membership, so a Currently-Airing anime with a Finished side-
-        # story doesn't surface under the "Finished" filter.
-        has_current = func.bool_or(Media.airing_status == AIRING_STATUS_CURRENTLY_AIRING)
-        has_finished = func.bool_or(Media.airing_status == AIRING_STATUS_FINISHED_AIRING)
-        has_upcoming = func.bool_or(Media.airing_status == AIRING_STATUS_NOT_YET_AIRED)
-        card_status = case(
-            (has_current, AIRING_STATUS_CURRENTLY_AIRING),
-            (has_finished, AIRING_STATUS_FINISHED_AIRING),
-            (has_upcoming, AIRING_STATUS_NOT_YET_AIRED),
-            else_=None,
-        )
-        conditions.append(card_status.in_(filters.airing_status))
+        main = filters.airing_scope == AiringScope.MAIN
+
+        def has(status: str):
+            held = Media.airing_status == status
+            return func.bool_or(held & MAIN_STORY if main else held)
+
+        airing = has(AIRING_STATUS_CURRENTLY_AIRING)
+        reads = {
+            AIRING_STATUS_CURRENTLY_AIRING: airing,
+            AIRING_STATUS_FINISHED_AIRING: ~airing & has(AIRING_STATUS_FINISHED_AIRING),
+            AIRING_STATUS_NOT_YET_AIRED: has(AIRING_STATUS_NOT_YET_AIRED),
+        }
+        conditions.append(or_(*(reads.get(s, false()) for s in filters.airing_status)))
 
     if conditions:
         stmt = stmt.having(and_(*conditions))
@@ -666,40 +675,54 @@ def description_passes(stmt, query: str, query_embedding, *, having: bool = Fals
 
 
 # Sortable season key: `year * 10 + rank`, so (2026, Fall) > (2026, Summer) and
-# (2027, Winter) > both with one integer comparison. The SQL twin of
-# `filter_service.chronological_media_key`'s first two components, and what every SQL
-# ordering by season reads.
-#
-# No `else_`: every SeasonType has a WHEN, and `check_season_parts_both_or_none` makes
-# a year without a season unstorable, so no fallback is reachable. Defaulting to NULL
-# rather than a rank of 0 is still the better shape for a season added to the enum
-# later — it drops out of the MIN instead of sorting ahead of Winter. Unreachable
-# today, so no test separates the two.
+# (2027, Winter) > both with one integer comparison. NULL without a season, a bare year
+# included: docs/features/readiness.md, "A year alone holds nothing back".
 #
 # Explicit WHEN comparisons, not the `case(mapping, value=...)` shorthand —
 # rules/database.md.
 SEASON_KEY = Media.anime_season_year * 10 + case(
-    *[(Media.anime_season_name == season, rank) for season, rank in SEASON_ORDER.items()],
+    *((Media.anime_season_name == season, rank) for season, rank in SEASON_ORDER.items())
 )
 
-# Where the release sort puts an announcement that has no season yet: after every real
+# `SEASON_KEY` with a bare year kept, after that year's seasons: what every SQL ordering by
+# season reads. The SQL twin of `filter_service.chronological_media_key`'s first two components.
+TIMELINE_KEY = func.coalesce(SEASON_KEY, Media.anime_season_year * 10 + YEAR_ONLY_RANK)
+
+# The day a media ended as far as MAL dates it: docs/features/search.md#sorting. NULL where MAL gives
+# the end only as a year, since the premiere would then contradict it.
+FINISHED_ON = case((Media.aired_to_year.is_(None), func.coalesce(Media.aired_to, Media.aired_from)))
+
+# The year it ended in where `FINISHED_ON` has no day for it. Over several media, count it only as that
+# section does: past the year of their latest date.
+FINISHED_IN = case((FINISHED_ON.is_(None), func.coalesce(Media.aired_to_year, Media.anime_season_year)))
+
+# Where the release sort puts an announcement that has no year yet: after every real
 # season, since `check_season_year_4_digits` caps the year at 2200.
 TBA_SEASON_KEY = 99_999
 
 
 def _season_start(key):
-    """The first day of the season a `SEASON_KEY` names, read off its `year * 10 + rank`
-    (Winter 1 → January, Fall 4 → October); the last date there is for TBA, NULL for NULL.
-    The SQL twin of `recommender_compute._start_day`'s season branch."""
+    """The first day of the season a `TIMELINE_KEY` names, read off its `year * 10 + rank`
+    (Winter 1 → January, Fall 4 → October); a bare year's last day, the last date there is for
+    TBA, NULL for NULL. The SQL twin of `recommender_compute._start_day`'s season branch."""
     first_day = func.make_date(key // 10, key % 10 * 3 - 2, 1, type_=Date)
-    return case((key == TBA_SEASON_KEY, date.max), else_=first_day)
+    return case(
+        (key == TBA_SEASON_KEY, date.max),
+        (key % 10 == YEAR_ONLY_RANK, _year_end(key // 10)),
+        else_=first_day,
+    )
+
+
+def _year_end(year):
+    """December 31st: where a sort by date places what MAL gives only a year for."""
+    return func.make_date(year, 12, 31, type_=Date)
 
 
 def _announced_keys() -> tuple:
     """An anime's announcement for every key on the season timeline: its closest announced
     main-story season, else TBA when it is announced only undated."""
     return (
-        func.min(SEASON_KEY).filter(ANNOUNCED_MAIN_STORY),
+        func.min(TIMELINE_KEY).filter(ANNOUNCED_MAIN_STORY),
         func.max(case((ANNOUNCED_MAIN_STORY & Media.anime_season_year.is_(None), TBA_SEASON_KEY))),
     )
 
@@ -709,43 +732,65 @@ def _release_key(*, having: bool):
     docs/features/search.md#sorting."""
     unaired = Media.airing_status == AIRING_STATUS_NOT_YET_AIRED
     if not having:
-        return func.coalesce(SEASON_KEY, case((unaired, TBA_SEASON_KEY)))
-    return func.coalesce(*_announced_keys(), func.max(SEASON_KEY).filter(MAIN_STORY & ~unaired))
+        return func.coalesce(TIMELINE_KEY, case((unaired, TBA_SEASON_KEY)))
+    return func.coalesce(*_announced_keys(), func.max(TIMELINE_KEY).filter(MAIN_STORY & ~unaired))
 
 
 def season_label(key: int | None) -> str | None:
-    """A season key as the `anime_season` value it encodes, or "TBA"."""
+    """A `TIMELINE_KEY` as the `anime_season` value it encodes, or "TBA"."""
     if key is None:
         return None
     if key == TBA_SEASON_KEY:
         return "TBA"
     year, rank = divmod(key, 10)
-    return season_filter(SEASONS_IN_ORDER[rank - 1], year)
+    return season_filter(None if rank == YEAR_ONLY_RANK else SEASONS_IN_ORDER[rank - 1], year)
 
 
-def _aired_parts(*, having: bool) -> tuple:
-    """What the latest-aired sort reads off a media or, with `having`, an anime's main story,
-    in its precedence: the day it last finished, whether it airs now, and where its
-    announcement sits on the season timeline (a `SEASON_KEY`, TBA included) —
-    docs/features/search.md#sorting."""
+class _AiredParts(NamedTuple):
+    """What the latest-aired sort reads off a media or an anime's main story:
+    docs/features/search.md#sorting. Every reader takes them in `_aired_key`'s precedence."""
+    dated: Any  # the date it sits at of its own: the later of its last finish and the finale
+    year: Any  # the year alone of that finish, where MAL gives no more: `dated` then only stands for it
+    finale: Any  # the finale MAL dates for what airs now
+    airing: Any  # whether anything airs now
+    announced: Any  # where its announcement sits on the season timeline: a `TIMELINE_KEY`, TBA included
+
+
+def _aired_parts(*, having: bool) -> _AiredParts:
+    """`_AiredParts` per media or, with `having`, per anime over its main story. `greatest`
+    skips a NULL, so `dated` is NULL only with neither a finish nor a finale."""
     finished = Media.airing_status == AIRING_STATUS_FINISHED_AIRING
     airing = Media.airing_status == AIRING_STATUS_CURRENTLY_AIRING
-    finished_on = func.coalesce(Media.aired_to, Media.aired_from)
+    # (last finish, the last year of those without a date, finale, airing, announced) at either grain.
+    grain: tuple[Any, Any, Any, Any, Any]
     if not having:
         unaired = Media.airing_status == AIRING_STATUS_NOT_YET_AIRED
-        return case((finished, finished_on)), airing, case((unaired, _release_key(having=False)))
-    return (
-        func.max(finished_on).filter(MAIN_STORY & finished),
-        func.bool_or(MAIN_STORY & airing),
-        func.coalesce(*_announced_keys()),
-    )
+        grain = (
+            case((finished, FINISHED_ON)), case((finished, FINISHED_IN)), case((airing, Media.aired_to)), airing,
+            case((unaired, _release_key(having=False))),
+        )
+    else:
+        grain = (
+            func.max(FINISHED_ON).filter(MAIN_STORY & finished),
+            func.max(FINISHED_IN).filter(MAIN_STORY & finished),
+            func.max(Media.aired_to).filter(MAIN_STORY & airing),
+            func.bool_or(MAIN_STORY & airing),
+            func.coalesce(*_announced_keys()),
+        )
+    last_finish, last_year, finale, airs, announced = grain
+    known = func.greatest(last_finish, finale, type_=Date)
+    # A year alone stands at its end, capped at today: a finish in the running year is no later than that.
+    by_year = last_year > func.coalesce(func.extract("year", known), 0)
+    year = case((by_year, last_year))
+    dated = case((by_year, func.least(_year_end(last_year), utc_today(), type_=Date)), else_=known)
+    return _AiredParts(dated, year, finale, airs, announced)
 
 
 def _aired_key(*, having: bool):
     """The latest-aired sort's key, per media or, with `having`, per anime: one date over
     `_aired_parts`, docs/features/search.md#sorting."""
-    finished_on, airing, announced = _aired_parts(having=having)
-    return func.coalesce(finished_on, case((airing, utc_today())), _season_start(announced))
+    parts = _aired_parts(having=having)
+    return func.coalesce(parts.dated, case((parts.airing, utc_today())), _season_start(parts.announced))
 
 
 def _announced_key(*, having: bool):
@@ -835,7 +880,10 @@ def sort_order(
 
     The personal sorts order by `personal`, the key the DAO that joins the caller's own rows
     passes (docs/features/search.md, Personal filters and sort), and break its ties by
-    `tiebreak` first."""
+    `tiebreak` first. Latest aired breaks its ties by whether the row sits at a date of its own
+    (a finish or a finale), so a day's finales and the seasons airing undated, which sit at
+    today, form two blocks rather than interleaving by score: newest first, the dated rows
+    lead."""
     ranked = ranked_by(sort, query)
     if ranked == SortKey.RELEVANCE:
         return None
@@ -847,6 +895,8 @@ def sort_order(
     weighted = sort_key(SortKey.TOP_RATED, name_language, having=having)
     ascending = sort_dir == SortDir.ASC if sort_dir else sort in ASCENDING_SORTS
     direction = asc if ascending else desc
+    if sort == SortKey.AIRED:
+        tiebreak = (direction(_aired_parts(having=having).dated.isnot(None)), *tiebreak)
     return [direction(key).nulls_last(), *tiebreak, weighted.desc().nulls_last(), direction(model.id)]
 
 
@@ -874,17 +924,22 @@ async def release_season_by_id(db: AsyncSession, ids: list[int], *, per_anime: b
 
 async def aired_by_id(
     db: AsyncSession, ids: list[int], *, per_anime: bool,
-) -> dict[int, tuple[date | None, bool, str | None]]:
-    """Each of `ids`' place under the latest-aired sort, as `SortValueFields` carries it."""
-    def place(finished_on, airing, key):
-        if finished_on:
-            return finished_on, False, None
+) -> dict[int, SortValueFields]:
+    """Each of `ids`' place under the latest-aired sort: `_aired_key`'s precedence, saying which
+    part won. Its date is the key's own `dated`, so the place shown is the one ordered by, or
+    the year alone where the date only stands for one. A tie of the finale with the last finish reads as
+    airing: the date is the same either way, and that season still airs."""
+    def place(dated, year, finale, airing, key) -> SortValueFields:
+        if year:
+            return SortValueFields(finale_year=year, airing_now=False)
+        if dated:
+            return SortValueFields(finale_on=dated, airing_now=dated == finale)
         if airing:
-            return None, True, None
-        return None, False, season_label(key)
+            return SortValueFields(airing_now=True)
+        return SortValueFields(sort_season=season_label(key), airing_now=False)
 
     stmt = per_owner(*_aired_parts(having=per_anime), ids=ids, per_anime=per_anime)
-    return {id_: place(*parts) for id_, *parts in (await db.execute(stmt)).tuples().all()}
+    return {id_: place(*row) for id_, *row in (await db.execute(stmt)).tuples().all()}
 
 
 async def fetch_search_results(db: AsyncSession, *passes, order: list | None = None) -> list:

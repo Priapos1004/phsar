@@ -17,6 +17,14 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+describe('an error answer', () => {
+	it('says what is wrong when a body is too large, as the 413 is plain text', async () => {
+		globalThis.fetch = async () => new Response('Content Too Large', { status: 413 });
+		const failure = api.postMultipart('/admin/backups/upload', new FormData()).catch((err: unknown) => err);
+		expect(await failure).toMatchObject({ status: 413, detail: 'That is too large to send.' });
+	});
+});
+
 describe('api read timeout', () => {
 	it('gives up on a read the server never answers, with a TimeoutError', async () => {
 		globalThis.fetch = hangingFetch;

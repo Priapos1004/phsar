@@ -24,7 +24,7 @@ from app.models.media import AIRING_STATUS_NOT_YET_AIRED
 
 class ClassifierNode(TypedDict):
     media_type: str | None
-    aired_from: str | None
+    aired_from: str | None  # `Media.premiere_day`, so a bare year still orders among its dates
     episodes: int | None
     duration_seconds: int | None
     scored_by: int
@@ -276,9 +276,9 @@ def _build_adjacency(
     edges: list[tuple[int, int, str]],
     valid_ids: set[int],
 ) -> dict[int, list[tuple[int, str]]]:
-    # Undirected adjacency: MAL relations are reciprocal across the pair
-    # (A → Sequel → B implies B → Prequel → A) so either direction
-    # counts for classifier traversal.
+    # Undirected adjacency: either direction counts for classifier traversal,
+    # since MAL may store a link on one end only (docs/features/relations.md,
+    # "Pass 1 — capture").
     #
     # Edges with at least one endpoint outside `valid_ids` are dropped
     # defensively. Sidecars persist all observed MAL edges including
@@ -331,12 +331,18 @@ def media_to_classifier_node(media) -> ClassifierNode:
     """
     return {
         "media_type": media.media_type.value,
-        "aired_from": media.aired_from.isoformat() if media.aired_from else None,
+        "aired_from": media.premiere_day.isoformat() if media.premiere_day else None,
         "episodes": media.episodes,
         "duration_seconds": media.duration_seconds,
         "scored_by": media.scored_by or 0,
         "airing_status": media.airing_status,
     }
+
+
+def _premiere_iso(info: dict) -> str | None:
+    """`Media.premiere_day` for a media still a scraped dict."""
+    year = info.get("anime_season_year")
+    return info.get("aired_from") or (f"{year}-01-01" if year else None)
 
 
 def build_classifier_nodes(
@@ -348,7 +354,7 @@ def build_classifier_nodes(
     return {
         mal_id: {
             "media_type": all_info[mal_id].get("media_type"),
-            "aired_from": all_info[mal_id].get("aired_from"),
+            "aired_from": _premiere_iso(all_info[mal_id]),
             "episodes": all_info[mal_id].get("episodes"),
             "duration_seconds": all_info[mal_id].get("duration_seconds"),
             "scored_by": all_info[mal_id].get("scored_by") or 0,
@@ -550,19 +556,13 @@ def would_be_dropped_as_weak_anchor(
     seed_mal_id: int | None,
     cross_link_mal_ids: set[int],
 ) -> bool:
-    """Mirror of the weak-anchor-skip branch in
-    `search_service.search_mal_api`. Returns True when the (nodes, edges)
-    graph would be silently dropped at save time: anchor fails substance
-    AND fails both keep-waivers (popularity / feature-length ONA) AND
-    there's no attach target (single cross-link) AND no seed.
+    """Whether a graph is dropped as a weak anchor: its anchor fails substance,
+    no keep-waiver applies, and there is no seed and no single cross-link to
+    attach it to.
 
-    Used by `mal_scraper.search_title` to detect this case BEFORE
-    appending the graph to `relations`, so the visited_ids claims for
-    those mal_ids can be rolled back and subsequent roots' BFS can
-    include them. Keeping the predicate in one place couples the
-    rollback decision to the actual save-time decision so future edits
-    to one site can't silently drift from the other — same drift class
-    as the v0.14.0 `_normalize_relation` bug (compound-doc reference).
+    Shared by `mal_scraper.search_title`, which drops the graph and rolls back
+    its claims, and `search_service.search_mal_api`, which checks again once
+    unwanted ids are out of the cross-links.
     """
     if anchor is None:
         return False

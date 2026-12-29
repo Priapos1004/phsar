@@ -13,7 +13,7 @@ row's behaviour diverges from what its content suggests, when it was inserted
 versus last touched is sometimes the only evidence available, and consistency
 across every table beats per-table justification.
 
-The tables on bare `Base` are pure caches rewritten wholesale (`user_visible_media`,
+The tables on bare `Base` are pure caches recomputed from other tables (`user_visible_media`,
 `recommendations`), each arguing the case in its docstring. Treat that as the exception that
 needs arguing, not the default — and if a new table has the same case, raise it rather than deciding
 alone.
@@ -78,6 +78,12 @@ Retyping one needs `USING (col AT TIME ZONE 'UTC')::date`, because a bare
 `timestamptz::date` resolves through the session `TimeZone` and shifts every
 value a day west of Greenwich.
 
+## An age, a cadence or an order reads `Media.premiere_day`
+
+Never `aired_from`: MAL gives some premieres only as a year, which leaves the date NULL, so a
+query on it silently skips those media. When a media ended reads `FINISHED_ON` and `FINISHED_IN`
+(`search_filters.py`), never `aired_to` alone, for the same reason.
+
 ## Indexes must be declared in the model, not only the migration
 
 An index present in a migration but absent from the model's module-scope
@@ -102,8 +108,9 @@ The Python enum and the Postgres type must hold the same labels. Adding a member
 hand-written `ALTER TYPE … ADD VALUE` migration, which autogenerate never writes:
 without it every write of the member fails, and a label the Python enum lacks makes
 every read of its rows raise `LookupError`. A comparator in `alembic/env.py` makes
-`alembic check` and `--autogenerate` raise while the labels differ. It raises rather than writing the op
-because Alembic cannot reverse an `ExecuteSQLOp` into a downgrade.
+`alembic check` and `--autogenerate` raise while the labels differ, for an enum held in an
+array too. It raises rather than writing the op because Alembic cannot reverse an
+`ExecuteSQLOp` into a downgrade.
 
 A downgrade that recreates the type to drop a label must drop and rebuild every partial
 index whose predicate compares the column to a label (`jobs.kind` has them): the re-cast

@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { getContext } from 'svelte';
 	import { api, ApiError } from '#lib/api.ts';
-	import { formatDuration, formatSeason, formatEpisodeCount, formatAiringStatus, cleanDescription, resolveTitle, resolveSubtitles, formatRelationType, formatMediaType } from '#lib/utils/formatString.ts';
+	import { formatDuration, formatSeason, formatEpisodeCount, cleanDescription, resolveTitle, resolveSubtitles, formatRelationType, formatMediaType } from '#lib/utils/formatString.ts';
 	import { buildDetailHref, detailOrigin, searchBySource, searchByStudio } from '#lib/utils/navigation.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -16,6 +16,7 @@
 	import SearchLinks from '#lib/components/SearchLinks.svelte';
 	import GenreBadges from '#lib/components/GenreBadges.svelte';
 	import HeroScore from '#lib/components/HeroScore.svelte';
+	import AiringStatusBadge from '#lib/components/AiringStatusBadge.svelte';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Tv from '@lucide/svelte/icons/tv';
 	import Clock from '@lucide/svelte/icons/clock';
@@ -182,22 +183,7 @@
 							<h1 class="text-2xl md:text-3xl font-bold text-card-foreground leading-tight">
 								{resolveTitle(media.title, media.name_eng, media.name_jap, nameLanguage)}
 							</h1>
-							{#if media.airing_status === 'Currently Airing'}
-								<!-- Structurally the anime hero's badge. The media grain has no
-								     upcoming-content qualifier, so there is only ever one part. -->
-								<span class="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1.5 px-2.5 py-1 rounded-md font-semibold bg-green-100 text-green-800 border border-green-200">
-									<span class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
-									<span>{formatAiringStatus(media.airing_status, false, media.aired_to)}</span>
-								</span>
-							{:else if media.airing_status === 'Not yet aired'}
-								<span class="inline-block mt-1.5 px-2.5 py-1 rounded-md font-semibold bg-yellow-100 text-yellow-800 border border-yellow-200">
-									{media.airing_status}
-								</span>
-							{:else}
-								<span class="inline-block mt-1.5 px-2.5 py-1 rounded-md font-medium bg-muted text-muted-foreground">
-									{media.airing_status}
-								</span>
-							{/if}
+							<AiringStatusBadge status={media.airing_status} media={[media]} />
 							{#each resolveSubtitles(media.title, media.name_eng, media.name_jap, nameLanguage) as subtitle, i}
 								<p class="text-sm {i === 0 ? 'text-muted-foreground mt-1' : 'text-muted-foreground/70'}">{subtitle}</p>
 							{/each}

@@ -33,7 +33,7 @@ const number = (raw: unknown) => (typeof raw === 'number' && Number.isFinite(raw
 
 // Every field the sanitizer reads, or leaves out on purpose: a new filter fails to compile
 // here until it joins one or the other, rather than vanishing on the next reload.
-type Read = ListFilterKey | ModeKey | RangeParam | 'top_percent' | 'upcoming_main' | 'rated' | 'watchlisted' | 'recommended' | 'genres'
+type Read = ListFilterKey | ModeKey | RangeParam | 'top_percent' | 'with_sequels' | 'rated' | 'watchlisted' | 'recommended' | 'genres'
 	| 'your_score_min' | 'your_score_max' | 'your_top_percent';
 type LeftOut = 'query' | 'search_type' | 'view_type' | 'sort' | 'sort_dir';
 const EVERY_FIELD: Exclude<keyof MediaSearchFilters, Read | LeftOut> extends never ? true : never = true;
@@ -50,7 +50,11 @@ export function sanitizeFilters(raw: unknown): MediaSearchFilters {
 		const values = pickStrings(r[key]);
 		if (values.length) out[key] = values;
 		const mode = LIST_FILTERS[key].mode;
-		if (mode && r[mode] != null) out[mode] = pickKey(r[mode], MATCH_MODE_KEYS, 'any');
+		if (mode && r[mode.key] != null) {
+			const allowed = Object.fromEntries(mode.options.map((o) => [o.value, true]));
+			// Whitelisted against the mode's own options, so the value is one its param takes.
+			(out as Record<ModeKey, string>)[mode.key] = pickKey(r[mode.key], allowed, mode.fallback);
+		}
 	}
 	const ranges = [...(Object.keys(RANGE_FILTERS) as RangeKey[]).flatMap(rangeParams), 'your_score_min', 'your_score_max'] as const;
 	for (const param of ranges) {
@@ -61,11 +65,11 @@ export function sanitizeFilters(raw: unknown): MediaSearchFilters {
 		const value = number(r[key]);
 		if (value != null && value >= 1 && value <= 100) out[key] = value;
 	}
-	if (r.upcoming_main === true) out.upcoming_main = true;
+	for (const key of ['with_sequels', 'watchlisted', 'recommended'] as const) {
+		if (typeof r[key] === 'boolean') out[key] = r[key];
+	}
 	const rated = pickStrings(r.rated).filter((s): s is RatedState => Object.hasOwn(STATES, s));
 	if (rated.length) out.rated = rated;
-	if (typeof r.watchlisted === 'boolean') out.watchlisted = r.watchlisted;
-	if (typeof r.recommended === 'boolean') out.recommended = r.recommended;
 	const genres = r.genres as { mode?: unknown; groups?: unknown } | null | undefined;
 	if (genres && Array.isArray(genres.groups)) {
 		const groups = genres.groups.slice(0, MAX_GENRE_GROUPS).map(

@@ -32,7 +32,7 @@ STANDALONE_SECONDS = 20 * 3600
 MEDIAN_EPISODES = {"TV": 13, "ONA": 12, "Movie": 1, "Special": 1, "OVA": 1, "TVSpecial": 1}
 MEDIAN_DURATION = {"TV": 1420, "Movie": 5160, "ONA": 641, "Special": 660, "OVA": 1500, "TVSpecial": 1441}
 
-VERSION = 9
+VERSION = 13
 EPOCH = date(1970, 1, 1)
 DAY = 86400.0
 
@@ -57,10 +57,13 @@ class MediaRow(NamedTuple):
     season_year: int | None
     season_name: str | None
     season_key: int | None  # `search_filters.SEASON_KEY`
-    aired_from: date | None
+    premiere_day: date | None  # `Media.premiere_day`
     aired_to: date | None
+    finished_on: date | None  # `search_filters.FINISHED_ON`
+    finished_in: int | None  # `search_filters.FINISHED_IN`
     unaired: bool  # airing_status is "Not yet aired"
     airing: bool  # airing_status is "Currently Airing"
+    awaited: bool  # in `search_filters.AWAITED_STORY`
 
 
 class StarRow(NamedTuple):
@@ -127,23 +130,20 @@ def _day(t: float) -> int:
 
 
 def _start_day(m: MediaRow) -> float:
-    """The day a media's season starts, else the day it aired, else NaN."""
+    """The day a media's season starts, else its `premiere_day`, else NaN."""
     if m.season_key:
         year, rank = divmod(m.season_key, 10)
         return float((date(year, 3 * rank - 2, 1) - EPOCH).days)
-    return float((m.aired_from - EPOCH).days) if m.aired_from else math.nan
+    return float((m.premiere_day - EPOCH).days) if m.premiere_day else math.nan
 
 
 def _finale_day(m: MediaRow) -> float:
-    """The day a media's last episode airs: its end date, else for an airing season a week
-    per episode after its start (inf when even that is unknown), else the day it aired."""
-    if m.aired_to:
-        return float((m.aired_to - EPOCH).days)
-    if m.airing:
-        if m.aired_from and m.episodes:
-            return float((m.aired_from - EPOCH).days + 7 * (m.episodes - 1))
+    """The day a media's last episode airs: MAL's end date, past or ahead; for an airing season
+    without one, inf (why: docs/features/recommender.md, "The ranking"); else the day it aired, NaN
+    where MAL gives only a year."""
+    if m.airing and not m.aired_to:
         return math.inf
-    return float((m.aired_from - EPOCH).days) if m.aired_from else math.nan
+    return float((m.finished_on - EPOCH).days) if m.finished_on else math.nan
 
 
 # --- The catalogue -------------------------------------------------------------------------------
@@ -169,11 +169,11 @@ class Catalogue(NamedTuple):
     raw_duration: np.ndarray
     standalone: np.ndarray
     start: np.ndarray  # day, NaN when unknown
-    finale: np.ndarray  # day its last episode airs, inf while airing with no end in sight
-    aired_day: np.ndarray  # NaN when no air date
-    unaired: np.ndarray
+    finale: np.ndarray  # day its last episode airs, inf while airing without MAL's end date
+    finale_year: np.ndarray  # the first day of the year it ended in where MAL gives no more, else -inf
+    aired_day: np.ndarray  # the day it counts as aired from: -inf when undated, inf when not aired yet
     ready: list["ReadyItem"]  # each media's readiness facts, its watch status left to the user
-    main_of: list[list[int]]  # per star, its main-story media positions
+    awaited_of: list[list[int]]  # per star, the positions of its awaited story's media
     genre_names: list[str]  # the `genres` columns
     top_percent: np.ndarray  # per star, NaN when unscored
     mal_band: np.ndarray  # (star, band) soft membership in `MAL_BANDS`' bands, the last one unscored
@@ -183,7 +183,7 @@ class Catalogue(NamedTuple):
     story_hours: np.ndarray  # per star, its aired main story's hours and earliest start, as an
     story_start: np.ndarray  # import's anime is weighed when its whole story was the commitment
     first_aired: np.ndarray  # per star, the day its main story first aired
-    waits: np.ndarray  # per star, whether its main story waits for someone who touched none of it
+    waits: np.ndarray  # per star, whether its awaited story waits for someone who touched none of it
 
 
 def catalogue(
@@ -210,9 +210,10 @@ def catalogue(
     for r, s in enumerate(stars):
         genres[r, [genre_col[g] for g in s.genres]] = True
     mal = np.array([math.nan if s.score is None else s.score for s in stars], dtype=float)
-    main_of: list[list[int]] = [[] for _ in range(n)]
-    for p in np.flatnonzero(main).tolist():
-        main_of[rows[p]].append(p)
+    awaited_of: list[list[int]] = [[] for _ in range(n)]
+    for p, m in enumerate(media):
+        if m.awaited:
+            awaited_of[rows[p]].append(p)
     top = np.array([s.top_percent for s in stars], dtype=float)
     band = np.zeros((n, len(MAL_BANDS) + 2))
     band[~np.isnan(top), :-1] = _soft_classes(top[~np.isnan(top)], MAL_BANDS, MAL_SOFT)
@@ -222,10 +223,13 @@ def catalogue(
     if hidden_gem:
         gem = ((mal >= hidden_gem["score_min"])
                & (votes >= hidden_gem["scored_by_min"]) & (votes <= hidden_gem["scored_by_max"]))
-    aired_day = np.array([float((m.aired_from - EPOCH).days) if m.aired_from else math.nan for m in media])
-    unaired = np.array([m.unaired for m in media], dtype=bool)
+    # MAL's status over its date: a premiere can slip, and a partial date is padded early
+    # (docs/features/scraping.md).
+    aired_day = np.array([
+        math.inf if m.unaired else float((m.premiere_day - EPOCH).days) if m.premiere_day else -math.inf for m in media
+    ])
     first_aired = np.full(n, np.inf)
-    np.minimum.at(first_aired, rows[main], np.where(np.isnan(aired_day), np.where(unaired, np.inf, -np.inf), aired_day)[main])
+    np.minimum.at(first_aired, rows[main], aired_day[main])
     sector = np.array([s.sector for s in stars], dtype=np.int64)
     region = np.array([s.region for s in stars], dtype=np.int64)
     ready = [
@@ -245,16 +249,19 @@ def catalogue(
         standalone=np.array([(m.total_watch_time or 0) >= STANDALONE_SECONDS for m in media], dtype=bool),
         start=np.array([_start_day(m) for m in media]),
         finale=np.array([_finale_day(m) for m in media]),
-        aired_day=aired_day, unaired=unaired,
+        finale_year=np.array([
+            float((date(m.finished_in, 1, 1) - EPOCH).days) if m.finished_in else -math.inf for m in media
+        ]),
+        aired_day=aired_day,
         ready=ready,
-        main_of=main_of, genre_names=list(genre_col),
+        awaited_of=awaited_of, genre_names=list(genre_col),
         top_percent=top, mal_band=band, gem=gem,
         sector_ix=np.unique(sector, return_inverse=True)[1], region_ix=np.unique(region, return_inverse=True)[1],
         story_hours=np.zeros(n), story_start=np.zeros(n), first_aired=first_aired,
         # Any season's answer: with no watch status, soon, later and tba media all wait alike.
-        waits=np.array([not something_to_watch([ready[p] for p in ps], 0) for ps in main_of], dtype=bool),
+        waits=np.array([not something_to_watch([ready[p] for p in ps], 0) for ps in awaited_of], dtype=bool),
     )
-    hours_, start_, _ = _commitment(cat, cat.main & ~cat.unaired, n)
+    hours_, start_, _ = _commitment(cat, cat.main & (cat.aired_day < np.inf), n)
     cat = cat._replace(story_hours=np.maximum(hours_, MIN_HOURS), story_start=start_)
     # Read-only: one catalogue serves every user's ranking (`recommender_service.load_catalogue`).
     for field in cat:
@@ -521,49 +528,101 @@ def something_to_watch(items: list[ReadyItem], next_key: int) -> bool:
     )
 
 
-def readiness(items: list[ReadyItem], franchise_airing: bool, franchise_upcoming_key: int | None, next_key: int) -> str:
-    """ready, standalone, hot or waiting: tests A, B1 and B2 and the standalone rule."""
+# Why an anime reads hot, in the order every list of them takes.
+HOT_REASONS = ("airing", "soon")
+
+
+class Blockers(NamedTuple):
+    """What holds a selection hot (`_hold`)."""
+    soon: bool  # an entry due next season or earlier
+    airing: tuple[int, ...]  # the selection's airing items that hold it, as indices into it
+    franchise: bool  # the franchise's airing main story holds it
+
+    @property
+    def reasons(self) -> tuple[str, ...]:
+        return tuple(r for r, on in zip(HOT_REASONS, (bool(self.airing) or self.franchise, self.soon), strict=True) if on)
+
+
+def _hold(
+    items: list[ReadyItem], franchise_airing: bool, franchise_upcoming_key: int | None, next_key: int,
+) -> tuple[Blockers | None, bool]:
+    """Tests B1 and B2 and the standalone rule: what holds the selection hot, None when nothing
+    does, and whether it is standalone."""
     classes = [media_class(i, next_key) for i in items]
-    governing = [c for i, c in zip(items, classes, strict=True) if i.main] or classes
-    nothing_listed_pending = not any(c in ("airing", "soon") for c in governing)
-    franchise_blocks = franchise_airing or (franchise_upcoming_key is not None and franchise_upcoming_key <= next_key)
+    governing = [k for k, i in enumerate(items) if i.main] or list(range(len(items)))
+    pending = [k for k in governing if classes[k] in ("airing", "soon")]
+    upcoming = franchise_upcoming_key is not None and franchise_upcoming_key <= next_key
+    franchise_blocks = franchise_airing or upcoming
     standalone = franchise_blocks and any((i.total_watch_time or 0) >= STANDALONE_SECONDS for i in items)
-    if not nothing_listed_pending or (franchise_blocks and not standalone):
-        return "hot"
+    by_franchise = franchise_blocks and not standalone
+    if not pending and not by_franchise:
+        return None, standalone
+    soon = any(classes[k] == "soon" for k in pending) or (by_franchise and upcoming)
+    airing = tuple(k for k in pending if classes[k] == "airing")
+    return Blockers(soon, airing, by_franchise and franchise_airing), standalone
+
+
+def readiness(
+    items: list[ReadyItem], franchise_airing: bool, franchise_upcoming_key: int | None, next_key: int,
+) -> tuple[str, Blockers | None]:
+    """ready, standalone, hot or waiting, and when hot, what holds it: tests A, B1 and B2 and the
+    standalone rule."""
+    blockers, standalone = _hold(items, franchise_airing, franchise_upcoming_key, next_key)
+    if blockers is not None:
+        return "hot", blockers
     if not something_to_watch(items, next_key):
-        return "waiting"
-    return "standalone" if standalone else "ready"
+        return "waiting", None
+    return ("standalone" if standalone else "ready"), None
 
 
 def _verdicts(
     cat: Catalogue, C: np.ndarray, led: Ledger, listed: np.ndarray, s: "State", status_of: dict[int, str], t: float,
     *, full: bool = True,
-) -> np.ndarray:
-    """Each candidate's verdict, as docs/features/recommender.md, "Candidates", gives it. Without
-    `full`, only whether it is waiting ("" otherwise): all a past moment's candidates need. One
-    neither listed nor continuing is, by the candidate rule, one nobody touched, and reads its
-    answer off `Catalogue.waits`."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each candidate's verdict, as docs/features/recommender.md, "Candidates", gives it, and for
+    a hot one its reasons (`HOT_REASONS`) and the latest finale of what airs among its blockers
+    (which media: "The hot tier" there), inf if one is undated or none airs. Without `full`, only
+    whether it is waiting ("" otherwise), and no reasons or finales: all a past moment's candidates
+    need. One with nothing listed and not continuing is, by the candidate rule, one nobody touched,
+    and reads its answer off `Catalogue.waits`."""
     selection: dict[int, list[int]] = defaultdict(list)
     for p in listed.tolist():
         selection[int(cat.media_row[p])].append(p)
     next_key = next_season_key(t)
     out = np.full(len(C), "", dtype="U10")
+    judged_whole = len(C) if full else 0
+    hot = np.empty(judged_whole, dtype=object)
+    hot.fill(())  # np.full reads a tuple as an array to broadcast
+    finale = np.full(judged_whole, math.inf)
     judged = np.ones(len(C), dtype=bool)
     if not full:
-        untouched = ~s.planned[C] & ~s.continuation[C]
+        untouched = ~s.continuation[C] & ~np.isin(C, list(selection))
         out[untouched & cat.waits[C]] = "waiting"
         judged = ~untouched
     for i in np.flatnonzero(judged).tolist():
         r = int(C[i])
-        items = [
-            cat.ready[p]._replace(watch_status=status_of[p]) if p in status_of else cat.ready[p]
-            for p in (selection[r] if s.planned[r] else cat.main_of[r])
-        ]
+        if s.planned[r]:
+            ps = selection[r]
+        elif r in selection:  # nothing listed has aired: the awaited story, and a remake the user lists
+            ps = list({*cat.awaited_of[r], *(p for p in selection[r] if cat.main[p])})
+        else:
+            ps = cat.awaited_of[r]
+        items = [cat.ready[p]._replace(watch_status=status_of[p]) if p in status_of else cat.ready[p] for p in ps]
         if not something_to_watch(items, next_key):
             out[i] = "waiting"
-        elif full:
-            out[i] = readiness(items, *led.franchise.get(r, (False, None)), next_key)
-    return out
+            continue
+        if not full:
+            continue
+        out[i], blockers = readiness(items, *led.franchise.get(r, (False, None)), next_key)
+        if blockers is None:
+            continue
+        hot[i] = blockers.reasons
+        airs = [ps[k] for k in blockers.airing]
+        if blockers.franchise:  # the media `watchlist_dao.franchise_signals` reads as the franchise airing
+            airs += [p for p in cat.awaited_of[r] if cat.ready[p].phase == "airing" and status_of.get(p) != "dropped"]
+        if airs:
+            finale[i] = float(np.max(cat.finale[airs]))
+    return out, hot, finale
 
 
 # --- What can be picked at a moment ---------------------------------------------------------------
@@ -574,7 +633,7 @@ class State(NamedTuple):
     planned: np.ndarray  # some listed media has aired: the list, not the main story, is the commitment
     hours: np.ndarray  # what picking it commits to
     start: np.ndarray  # the day that commitment's earliest season starts, NaN when unknown
-    finale: np.ndarray  # the day its last season ends
+    finale: np.ndarray  # the day its last season ends, NaN when undated, inf as in `Catalogue.finale`
 
 
 def state(
@@ -607,7 +666,7 @@ def _standing(
     media, and continuing. Media sort by star, so the stars' media are one slice."""
     lo, hi = np.searchsorted(cat.media_row, [first, first + n])
     rows, main = cat.media_row[lo:hi] - first, cat.main[lo:hi]
-    aired = np.where(np.isnan(cat.aired_day[lo:hi]), ~cat.unaired[lo:hi], cat.aired_day[lo:hi] <= day)
+    aired = cat.aired_day[lo:hi] <= day
     aired_main = main & aired
 
     def flag(positions: np.ndarray) -> np.ndarray:
@@ -623,6 +682,16 @@ def _standing(
     has_main = per_star(aired_main) > 0
     dropped_main = per_star(main & flag(rated[status == "dropped"])) > 0
     return aired, unwatched, touched, has_main, touched & ~dropped_main & (per_star(unwatched) > 0)
+
+
+def _last_finale(cat: Catalogue, star: np.ndarray, positions: np.ndarray, n: int) -> np.ndarray:
+    """Per star, the last finale among its `positions` (`star` names each one's), NaN without one
+    and where a part ended in a later year, on a day MAL doesn't give (`search_filters.FINISHED_IN`)."""
+    last, year = np.full(n, math.nan), np.full(n, -math.inf)
+    np.fmax.at(last, star, cat.finale[positions])
+    np.maximum.at(year, star, cat.finale_year[positions])
+    last[year > last] = math.nan
+    return last
 
 
 def _commitment(cat: Catalogue, mask: np.ndarray, n: int) -> tuple[np.ndarray, ...]:
@@ -642,10 +711,9 @@ def _commitment(cat: Catalogue, mask: np.ndarray, n: int) -> tuple[np.ndarray, .
     take = first | (~opens_alone & (seen - before_group == 0))
     star, taken = rows[take], idx[take]
     np.add.at(hours, star, cat.hours[taken])
-    start, finale = np.full(n, math.nan), np.full(n, math.nan)
+    start = np.full(n, math.nan)
     np.fmin.at(start, star, cat.start[taken])
-    np.fmax.at(finale, star, cat.finale[taken])
-    return hours, start, finale
+    return hours, start, _last_finale(cat, star, taken, n)
 
 
 def _rank(x: np.ndarray) -> np.ndarray:
@@ -705,11 +773,12 @@ TASTE = ("release", "genre", "sector", "region", "length", "mal")  # counted in 
 FRESH_SIDE = frozenset({"release", "genre", "sector", "region", "mal", "finale_fresh"})
 DUE = ("genre", "sector", "region", "length", "list", "mal", "release", "finale_fresh", "finale_sequel", "continuation")
 # Each concept, in order, with the kind of reason it is: the tile's dot colours by its family,
-# and `_heading` reads it.
+# and `_heading` reads it. Continuing a franchise rather than starting a fresh one is a preference,
+# so taste; going straight on to the next part is a matter of when, so timing.
 FAMILY = {
-    "watchlist": "list", "continuation": "list", "finale": "timing", "release": "timing", "genre": "taste",
+    "watchlist": "list", "continuation": "taste", "finale": "timing", "release": "timing", "genre": "taste",
     "galaxy": "taste", "length": "length", "mal": "quality", "predicted_score": "quality", "favourite": "taste",
-    "hidden_gem": "quality", "next_part": "list",
+    "hidden_gem": "quality", "next_part": "timing",
 }
 CONCEPTS = tuple(FAMILY)
 CONCEPT = {
@@ -745,7 +814,9 @@ class _Grid:
 
 
 # Per factor, both finale curves on one grid. Lowercase: `version` hashes the constants, and a
-# grid's repr names its address.
+# grid's repr names its address. The finale grid starts at least a kernel's reach (`_Grid`'s
+# taps, four widths) below finale day (log 8), the lowest value, so a finale-day pick's whole
+# kernel stays on it: a wider finale bandwidth needs a lower start.
 _finale_grid = _Grid(0, 10.5, BANDWIDTH["finale"])
 _grid = {
     "entry_age": _Grid(0, 7, BANDWIDTH["entry_age"]), "momentum": _Grid(0, 7, BANDWIDTH["momentum"]),
@@ -788,9 +859,17 @@ def _release_u(start: np.ndarray | float, t: float) -> np.ndarray | float:
 
 
 def _finale_u(finale: np.ndarray | float, t: float) -> np.ndarray:
-    """log(days since the finale + 8), a finale within the week reading fresh; NaN off the clock
-    (`_dated`)."""
-    return np.where(_dated(finale, t), np.log(np.maximum(_day(t) - finale, -AIRING_AHEAD) + 8), np.nan)
+    """log(days since the finale + 8), a finale still ahead reading as finale day (why:
+    docs/features/recommender.md, "The ranking"); NaN off the clock (`_dated`). `_finale_fade`
+    weighs the days before it as they are read."""
+    return np.where(_dated(finale, t), np.log(np.maximum(_day(t) - finale, 0) + 8), np.nan)
+
+
+def _finale_fade(ahead: np.ndarray) -> np.ndarray:
+    """The share of the finale-day lift a finale `ahead` days away reads: whole on the day and once
+    aired, falling linearly to none at `AIRING_AHEAD` + 1 days out, where it leaves the clock. One
+    with no date at all (NaN) reads whole too, so the ×1 it reads off the clock never turns NaN."""
+    return np.where(ahead > 0, np.clip(1 - ahead / (AIRING_AHEAD + 1), 0, 1), 1.0)
 
 
 def finale_days(u: np.ndarray) -> np.ndarray:
@@ -923,6 +1002,8 @@ class _Moment(NamedTuple):
     t: float
     C: np.ndarray  # the candidates' star rows
     verdict: np.ndarray  # judged only at now: before it, "" for every candidate
+    hot: np.ndarray  # per candidate, at now, its `HOT_REASONS`: () when not hot; empty before now
+    hot_finale: np.ndarray  # per candidate, at now, its airing blockers' latest finale (`_verdicts`); empty before now
     s: State
     priority: np.ndarray  # per star, 0 unlisted
     age_from: np.ndarray  # per star, where its entry age starts (`listing`)
@@ -943,11 +1024,16 @@ def _moment(cat: Catalogue, led: Ledger, t: float, exclude: int | None, tag_ix: 
     lp = np.array([x.position for x in active], dtype=np.int64)
     s = state(cat, t, rated, status, lp)
     C = np.flatnonzero(s.candidate)
-    v = _verdicts(cat, C, led, lp, s, dict(zip(rated.tolist(), status.tolist(), strict=True)), t, full=now)
+    v, hot, finale = _verdicts(cat, C, led, lp, s, dict(zip(rated.tolist(), status.tolist(), strict=True)), t, full=now)
     keep = v != "waiting"
     if exclude is not None:
         keep &= exclude != C
-    return _Moment(t, C[keep], v[keep], s, priority, age_from, {r: tag_ix[x] for r, x in tag_of.items()}, rated, status, before, seen)
+    if now:
+        hot, finale = hot[keep], finale[keep]
+    return _Moment(
+        t, C[keep], v[keep], hot, finale, s, priority, age_from, {r: tag_ix[x] for r, x in tag_of.items()},
+        rated, status, before, seen,
+    )
 
 
 def _import_level(cat: Catalogue, rows: np.ndarray, days: np.ndarray) -> dict[str, tuple[np.ndarray, np.ndarray]]:
@@ -1119,8 +1205,9 @@ def _visit(j: int, run: Run, M: _Moment, cat: Catalogue, led: Ledger, last: dict
     if in_C:
         hours, start, finale = M.s.hours[row], M.s.start[row], M.s.finale[row]
     else:  # no candidate then: its own media's span, as `ledger` does
-        own = [p for e in led.natural[run.first: run.last + 1] for p in e.media]
-        hours, start, finale = run.hours, np.fmin.reduce(cat.start[own]), np.fmax.reduce(cat.finale[own])
+        own = np.array([p for e in led.natural[run.first: run.last + 1] for p in e.media])
+        hours, start = run.hours, np.fmin.reduce(cat.start[own])
+        finale = _last_finale(cat, np.zeros_like(own), own, 1)[0]
     if fresh:
         last["genre"][cat.genres[row]] = j
         last["sector"][cat.sector_ix[row]] = j
@@ -1388,6 +1475,8 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
                 eligible[i] = True
                 momentum_runs[i] = n_before - np.searchsorted(run_t0, T, side="right")
         finale = _finale_u(M.s.finale[C], t)
+        ahead = M.s.finale[C] - _day(t)  # days to the finale, ≤ 0 once aired
+        fade = _finale_fade(ahead)
         enc: dict = {
             "priority": _onehot(prio, 4),
             "list": _onehot(np.where(listed, tag_c, -1), nT),
@@ -1426,7 +1515,11 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
                 continue
             prior = est[f].prior
             parent = scope.get(f) if f in _grid else None
-            if parent is not None and parent.any():  # a nested factor's prior shape averages ×1 over its parent
+            # A nested factor's prior shape averages ×1 over its parent. On the finale curves it is
+            # centred unfaded: the fade scales each candidate's log λ by its own share, so no one
+            # divisor of λ centres what is read, and while a finale is ahead the parent reads a
+            # little off ×1, by the weight of the shows ahead: small but for a season-end week.
+            if parent is not None and parent.any():
                 m_b = np.exp(_grid[f].at(np.log(prior), enc[f]))
                 prior = prior / float((w[parent] * m_b[parent]).sum() / w[parent].sum())
             lam = est[f].lam(level.get(f), prior)
@@ -1444,6 +1537,8 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
                 x = e @ ll
             if f in scope:
                 x = np.where(scope[f], x, 0.0)
+            if CONCEPT[f] == "finale":
+                x = x * fade
             static[f] = x
             logW = logW + x
         W_all = np.exp(logW - logW.max())
@@ -1499,6 +1594,8 @@ def _replay(cat: Catalogue, led: Ledger, now: float, kept: Resume | None = None)
             dueness[f] = np.where(den > 0, num / np.where(den > 0, den, 1), 0.0)
             if f in scope:
                 dueness[f] = np.where(scope[f], dueness[f], 0.0)
+            if CONCEPT[f] == "finale":  # no timing off a finale ahead (why: docs/features/recommender.md, "The ranking")
+                dueness[f] = np.where(ahead > 0, 0.0, dueness[f])
             if at_now and len(c):  # per candidate, the value dominating its dueness
                 o = np.lexsort((-np.abs(li) * w_, c))
                 top = o[np.r_[True, c[o][1:] != c[o][:-1]]]
@@ -1575,9 +1672,10 @@ class Tile(NamedTuple):
     anime_id: int
     rank: int
     verdict: str  # "recommended", "ranked" or "not_recommended"
-    hot: bool  # in the hot tier: hot, with `rank`'s `hot` off, so ranked after the rest
+    held: bool  # in the hot tier: hot and not admitted by the user's level (`admits`), so ranked after the rest
     heading: str | None  # `_heading`; None when no line lifts it
     lines: tuple[Line, ...]
+    hot: tuple[str, ...] = ()  # why it reads hot (`HOT_REASONS`), whatever the level
 
 
 def _band(top_percent: float) -> int:
@@ -1698,17 +1796,34 @@ class Ranking(NamedTuple):
     kept: Resume  # the past to resume the next ranking from
     evidence: dict[str, Evidence]  # per factor with a population prior, empty with no candidate
     binge: tuple[int, int, float]  # `binge_rate`
-    hot_anime: frozenset[int] = frozenset()  # the candidates whose readiness reads hot, whatever the setting
+    # The candidates whose readiness reads hot, whatever the level, each with its reasons and its
+    # airing blockers' latest finale day (`_verdicts`): what the hot log keeps.
+    hot_anime: dict[int, tuple[tuple[str, ...], float]]
 
 
-def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True, kept: Resume | None = None) -> Ranking:
-    """The user's whole ranking at `now`: every candidate with its verdict and its reasons. With
-    `hot` on, all of them by score; off, the anime that aren't hot by score, then the hot ones.
-    `kept` is a past an earlier ranking kept, replayed only from where the history changed."""
+# The finale levels: how many days ahead the latest finale of what airs may be.
+FINALE_WITHIN = {"finale_7_days": 7, "finale_3_days": 3, "finale_1_day": 1}
+
+
+def admits(level: str, hot: tuple[str, ...], finale: float, t: float) -> bool:
+    """Whether the hot level lets an anime that reads hot for `hot`'s reasons, the latest finale
+    of what airs among its blockers on day `finale` (inf undated), rank with the rest at `t`:
+    each level admits a subset of the one before (docs/features/recommender.md, "The hot tier")."""
+    if level == "all":
+        return True
+    if level == "none" or "soon" in hot:
+        return False
+    return level == "airing" or finale - _day(t) <= FINALE_WITHIN[level]
+
+
+def rank(cat: Catalogue, led: Ledger, now: float, *, level: str = "all", kept: Resume | None = None) -> Ranking:
+    """The user's whole ranking at `now`: every candidate with its verdict and its reasons, by
+    score, the hot ones the hot `level` doesn't admit (`admits`) after all the rest. `kept` is a
+    past an earlier ranking kept, replayed only from where the history changed."""
     m, past = _replay(cat, led, now, kept)
     straight_on = binge_rate(cat, led)
     if m is None:
-        return Ranking([], past, {}, straight_on)
+        return Ranking([], past, {}, straight_on, {})
     n = len(m.M.C)
     conc = {c: np.zeros(n) for c in CONCEPTS}
     for parts in (m.static, m.due):
@@ -1745,14 +1860,18 @@ def rank(cat: Catalogue, led: Ledger, now: float, *, hot: bool = True, kept: Res
     if binge is not None:
         verdict[binge] = "recommended"
 
-    is_hot = m.M.verdict == "hot"
+    held = np.zeros(n, dtype=bool)
+    hot_anime: dict[int, tuple[tuple[str, ...], float]] = {}
+    for i in np.flatnonzero(m.M.verdict == "hot").tolist():
+        held[i] = not admits(level, m.M.hot[i], m.M.hot_finale[i], now)
+        hot_anime[int(cat.anime_id[m.M.C[i]])] = (m.M.hot[i], float(m.M.hot_finale[i]))
     by_score = np.argsort(-total, kind="stable")
-    order = by_score if hot else np.r_[by_score[~is_hot[by_score]], by_score[is_hot[by_score]]]
+    order = np.r_[by_score[~held[by_score]], by_score[held[by_score]]]
     tiles = []
     for position, i in enumerate(order.tolist(), start=1):
         lines = _lines(i, {c: float(conc[c][i]) for c in shown}, m, cat, rate)
         tiles.append(Tile(
-            anime_id=int(cat.anime_id[m.M.C[i]]), rank=position, verdict=str(verdict[i]), hot=bool(is_hot[i]) and not hot,
-            heading=_heading(lines), lines=lines,
+            anime_id=int(cat.anime_id[m.M.C[i]]), rank=position, verdict=str(verdict[i]), held=bool(held[i]),
+            heading=_heading(lines), lines=lines, hot=m.M.hot[i],
         ))
-    return Ranking(tiles, past, m.evidence, straight_on, frozenset(cat.anime_id[m.M.C[is_hot]].tolist()))
+    return Ranking(tiles, past, m.evidence, straight_on, hot_anime)

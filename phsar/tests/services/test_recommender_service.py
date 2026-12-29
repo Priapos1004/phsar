@@ -15,28 +15,40 @@ import pytest
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.daos.recommendation_dao import ROW
-from app.daos.search_filters import SEASON_KEY
+from app.core.db import async_session_maker
+from app.daos.recommendation_dao import ROW, for_you_key, recommendation_of
+from app.daos.search_filters import aired_by_id
 from app.daos.user_dao import UserDAO
 from app.daos.watch_event_dao import WatchEventDAO
-from app.exceptions import DatabaseRestoredError, RecommenderRefreshStoppedError
+from app.exceptions import (
+    DatabaseRestoredError,
+    RecommenderRefreshStoppedError,
+    UserSettingsNotFoundError,
+)
 from app.models.anime import Anime
 from app.models.galaxy import GalaxyFit, GalaxyGroup, GalaxyStar
 from app.models.genre import Genre, GenreType
-from app.models.media import AIRING_STATUS_NOT_YET_AIRED, Media, SeasonType
+from app.models.media import (
+    AIRING_STATUS_NOT_YET_AIRED,
+    Media,
+    RelationType,
+    SeasonType,
+)
 from app.models.media_genre import MediaGenre
+from app.models.media_relation_edges import MediaRelationEdges
 from app.models.ratings import Ratings, WatchStatus
 from app.models.recommendation import (
+    HotReason,
     Recommendation,
     RecommendationConcept,
     RecommendationExposure,
-    RecommendationHot,
     RecommendationResume,
     RecommendationState,
     RecommendationVerdict,
 )
 from app.models.tag import Tag
-from app.models.user_settings import NameLanguage, UserSettings
+from app.models.user_settings import HotSetting, NameLanguage, UserSettings
+from app.models.user_settings_event import UserSettingsEvent
 from app.models.users import Users
 from app.models.watchlist import Watchlist
 from app.models.watchlist_event import WatchlistEvent
@@ -45,7 +57,13 @@ from app.services import recommender_audit, recommender_dispatcher, recommender_
 from app.services import recommender_compute as rc
 from app.services.filter_service import chronological_media_key
 from tests._database import migration_module
-from tests._helpers import NoopProgressReporter, fake_job, make_user, media_kwargs
+from tests._helpers import (
+    NoopProgressReporter,
+    fake_job,
+    make_user,
+    media_kwargs,
+    premiere_columns,
+)
 
 # A refresh's audit where nothing it measures moved, for the stubs standing in for `refresh`.
 QUIET = recommender_audit.UserAudit("quiet", 0, 0, 1.0, {}, (0, 0), [])
@@ -60,14 +78,16 @@ class Ranking:
         self.calls = 0
         self.delay = delay
         self.tiles: list[rc.Tile] = []
-        self.hot: frozenset[int] = frozenset()  # the anime it reads hot
+        self.hot: dict[int, tuple[tuple[str, ...], float]] = {}  # the anime it reads hot, with their facts
         self.handed: list[str | None] = []
+        self.levels: list[str] = []  # the hot level each call was handed
         self.unchanged = False
         monkeypatch.setattr(rc, "rank", self)
 
-    def __call__(self, *args, kept=None, **kwargs):
+    def __call__(self, *args, kept=None, level="all", **kwargs):
         self.calls += 1
         self.handed.append(kept and kept.shape)
+        self.levels.append(level)
         time.sleep(self.delay)
         if self.unchanged and kept is not None:
             return rc.Ranking(self.tiles, kept, {}, (0, 0, 0.6), self.hot)
@@ -118,8 +138,8 @@ async def test_the_ranking_recomputes_once_per_change_of_its_inputs(world, monke
     db.add(Watchlist(user_id=user.id, media_id=media[1].id, tag_id=tag.id, priority=2))
     await db.flush()
     assert await fresh() == 4 and moved()
-    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=False))
-    assert await fresh() == 5 and moved()
+    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=HotSetting.none))
+    assert await fresh() == 5 and moved() and ranking.levels[-1] == "none"
     await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(history_start_rating_id=rated.id))
     assert await fresh() == 6 and moved()
     # A merge moves a rated and a listed media to another anime without touching their rows.
@@ -133,35 +153,61 @@ async def test_the_ranking_recomputes_once_per_change_of_its_inputs(world, monke
 
 
 async def test_the_audit_reads_the_hot_setting_over_time(world):
-    """The settings' history as `watch_through` takes it: on from the settings row's creation, off
-    from the switch."""
+    """The settings' history as `watch_through` takes it: all from the settings row's creation,
+    then the level chosen."""
     db, user, *_ = world
-    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=False))
-    assert [on for _, on in await recommender_service.load_hot_setting(db, user.id)] == [True, False]
+    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=HotSetting.finale_3_days))
+    assert [level for _, level in await recommender_service.load_hot_setting(db, user.id)] == ["all", "finale_3_days"]
 
 
 async def test_each_stored_ranking_logs_what_read_hot(world):
     """Anime 0 and 1 read hot, then anime 1 alone: 0's stretch closes at the second ranking, 1's
-    stays open, and the audit reads them so."""
+    stays open, its facts unchanged. A third ranking moves 1's finale: its stretch closes and one
+    with the new facts opens. The audit reads them so, an undated finale as inf."""
     db, user, _, anime, _, ranking = world
-    ranking.hot = frozenset({anime[0].id, anime[1].id})
+    finale = float((date(2027, 1, 5) - rc.EPOCH).days)
+    ranking.hot = {anime[0].id: (("soon",), math.inf), anime[1].id: (("airing",), finale)}
     await recommender_service.ensure_fresh(db, user.id)
-    ranking.hot = frozenset({anime[1].id})
-    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=False))
+    ranking.hot = {anime[1].id: (("airing",), finale)}
+    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=HotSetting.none))
     await recommender_service.ensure_fresh(db, user.id)
     read = {h.anime: h for h in await recommender_service.load_hot_log(db, user.id)}
     assert set(read) == {anime[0].id, anime[1].id}
-    assert read[anime[0].id].closed < math.inf and read[anime[1].id].closed == math.inf
-
-
-async def test_the_migration_seeds_the_hot_tier_stored(world):
-    """The stored ranking's hot tier, hot under hot off, opens a stretch each; the rest none."""
-    db, user, _, anime, _, ranking = world
-    ranking.tiles = [rc.Tile(anime[0].id, 1, "ranked", True, None, ()), rc.Tile(anime[1].id, 2, "ranked", False, None, ())]
+    assert read[anime[0].id].closed < math.inf and read[anime[0].id].finale == math.inf
+    assert read[anime[1].id].closed == math.inf
+    assert (read[anime[1].id].reasons, read[anime[1].id].finale) == (("airing",), finale)
+    ranking.hot = {anime[1].id: (("airing",), math.inf)}
+    await db.execute(update(UserSettings).where(UserSettings.user_id == user.id).values(recommend_hot=HotSetting.airing))
     await recommender_service.ensure_fresh(db, user.id)
-    await db.execute(delete(RecommendationHot))
-    await db.execute(text(migration_module("e2b9c7d4a1f8").SEED))
-    assert [h.anime for h in await recommender_service.load_hot_log(db, user.id)] == [anime[0].id]
+    one = sorted((h for h in await recommender_service.load_hot_log(db, user.id) if h.anime == anime[1].id), key=lambda h: h.opened)
+    assert [(h.finale, h.closed == math.inf) for h in one] == [(finale, False), (math.inf, True)]
+
+
+async def test_the_migration_rewrites_the_hot_settings_history(world):
+    """On becomes all, off none, and back again on the way down, each safe to run twice; no other
+    setting's history moves."""
+    db, user, *_ = world
+    await db.execute(delete(UserSettingsEvent).where(UserSettingsEvent.user_id == user.id))
+    now = datetime.now(UTC)
+    db.add_all([UserSettingsEvent(user_id=user.id, setting="recommend_hot", value=v, at=now) for v in (True, False)])
+    db.add(UserSettingsEvent(user_id=user.id, setting="theme", value="green", at=now))
+    await db.flush()
+
+    async def values():
+        return sorted((await db.execute(
+            select(UserSettingsEvent.value).where(UserSettingsEvent.user_id == user.id, UserSettingsEvent.setting == "recommend_hot")
+        )).scalars(), key=str)
+
+    migration = migration_module("84a71e1f3042")
+    for _ in range(2):
+        await db.execute(text(migration.EVENTS))
+    assert await values() == ["all", "none"]
+    for _ in range(2):
+        await db.execute(text(migration.EVENTS_BACK))
+    assert await values() == [False, True]
+    assert await db.scalar(select(UserSettingsEvent.value).where(
+        UserSettingsEvent.user_id == user.id, UserSettingsEvent.setting == "theme",
+    )) == "green"
 
 
 async def test_the_next_ranking_resumes_from_the_past_the_last_one_kept(world):
@@ -257,18 +303,26 @@ async def _on_map(db, *anime):
     await db.flush()
 
 
-@pytest.mark.parametrize("failing", [(0, 2), (0, 1)])
-async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(db_engine, monkeypatch, failing):
-    """Every user with a ranking is replayed in full; a failing one is recorded by uuid and the rest
-    go on, a success between two failures included, and two in a row stop the job with what it had.
-    A failure is placed at the innermost line of the app's own code, here past numpy's frames. Runs
-    on committed rows, since a failure rolls the session back, so it cleans up after itself."""
-    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
-    async with sessions() as db:
+@pytest.fixture
+async def ranked():
+    """Three users with a ranking, committed: a refresh that fails rolls its session back."""
+    async with async_session_maker() as db:
         users = [await make_user(db, f"rec-refresh-{i}") for i in range(3)]
+        db.add_all(UserSettings(user_id=u.id) for u in users)
         db.add_all(RecommendationState(user_id=u.id, inputs_key="") for u in users)
         await db.commit()
-    bad = {users[i].id for i in failing}
+    yield users
+    async with async_session_maker() as db:
+        await db.execute(delete(Users).where(Users.id.in_([u.id for u in users])))
+        await db.commit()
+
+
+@pytest.mark.parametrize("failing", [(0, 2), (0, 1)])
+async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(ranked, monkeypatch, failing):
+    """Every user with a ranking is replayed in full; a failing one is recorded by uuid and the rest
+    go on, a success between two failures included, and two in a row stop the job with what it had.
+    A failure is placed at the innermost line of the app's own code, here past numpy's frames."""
+    bad = {ranked[i].id for i in failing}
     seen = []
 
     async def refresh(db, user_id, cat):
@@ -279,28 +333,53 @@ async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(db_eng
 
     monkeypatch.setattr(recommender_service, "refresh", refresh)
     monkeypatch.setattr(recommender_dispatcher, "ProgressReporter", NoopProgressReporter)
-    try:
-        async with sessions() as db:
-            job = fake_job()
-            if failing == (0, 1):
-                with pytest.raises(RecommenderRefreshStoppedError) as stopped:
-                    await recommender_dispatcher.recommender_refresh_dispatcher(db, job)
-                assert seen[-2:] == [users[0].id, users[1].id]
-                summary = stopped.value.partial_summary
-            else:
-                summary = await recommender_dispatcher.recommender_refresh_dispatcher(db, job)
-                assert seen[-3:] == [u.id for u in users]
-        assert summary["refreshed"] == len(seen) - 2 == summary["drift"]["quiet"]["users"]
-        # Every user with a ranking, the ones a stop left untried included.
-        assert summary["users"] == len(seen) + (failing == (0, 1))
-        assert [f["user_uuid"] for f in summary["failed_users"]] == [str(users[i].uuid) for i in failing]
-        failure = summary["failed_users"][0]
-        assert failure["error"].startswith("ValueError: ")
-        assert re.fullmatch(r"recommender_compute\.py:\d+", failure["at"])
-    finally:
-        async with sessions() as db:
-            await db.execute(delete(Users).where(Users.id.in_([u.id for u in users])))
-            await db.commit()
+    async with async_session_maker() as db:
+        job = fake_job()
+        if failing == (0, 1):
+            with pytest.raises(RecommenderRefreshStoppedError) as stopped:
+                await recommender_dispatcher.recommender_refresh_dispatcher(db, job)
+            assert seen[-2:] == [ranked[0].id, ranked[1].id]
+            summary = stopped.value.partial_summary
+        else:
+            summary = await recommender_dispatcher.recommender_refresh_dispatcher(db, job)
+            assert seen[-3:] == [u.id for u in ranked]
+    assert summary["refreshed"] == len(seen) - 2 == summary["drift"]["quiet"]["users"]
+    # Every user with a ranking, the ones a stop left untried included.
+    assert summary["users"] == len(seen) + (failing == (0, 1))
+    assert [f["user_uuid"] for f in summary["failed_users"]] == [str(ranked[i].uuid) for i in failing]
+    failure = summary["failed_users"][0]
+    assert failure["error"].startswith("ValueError: ")
+    assert re.fullmatch(r"recommender_compute\.py:\d+", failure["at"])
+
+
+async def test_a_user_without_settings_is_no_deleted_one(db_session):
+    """The refresh would skip them each night without a word."""
+    user = await make_user(db_session, "rec-no-settings")
+    with pytest.raises(UserSettingsNotFoundError):
+        await recommender_service.refresh(db_session, user.id, await recommender_service.load_catalogue(db_session))
+
+
+async def test_the_refresh_skips_the_users_deleted_since_it_listed_them(ranked, monkeypatch):
+    """Two in a row, which as failures would stop the job."""
+    gone = {u.id for u in ranked[:2]}
+    replay = recommender_service.refresh
+    seen = []
+
+    async def refresh(db, user_id, cat):
+        seen.append(user_id)
+        if user_id not in gone:
+            return QUIET
+        async with async_session_maker() as other:
+            await other.execute(delete(Users).where(Users.id == user_id))
+            await other.commit()
+        return await replay(db, user_id, cat)
+
+    monkeypatch.setattr(recommender_service, "refresh", refresh)
+    monkeypatch.setattr(recommender_dispatcher, "ProgressReporter", NoopProgressReporter)
+    async with async_session_maker() as db:
+        summary = await recommender_dispatcher.recommender_refresh_dispatcher(db, fake_job())
+    assert summary["refreshed"] == summary["users"] == len(seen) - 2
+    assert summary["failed_users"] == []
 
 
 @pytest.mark.parametrize(("last", "killed"), [(False, False), (True, False), (True, True)],
@@ -455,6 +534,7 @@ async def test_the_anime_page_reads_a_fresh_ranking_without_logging_the_row(worl
 @pytest.mark.parametrize(("case", "reason"), [
     ("off the map, finished", "off_map"),
     ("unaired, listed", "unaired"),
+    ("unaired past its date, listed", "unaired"),
     ("listed, finished", "waiting"),
     ("finished", "finished"),
     ("dropped", "dropped"),
@@ -470,6 +550,8 @@ async def test_an_anime_left_out_of_the_ranking_says_why(world, case, reason):
         await _on_map(db, a)
     if case.startswith("unaired"):
         await db.execute(update(Media).where(Media.id == m.id).values(airing_status=AIRING_STATUS_NOT_YET_AIRED))
+    if "past its date" in case:
+        await db.execute(update(Media).where(Media.id == m.id).values(**premiere_columns(date(2020, 1, 1))))
     if "listed" in case:
         db.add(Watchlist(user_id=user.id, media_id=m.id, tag_id=tag.id, priority=2))
     status = {"finished": WatchStatus.completed, "dropped": WatchStatus.dropped, "on hold": WatchStatus.on_hold}
@@ -503,20 +585,78 @@ async def test_the_history_reads_the_watchlists_log(world):
     assert await recommender_service.load_log_start(db) == start.timestamp()
 
 
+async def test_the_catalogue_tells_a_date_from_a_year(world):
+    """A year MAL gives alone still ages an anime, by its January 1st, but is no day it ended:
+    read as one, a finished anime would be said to have ended so many days ago. Nor is the premiere
+    of a media whose end is a year."""
+    db, _, _, anime, media, _ = world
+    await _on_map(db, *anime)
+    for m, columns in zip(media, (
+        {"anime_season_year": 2006}, {**premiere_columns(date(2019, 4, 27)), "aired_to_year": 2019},
+        premiere_columns(date(2019, 4, 27)),
+    ), strict=True):
+        await db.execute(update(Media).where(Media.id == m.id).values(columns))
+    _, rows = await recommender_service.recommendation_dao.catalogue(db)
+    read = {r.media_id: (r.finished_on, r.premiere_day, r.season_key) for r in rows}
+    spring = date(2019, 4, 27)
+    assert [read[m.id] for m in media] == [
+        (None, date(2006, 1, 1), None), (None, spring, 20192), (spring, spring, 20192),
+    ]
+
+
+async def test_the_finale_agrees_with_latest_aired(db_session):
+    """Over a finished main story the ranking dates the last finale as the Latest aired sort does,
+    and has none exactly where the sort knows only a year: their shared columns, combined twice. They
+    part on a season airing without an end date, which has no finale in the ranking, while the sort
+    stays at the last finish."""
+    def ran(start, end=None, **columns):
+        return {"aired_from": start, "aired_to": end, **columns}
+
+    march, year_2019 = ran(date(2019, 1, 6), date(2019, 3, 24)), {"aired_to_year": 2019}
+    stories = [
+        [march],
+        [ran(date(2017, 1, 8), date(2017, 6, 25)), ran(date(2018, 4, 1), **year_2019)],
+        [ran(date(2016, 4, 3), **year_2019), ran(date(2017, 1, 8), date(2017, 6, 25))],
+        [march, ran(date(2019, 7, 1), **year_2019)],
+        [march, {"anime_season_year": 2016}],
+        [march, {"anime_season_year": 2020}],
+        [{"anime_season_year": 2020}],
+    ]
+    anime = [Anime(mal_id=-94000 - i, title=f"A-9400{i}-ends") for i in range(len(stories))]
+    db_session.add_all(anime)
+    await db_session.flush()
+    db_session.add_all(
+        Media(**media_kwargs(a.id, a.mal_id * 10 - i, **part)) for a, parts in zip(anime, stories, strict=True)
+        for i, part in enumerate(parts)
+    )
+    await db_session.flush()
+    await _on_map(db_session, *anime)
+    cat = rc.catalogue(*await recommender_service.recommendation_dao.catalogue(db_session), chronological_media_key)
+    finale = rc.state(cat, rc.DAY * 30000, np.zeros(0, dtype=np.int64), np.zeros(0, dtype="U9")).finale
+    places = await aired_by_id(db_session, [a.id for a in anime], per_anime=True)
+    read = [finale[cat.row_of[a.id]] for a in anime]
+    assert [None if math.isnan(d) else rc.EPOCH + timedelta(days=d) for d in read] == [places[a.id].finale_on for a in anime]
+    assert [places[a.id].finale_year for a in anime] == [None, 2019, 2019, None, None, 2020, 2020]
+
+
 async def test_the_sql_watching_order_matches_the_projects(db_session):
-    """`SEASON_KEY` with nulls last, then MAL id — the order `for_you_key` gives one anime's
-    media — orders as `chronological_media_key` does."""
+    """The order `for_you_key` gives one ranked anime's media is `chronological_media_key`'s."""
     anime = Anime(mal_id=-93000, title="A-93000-chrono")
     db_session.add(anime)
     await db_session.flush()
     seasons = [(2021, SeasonType.Spring, 5), (2020, SeasonType.Fall, 9), (None, None, 1), (2021, SeasonType.Winter, 7),
-               (2021, SeasonType.Spring, 3)]
+               (2021, SeasonType.Spring, 3), (2020, None, 4), (2021, None, 2)]
     for year, season, mal in seasons:
         db_session.add(Media(**media_kwargs(anime.id, -93000 - mal, anime_season_year=year, anime_season_name=season)))
+    user = await make_user(db_session, "rec-chrono")
+    db_session.add(Recommendation(
+        user_id=user.id, anime_id=anime.id, rank=1, verdict=RecommendationVerdict.RECOMMENDED, held=False, lines=[],
+    ))
     await db_session.flush()
     rows = (await db_session.execute(
         select(Media.anime_season_year, Media.anime_season_name, Media.mal_id)
-        .where(Media.anime_id == anime.id).order_by(SEASON_KEY.nulls_last(), Media.mal_id)
+        .join(Recommendation, recommendation_of(user.id, Media.anime_id))
+        .where(Media.anime_id == anime.id).order_by(*for_you_key(per_anime=False)[1])
     )).all()
     assert list(rows) == sorted(rows, key=lambda r: chronological_media_key(r[0], r[1], r[2]))
 
@@ -564,11 +704,15 @@ async def _added_genre(db, anime, media, monkeypatch):
     db.add(MediaGenre(media_id=media[0].id, genre_id=genre.id))
 
 
+async def _added_link(db, anime, media, monkeypatch):
+    db.add(MediaRelationEdges(media_id=media[0].id, edges=[[media[1].mal_id, "sequel"]]))
+
+
 async def _refit(db, anime, media, monkeypatch):
     await _on_map(db, anime[0])
 
 
-@pytest.mark.parametrize("change", [_added_media, _deleted_media, _updated_media, _added_genre, _refit])
+@pytest.mark.parametrize("change", [_added_media, _deleted_media, _updated_media, _added_genre, _added_link, _refit])
 async def test_the_catalogue_is_kept_until_a_row_it_is_built_from_changes(world, monkeypatch, change):
     """Every ranking reads one catalogue, built again only once a write moved what it was built
     from, and read-only, since every user shares it."""
@@ -580,6 +724,21 @@ async def test_the_catalogue_is_kept_until_a_row_it_is_built_from_changes(world,
     await change(db, anime, media, monkeypatch)
     await db.flush()
     assert await recommender_service.load_catalogue(db) is not kept
+
+
+async def test_the_catalogue_leaves_an_unstarted_retelling_out_of_the_awaited_story(world):
+    """What the query marks reaches the ranking: an announced remake is main story, but not in the
+    awaited one an unlisted anime is judged over."""
+    db, _, _, anime, media, _ = world
+    await _on_map(db, anime[0])
+    remake = Media(**media_kwargs(
+        anime[0].id, -92200, airing_status=AIRING_STATUS_NOT_YET_AIRED, relation_type=RelationType.AlternativeVersion))
+    db.add(remake)
+    await db.flush()
+    cat = await recommender_service.load_catalogue(db)
+    row = cat.row_of[anime[0].id]
+    assert cat.main[cat.position_of[remake.id]]
+    assert cat.awaited_of[row] == [cat.position_of[media[0].id]]
 
 
 def test_listings_follow_the_log():
@@ -607,6 +766,8 @@ def test_the_stored_concepts_are_the_rankings():
     timing's facets all agree, so a concept added to the ranking has to reach every one."""
     lines = typing.get_args(typing.get_args(ReasonLine)[0])
     assert [c.value for c in RecommendationConcept] == list(rc.CONCEPTS)
+    assert [r.value for r in HotReason] == list(rc.HOT_REASONS)  # in order: every list of reasons takes it
+    assert {s.value for s in HotSetting} == {"all", "airing", "none", *rc.FINALE_WITHIN}
     assert [typing.get_args(line.model_fields["concept"].annotation)[0] for line in lines] == list(rc.CONCEPTS)
     assert set(typing.get_args(Timing.model_fields["facet"].annotation)) == set(rc.DUE)
 

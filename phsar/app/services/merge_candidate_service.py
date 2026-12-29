@@ -14,6 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.daos.merge_candidate_dao import MergeCandidateDAO
+from app.daos.split_candidate_dao import (
+    ClusterSignature,
+    SplitCandidateDAO,
+    cluster_signature,
+)
 from app.exceptions import (
     InvalidMergeKeepError,
     MergeCandidateAlreadyResolvedError,
@@ -24,6 +29,8 @@ from app.models.anime import Anime
 from app.models.media import Media
 from app.models.merge_candidate import MergeCandidate, MergeCandidateStatus
 from app.schemas.admin_schema import (
+    FollowingSplit,
+    FollowingSplitMember,
     MergeCandidateAnimeSummary,
     MergeCandidateListItem,
     PendingReclassification,
@@ -32,29 +39,57 @@ from app.seeders.split_candidate_backfiller import (
     detect_split_candidates_for_anime,
 )
 from app.services.anime_relation_service import (
-    preview_reclassifications,
+    preview_merge,
     reclassify_anime,
 )
 from app.services.anime_summary import summarize_anime
+from app.services.delete_candidate_service import detect_low_signal_candidates
 from app.services.merge_detection_service import detect_merge_candidates
+from app.services.relation_classifier import DisjointFranchise
 from app.services.spoiler_service import refresh_spoiler_cache_for_anime_ids
 
 logger = logging.getLogger(__name__)
 
 merge_candidate_dao = MergeCandidateDAO()
+split_candidate_dao = SplitCandidateDAO()
 
 
 _AIRED_FROM_NULL_SENTINEL = date.max
 
 
 def _rank_key(summary: MergeCandidateAnimeSummary, anime_id: int) -> tuple:
-    """Sort key for the recommended-keep ordering: earliest aired_from
+    """Sort key for the recommended-keep ordering: earliest premiere_day
     ASC (NULL sorts last), rating_count DESC, anime_id ASC as the stable
     fallback."""
     return (
         summary.earliest_aired_from or _AIRED_FROM_NULL_SENTINEL,
         -summary.rating_count,
         anime_id,
+    )
+
+
+def _following_split(
+    row: MergeCandidate,
+    franchises: list[DisjointFranchise],
+    already_raised: dict[int, list[ClusterSignature]],
+) -> FollowingSplit | None:
+    """The separate series the merged anime would hold, and which side has to be kept
+    for detection to raise them. `already_raised` is `SplitCandidateDAO.signatures_by_anime`."""
+    if not franchises:
+        return None
+    pair = (row.anime_a, row.anime_b)
+    members = {
+        media.mal_id: FollowingSplitMember(
+            media_uuid=str(media.uuid), title=media.title,
+            name_eng=media.name_eng, name_jap=media.name_jap,
+            anime_uuid=str(anime.uuid),
+        )
+        for anime in pair for media in anime.media
+    }
+    signature = cluster_signature(franchises)
+    return FollowingSplit(
+        clusters=[[members[mal_id] for mal_id in f["member_mal_ids"]] for f in franchises],
+        raised_if_kept=[str(anime.uuid) for anime in pair if signature not in already_raised[anime.id]],
     )
 
 
@@ -68,22 +103,20 @@ async def list_pending(db: AsyncSession) -> list[MergeCandidateListItem]:
         anime_ids.add(row.anime_a_id)
         anime_ids.add(row.anime_b_id)
     rating_counts = await merge_candidate_dao.get_rating_counts_for_anime(db, anime_ids)
+    already_raised = await split_candidate_dao.signatures_by_anime(db, anime_ids)
 
     items: list[MergeCandidateListItem] = []
     for row in rows:
         a_summary = summarize_anime(row.anime_a, rating_counts.get(row.anime_a_id, 0))
         b_summary = summarize_anime(row.anime_b, rating_counts.get(row.anime_b_id, 0))
-        # Compute the preview from the unswapped pair (anime_a is the
-        # survivor by convention) so the diff reflects "A absorbs B".
-        # The recommended-keep swap below only affects which side
-        # shows as 'A' in the card; the merge always re-parents B → A.
+        preview = preview_merge(row.anime_a, row.anime_b)
         pending = [
             PendingReclassification(
                 media_uuid=str(media.uuid), title=media.title,
                 name_eng=media.name_eng, name_jap=media.name_jap,
                 old_relation_type=old_rt, new_relation_type=new_rt,
             )
-            for media, old_rt, new_rt in preview_reclassifications(row.anime_a, row.anime_b)
+            for media, old_rt, new_rt in preview.reclassified
         ]
         if _rank_key(a_summary, row.anime_a_id) > _rank_key(b_summary, row.anime_b_id):
             a_summary, b_summary = b_summary, a_summary
@@ -95,6 +128,7 @@ async def list_pending(db: AsyncSession) -> list[MergeCandidateListItem]:
             anime_a=a_summary,
             anime_b=b_summary,
             pending_reclassifications=pending,
+            following_split=_following_split(row, preview.franchises, already_raised),
         ))
     return items
 
@@ -109,16 +143,18 @@ async def _ensure_pending(db: AsyncSession, uuid: UUID) -> MergeCandidate:
 
 
 async def dismiss(db: AsyncSession, uuid: UUID) -> None:
-    """Mark a candidate as reviewed-but-not-merged. No DB mutation otherwise."""
+    """Mark a candidate as reviewed-but-not-merged. The catalogue stays as it is, but a
+    low-signal entry the pair kept out of the delete queue goes there now."""
     candidate = await _ensure_pending(db, uuid)
     candidate.status = MergeCandidateStatus.dismissed
+    await detect_low_signal_candidates(db)
     await db.commit()
 
 
 async def list_dismissed(db: AsyncSession) -> list[MergeCandidateListItem]:
     """Dismissed pairs for the admin 'Dismissed decisions' history. Same
     summary shape as `list_pending` (so the card reuses one renderer) but
-    skips the reclassification preview and the recommended-keep swap — this
+    skips the previews and the recommended-keep swap — this
     is a read-back of a past decision, not a live merge surface — and stamps
     `dismissed_at` for display/sort."""
     rows = await merge_candidate_dao.list_dismissed_with_anime(db)
@@ -187,12 +223,10 @@ async def merge(
     its media re-parented onto the survivor.
 
     Cascade kills the candidate row + every other pending candidate that
-    referenced the deleted anime on either side. Re-detection runs against
-    the survivor afterwards: if the merged-in media surfaces a fresh
-    similarity against some third anime that wasn't flagged before, it
-    gets pushed into the queue for admin review (e.g. A-B and B-C were
-    pending; merging A-B should re-evaluate A-C). Spoiler cache is
-    recomputed scoped to the survivor (frontiers run per-anime, and B's
+    referenced the deleted anime on either side. Re-detection runs
+    afterwards: for merges against the survivor, and for the delete queue,
+    where the cascade can free an entry that a pair with B held back.
+    Spoiler cache is recomputed scoped to the survivor (frontiers run per-anime, and B's
     media are now under A so that one anime covers every moved row).
 
     Fail-loud on shared mal_ids: per-design assumption is that Media.mal_id
@@ -265,8 +299,10 @@ async def merge(
     if anime_a is not None:
         # Re-run detection against the survivor: B's old pairs are gone, but
         # B's media is now under A and may match against a third anime that
-        # didn't trigger before. seen_pairs short-circuits anything admin
-        # already decided, so this only adds genuinely new candidates.
+        # didn't trigger before (A-B and B-C were pending: is A-C one now?).
+        # seen_pairs short-circuits anything admin already decided, so this only
+        # adds genuinely new candidates. A dismissed B-C can come back as A-C on
+        # purpose: docs/features/relations.md, "Executing a merge or split".
         #
         # Use SAVEPOINT instead of session.rollback(): a rollback would
         # expire `anime_a`, and the `str(anime_a.uuid)` return line below
@@ -274,6 +310,7 @@ async def merge(
         try:
             async with db.begin_nested():
                 await detect_merge_candidates(db, new_anime_ids=[anime_a.id])
+                await detect_low_signal_candidates(db)
             await db.commit()
         except Exception:
             logger.exception("Post-merge re-detection failed; merge itself succeeded")

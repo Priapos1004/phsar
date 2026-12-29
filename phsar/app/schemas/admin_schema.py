@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 from app.models.users import RoleType
+from app.schemas.common_schema import ConfirmText
 
 
 class PendingReclassification(BaseModel):
@@ -28,9 +29,8 @@ class PendingReclassification(BaseModel):
 class MergeCandidateAnimeSummary(BaseModel):
     """Side-by-side card payload for the admin UI: just enough to compare
     two anime at a glance without round-tripping back to /anime?uuid=.
-    `earliest_aired_from` and `rating_count` drive the recommended-keep
-    ordering — admin sees them as visible justification for which side is
-    surfaced as A."""
+    `earliest_aired_from` (a `Media.premiere_day`, so not shown) and `rating_count`
+    drive the recommended-keep ordering: which side is surfaced as A."""
     uuid: str
     title: str
     name_eng: str | None = None
@@ -55,6 +55,23 @@ class FinishedAnimeItem(BaseModel):
     marked_at: datetime
 
 
+class FollowingSplitMember(BaseModel):
+    """One media the split would move out, and the side of the pair it is on now."""
+    media_uuid: str
+    title: str
+    name_eng: str | None = None
+    name_jap: str | None = None
+    anime_uuid: str
+
+
+class FollowingSplit(BaseModel):
+    """The split candidate a merge would raise: one cluster per new anime, as the
+    split queue would list it."""
+    clusters: list[list[FollowingSplitMember]]
+    # The sides whose keeping raises it.
+    raised_if_kept: list[str]
+
+
 class MergeCandidateListItem(BaseModel):
     uuid: str
     similarity_score: float
@@ -67,6 +84,8 @@ class MergeCandidateListItem(BaseModel):
     anime_a: MergeCandidateAnimeSummary
     anime_b: MergeCandidateAnimeSummary
     pending_reclassifications: list[PendingReclassification] = Field(default_factory=list)
+    # None where the merged anime holds no separate series, and in the dismissed list.
+    following_split: FollowingSplit | None = None
 
 
 class MergeRequest(BaseModel):
@@ -175,7 +194,7 @@ class DeleteCandidateRemoveRequest(BaseModel):
     or scrape re-adds it. Defaults false — see `docs/features/curation.md` for
     why that asymmetry is deliberate.
     """
-    confirm: str
+    confirm: ConfirmText
     blacklist: bool = False
 
 
@@ -195,7 +214,7 @@ class SplitResult(BaseModel):
 
 class SplitBackfillResult(BaseModel):
     """Returned by the manual re-detect trigger for SplitCandidates.
-    `inserted` counts new or updated rows; idempotent on no-change reruns."""
+    `inserted` counts new rows; idempotent on no-change reruns."""
     inserted: int
 
 
@@ -277,7 +296,8 @@ class SweepTierBreakdown(BaseModel):
     cascade (an airing anime that is also stabilizing counts under
     `airing_now`, not `stabilizing`). Membership, not due-ness — counts
     reflect where each anime sits in the cycle and stay stable across
-    sweeps. `weekly_cycle` = has a recent main; `archival_cycle` =
+    sweeps. `weekly_cycle` = on the weekly cadence (`anime_dao._on_weekly_cycle`);
+    `archival_cycle` =
     premiered over SWEEP_ARCHIVAL_AGE_YEARS ago, on the 180-day net;
     `long_cycle` = the rest, on the 90-day net. Sum equals total anime
     count, so the card can render each bucket as a share of the catalog.

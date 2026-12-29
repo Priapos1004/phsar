@@ -73,6 +73,7 @@ def media_unconnected_from_info(media_info: dict, relation_type: str) -> MediaUn
         airing_status=media_info.get("airing_status"),
         aired_from=media_info.get("aired_from"),
         aired_to=media_info.get("aired_to"),
+        aired_to_year=media_info.get("aired_to_year"),
         duration=media_info.get("duration"),
         duration_seconds=media_info.get("duration_seconds"),
         genres=media_info.get("genres"),

@@ -1,124 +1,33 @@
 <script lang="ts">
-    import { onMount } from 'svelte';
-    import { api, ApiError } from '#lib/api.ts';
     import { Button } from '#lib/components/ui/button/index.ts';
     import * as Card from '#lib/components/ui/card/index.ts';
     import { Badge } from '#lib/components/ui/badge/index.ts';
     import Tooltip from '#lib/components/Tooltip.svelte';
     import DismissedDecisionsSection from '#lib/components/admin/DismissedDecisionsSection.svelte';
+    import ExpandToggle from '#lib/components/admin/ExpandToggle.svelte';
     import Split from '@lucide/svelte/icons/split';
     import X from '@lucide/svelte/icons/x';
     import RefreshCw from '@lucide/svelte/icons/refresh-cw';
     import Search from '@lucide/svelte/icons/search';
-    import ChevronRight from '@lucide/svelte/icons/chevron-right';
-    import ChevronDown from '@lucide/svelte/icons/chevron-down';
-    import { bumpCatalogueChanged, bumpCurationRefresh } from '#lib/stores/jobs.ts';
     import { buildDetailHref } from '#lib/utils/navigation.ts';
     import { formatRelationType, resolveTitle } from '#lib/utils/formatString.ts';
     import { userSettings } from '#lib/stores/userSettings.ts';
     import { confirmClick } from '#lib/utils/arm.svelte.ts';
-    import type {
-        SplitBackfillResult,
-        SplitCandidateListItem,
-        SplitResult,
-    } from '#lib/types/api.ts';
+    import { CurationQueue } from '#lib/utils/curationQueue.svelte.ts';
+    import type { SplitCandidateListItem, SplitResult } from '#lib/types/api.ts';
 
     let nameLanguage = $derived($userSettings?.name_language ?? 'english');
 
-    let candidates = $state<SplitCandidateListItem[]>([]);
-    // `loading` flips off after the first fetch and stays off; subsequent
-    // fetches only toggle `refreshing`. Same silent-refresh pattern as
-    // MergeCandidatesCard.
-    let loading = $state(true);
-    let refreshing = $state(false);
-    let redetecting = $state(false);
-    let busy = $derived(loading || refreshing || redetecting);
-    let error = $state('');
-    let info = $state('');
-    let busyUuid = $state<string | null>(null);
+    const queue = new CurationQueue<SplitCandidateListItem>('split');
     let confirmSplitUuid = $state<string | null>(null);
     let confirmDismissUuid = $state<string | null>(null);
     let expandedClusters = $state<Record<string, boolean>>({});
 
-    onMount(async () => {
-        await fetchCandidates();
-        loading = false;
-    });
-
-    async function refreshCandidates() {
-        info = '';
-        await fetchCandidates();
-    }
-
-    async function fetchCandidates() {
-        refreshing = true;
-        error = '';
-        try {
-            candidates = await api.get<SplitCandidateListItem[]>('/admin/split-candidates');
-        } catch (err) {
-            error = err instanceof ApiError ? err.detail : 'Failed to load split candidates';
-        } finally {
-            refreshing = false;
-        }
-    }
-
     async function handleSplit(uuid: string) {
-        busyUuid = uuid;
-        error = '';
-        info = '';
-        try {
-            const result = await api.post<SplitResult>('/admin/split-candidates/split', {}, { params: { uuid } });
-            confirmSplitUuid = null;
-            const count = result.new_anime_uuids.length;
-            info = `Split succeeded — ${count} new anime row${count === 1 ? '' : 's'} created.`;
-            // Refetch so the resolved row drops out and any post-split
-            // detection (nested clusters, fresh merge candidates against
-            // the new anime) lands on the next paint.
-            await fetchCandidates();
-            // A successful split also touches merge candidates (post-split
-            // detection re-runs against the new anime), so bump curation
-            // refresh — covers both surfaces in one signal.
-            bumpCurationRefresh();
-            bumpCatalogueChanged();
-        } catch (err) {
-            error = err instanceof ApiError ? err.detail : 'Failed to split';
-        } finally {
-            busyUuid = null;
-        }
-    }
-
-    async function handleRedetect() {
-        redetecting = true;
-        error = '';
-        info = '';
-        try {
-            const result = await api.post<SplitBackfillResult>('/admin/split-candidates/backfill', {});
-            info = result.inserted === 0
-                ? 'No new split candidates found.'
-                : `Flagged ${result.inserted} new candidate${result.inserted === 1 ? '' : 's'}.`;
-            await fetchCandidates();
-            if (result.inserted > 0) bumpCurationRefresh();
-        } catch (err) {
-            error = err instanceof ApiError ? err.detail : 'Failed to re-run detection';
-        } finally {
-            redetecting = false;
-        }
-    }
-
-    async function handleDismiss(uuid: string) {
-        busyUuid = uuid;
-        error = '';
-        info = '';
-        try {
-            await api.post('/admin/split-candidates/dismiss', {}, { params: { uuid } });
-            confirmDismissUuid = null;
-            candidates = candidates.filter((c) => c.uuid !== uuid);
-            bumpCurationRefresh();
-        } catch (err) {
-            error = err instanceof ApiError ? err.detail : 'Failed to dismiss';
-        } finally {
-            busyUuid = null;
-        }
+        const result = await queue.decide<SplitResult>(uuid, 'split');
+        if (!result) return;
+        const count = result.new_anime_uuids.length;
+        queue.info = `Split succeeded — ${count} new anime row${count === 1 ? '' : 's'} created.`;
     }
 
     function sourceSummaryLine(c: SplitCandidateListItem): string {
@@ -135,7 +44,7 @@
 <Card.Root>
     <Card.Header>
         <div class="flex items-center justify-between">
-            <h2 class="text-lg font-semibold text-card-foreground">Split Candidates ({candidates.length})</h2>
+            <h2 class="text-lg font-semibold text-card-foreground">Split Candidates ({queue.rows.length})</h2>
             <div class="flex items-center gap-1">
                 <Tooltip text="Re-run disjoint-franchise detection across the catalog">
                     {#snippet trigger(props)}
@@ -143,18 +52,18 @@
                             {...props}
                             variant="ghost"
                             size="sm"
-                            onclick={handleRedetect}
-                            disabled={busy}
+                            onclick={() => queue.redetect()}
+                            disabled={queue.busy}
                             aria-label="Re-run disjoint-franchise detection"
                         >
-                            <Search class="size-4 {redetecting ? 'animate-pulse' : ''}" />
+                            <Search class="size-4 {queue.redetecting ? 'animate-pulse' : ''}" />
                         </Button>
                     {/snippet}
                 </Tooltip>
                 <Tooltip text="Refresh">
                     {#snippet trigger(props)}
-                        <Button {...props} variant="ghost" size="sm" onclick={refreshCandidates} disabled={busy} aria-label="Refresh">
-                            <RefreshCw class="size-4 {refreshing ? 'animate-spin' : ''}" />
+                        <Button {...props} variant="ghost" size="sm" onclick={() => queue.load()} disabled={queue.busy} aria-label="Refresh">
+                            <RefreshCw class="size-4 {queue.refreshing ? 'animate-spin' : ''}" />
                         </Button>
                     {/snippet}
                 </Tooltip>
@@ -163,22 +72,22 @@
         <p class="text-xs text-muted-foreground">
             Anime that bundle disjoint sub-franchises (e.g. BNHA + Vigilante under one row). Splitting creates a fresh anime per cluster and re-parents the media — ratings stay attached to the same media.
         </p>
-        {#if info}
-            <p class="text-xs text-primary mt-1">{info}</p>
+        {#if queue.info}
+            <p class="text-xs text-primary mt-1">{queue.info}</p>
         {/if}
     </Card.Header>
     <Card.Content>
-        {#if error}
-            <p class="text-destructive text-sm mb-3">{error}</p>
+        {#if queue.error}
+            <p class="text-destructive text-sm mb-3">{queue.error}</p>
         {/if}
 
-        {#if loading}
+        {#if queue.loading}
             <p class="text-muted-foreground text-sm">Loading…</p>
-        {:else if candidates.length === 0}
+        {:else if queue.rows.length === 0}
             <p class="text-muted-foreground text-sm">No pending split candidates.</p>
         {:else}
             <div class="space-y-3">
-                {#each candidates as c (c.uuid)}
+                {#each queue.rows as c (c.uuid)}
                     {@const sourceTitle = resolveTitle(c.source_anime.title, c.source_anime.name_eng, c.source_anime.name_jap, nameLanguage)}
                     <div class="rounded-lg border bg-muted/30 px-4 py-3 space-y-3">
                         <div class="flex items-center gap-2 flex-wrap text-xs">
@@ -206,20 +115,11 @@
                         </div>
 
                         <div class="text-xs">
-                            <button
-                                type="button"
-                                class="text-muted-foreground hover:text-primary transition flex items-center gap-1"
+                            <ExpandToggle
+                                open={expandedClusters[c.uuid]}
+                                label={`${c.clusters.reduce((acc, cl) => acc + cl.members.length, 0)} media across ${c.clusters.length} new anime row${c.clusters.length === 1 ? '' : 's'}`}
                                 onclick={() => (expandedClusters[c.uuid] = !expandedClusters[c.uuid])}
-                            >
-                                {#if expandedClusters[c.uuid]}
-                                    <ChevronDown class="size-3" />
-                                {:else}
-                                    <ChevronRight class="size-3" />
-                                {/if}
-                                <span>
-                                    {c.clusters.reduce((acc, cl) => acc + cl.members.length, 0)} media across {c.clusters.length} new anime row{c.clusters.length === 1 ? '' : 's'}
-                                </span>
-                            </button>
+                            />
                             {#if expandedClusters[c.uuid]}
                                 <div class="mt-2 space-y-3">
                                     {#each c.clusters as cluster, ci (cluster.suggested_anchor_mal_id)}
@@ -255,18 +155,18 @@
 
                         <div class="flex justify-end gap-2 pt-1">
                             {#if confirmSplitUuid === c.uuid}
-                                <Button variant="secondary" size="sm" onclick={() => (confirmSplitUuid = null)} disabled={busyUuid === c.uuid}>
+                                <Button variant="secondary" size="sm" onclick={() => (confirmSplitUuid = null)} disabled={queue.busyUuid === c.uuid}>
                                     Cancel
                                 </Button>
-                                <Button size="sm" onclick={confirmClick(() => void handleSplit(c.uuid))} disabled={busyUuid === c.uuid}>
-                                    {busyUuid === c.uuid ? 'Splitting…' : 'Confirm split'}
+                                <Button size="sm" onclick={confirmClick(() => void handleSplit(c.uuid))} disabled={queue.busyUuid === c.uuid}>
+                                    {queue.busyUuid === c.uuid ? 'Splitting…' : 'Confirm split'}
                                 </Button>
                             {:else if confirmDismissUuid === c.uuid}
-                                <Button variant="secondary" size="sm" onclick={() => (confirmDismissUuid = null)} disabled={busyUuid === c.uuid}>
+                                <Button variant="secondary" size="sm" onclick={() => (confirmDismissUuid = null)} disabled={queue.busyUuid === c.uuid}>
                                     Cancel
                                 </Button>
-                                <Button variant="destructive" size="sm" onclick={confirmClick(() => void handleDismiss(c.uuid))} disabled={busyUuid === c.uuid}>
-                                    {busyUuid === c.uuid ? 'Dismissing…' : 'Confirm dismiss'}
+                                <Button variant="destructive" size="sm" onclick={confirmClick(() => void queue.decide(c.uuid, 'dismiss'))} disabled={queue.busyUuid === c.uuid}>
+                                    {queue.busyUuid === c.uuid ? 'Dismissing…' : 'Confirm dismiss'}
                                 </Button>
                             {:else}
                                 <Tooltip text="Dismiss — keep bundled">
@@ -292,9 +192,8 @@
 
         <DismissedDecisionsSection
             kind="split"
-            listUrl="/admin/split-candidates/dismissed"
-            basePath="/admin/split-candidates"
-            onResurfaced={handleRedetect}
+            basePath={queue.path}
+            onResurfaced={() => queue.redetect()}
         >
             {#snippet row(item: SplitCandidateListItem)}
                 <div class="text-sm font-medium text-card-foreground">{resolveTitle(item.source_anime.title, item.source_anime.name_eng, item.source_anime.name_jap, nameLanguage)}</div>

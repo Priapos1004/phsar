@@ -12,7 +12,7 @@ from app.models.user_settings import SpoilerLevel, UserSettings
 from app.models.user_visible_media import UserVisibleMedia
 from app.models.users import RoleType, Users
 from app.services import auth_service, tag_service, user_settings_service
-from app.services.spoiler_service import recompute_visibility_for_user
+from app.services.spoiler_service import refresh_spoiler_cache_for_anime_ids
 
 logger = logging.getLogger(__name__)
 
@@ -44,42 +44,10 @@ async def seed_guest_user(db: AsyncSession):
     await _seed_user(db, settings.GUEST_USERNAME, settings.GUEST_PASSWORD, RoleType.RestrictedUser)
 
 
-async def backfill_spoiler_visibility(db: AsyncSession):
-    """Recompute spoiler visibility for users who have no rows in user_visible_media.
-    Covers new deployments and users created before the feature existed.
-
-    This is the ONLY whole-catalog recompute path — post-mutation recomputes
-    are scoped via `spoiler_service.refresh_spoiler_cache_for_anime_ids`. It's
-    also the mop-up for any non-restricted user a scoped recompute skipped on
-    failure. Per-user try/commit so a poisoned user (stale rating FKs, etc.)
-    doesn't abort startup — it can't itself be fragile."""
-    # Exclude restricted users: they're pinned to spoiler=off and never
-    # read the cache, so they'd otherwise show up here every startup
-    # (always zero rows) and get re-seeded for nothing.
-    stmt = (
-        select(Users.id)
-        .outerjoin(UserVisibleMedia, Users.id == UserVisibleMedia.user_id)
-        .where(
-            UserVisibleMedia.id.is_(None),
-            Users.role != RoleType.RestrictedUser,
-        )
-    )
-    result = await db.execute(stmt)
-    user_ids = result.scalars().all()
-
-    if not user_ids:
-        return
-
-    succeeded = 0
-    for user_id in user_ids:
-        try:
-            await recompute_visibility_for_user(db, user_id)
-            await db.commit()
-            succeeded += 1
-        except Exception:
-            await db.rollback()
-            logger.exception("Spoiler-visibility backfill failed for user %s", user_id)
-    logger.info(f"Backfilled spoiler visibility for {succeeded}/{len(user_ids)} user(s).")
+async def recheck_spoiler_visibility(db: AsyncSession):
+    """Correct every user's stored visible media; why every user: docs/features/spoilers.md, "The cache"."""
+    if corrected := await refresh_spoiler_cache_for_anime_ids(db, None):
+        logger.info("Corrected spoiler visibility for %d user(s).", corrected)
 
 
 async def purge_restricted_user_spoiler_cache(db: AsyncSession):

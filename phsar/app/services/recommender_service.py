@@ -7,7 +7,7 @@ import math
 import os
 import time
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import NamedTuple
 from uuid import UUID
@@ -22,6 +22,7 @@ from app.daos.job_dao import JobDAO
 from app.daos.rating_dao import RatingDAO
 from app.daos.recommendation_dao import CATALOGUE_INPUTS, RecommendationDAO
 from app.daos.search_filters import utc_today
+from app.daos.user_dao import UserDAO
 from app.daos.watch_event_dao import WatchEventDAO
 from app.exceptions import AnimeNotFoundByUuidError, RatingNotFoundError
 from app.models.job import JobKind, JobStatus
@@ -40,6 +41,7 @@ from app.services.user_settings_service import settings_row
 logger = logging.getLogger(__name__)
 rating_dao = RatingDAO()
 recommendation_dao = RecommendationDAO()
+user_dao = UserDAO()
 watch_event_dao = WatchEventDAO()
 # The hidden-gem bonus reads the Hidden gems carousel's own thresholds, and a test pins the filters
 # it checks to the carousel's, so the two can't drift.
@@ -111,15 +113,18 @@ async def load_stretches(db: AsyncSession, user_id: int) -> list[recommender_aud
     ]
 
 
-async def load_hot_setting(db: AsyncSession, user_id: int) -> list[tuple[float, bool]]:
-    """The user's hot setting over time, as `recommender_audit.watch_through` takes it."""
-    return [(at.timestamp(), bool(value)) for at, value in await recommendation_dao.hot_setting(db, user_id)]
+async def load_hot_setting(db: AsyncSession, user_id: int) -> list[tuple[float, str]]:
+    """The user's hot level over time, as `recommender_audit.watch_through` takes it."""
+    return [(at.timestamp(), str(value)) for at, value in await recommendation_dao.hot_setting(db, user_id)]
 
 
 async def load_hot_log(db: AsyncSession, user_id: int) -> list[recommender_audit.HotStretch]:
     """The user's hot log, as `recommender_audit.watch_through` takes it."""
     return [
-        recommender_audit.HotStretch(s.anime_id, s.created_at.timestamp(), s.closed_at.timestamp() if s.closed_at else math.inf)
+        recommender_audit.HotStretch(
+            s.anime_id, s.created_at.timestamp(), s.closed_at.timestamp() if s.closed_at else math.inf,
+            tuple(r.value for r in s.reasons), float((s.finale - rc.EPOCH).days) if s.finale else math.inf,
+        )
         for s in await recommendation_dao.hot_log(db, user_id)
     ]
 
@@ -179,9 +184,14 @@ async def _recompute(
 ) -> tuple[rc.Ranking, rc.Ledger]:
     """Rank and store, resumed from `kept`, under the caller's lock and commit."""
     led = await load_ledger(db, cat, user_id, inputs.history_start)
-    ranking, keep = await anyio.to_thread.run_sync(partial(_rank, cat, led, time.time(), inputs.recommend_hot, kept), limiter=_cpu)
+    ranking, keep = await anyio.to_thread.run_sync(
+        partial(_rank, cat, led, time.time(), inputs.recommend_hot.value, kept), limiter=_cpu,
+    )
     await recommendation_dao.replace(db, user_id, ranking.tiles, key)
-    await recommendation_dao.log_hot(db, user_id, ranking.hot_anime, datetime.now(UTC))
+    await recommendation_dao.log_hot(db, user_id, {
+        anime: (reasons, rc.EPOCH + timedelta(days=int(finale)) if math.isfinite(finale) else None)
+        for anime, (reasons, finale) in ranking.hot_anime.items()
+    }, datetime.now(UTC))
     if keep is not None:
         await recommendation_dao.keep(db, user_id, keep)
     return ranking, led
@@ -191,8 +201,8 @@ async def refresh(db: AsyncSession, user_id: int, cat: rc.Catalogue) -> recommen
     """Replay the user's ranking from nothing, logging no exposure: no one has read it yet. Audits it
     against the ranking it replaces (`recommender_audit.audit`). One transaction, committed once at
     the end, which the dispatcher's restore check relies on."""
+    stored = await recommendation_dao.lock(db, user_id)  # first, as it tells a user who is gone
     inputs = await recommendation_dao.inputs(db, user_id)
-    stored = await recommendation_dao.lock(db, user_id)
     before = await recommendation_dao.ranking(db, user_id)
     stretches = await load_stretches(db, user_id)
     hot_setting, hot_log = await load_hot_setting(db, user_id), await load_hot_log(db, user_id)
@@ -205,12 +215,12 @@ async def refresh(db: AsyncSession, user_id: int, cat: rc.Catalogue) -> recommen
 
 
 def _rank(
-    cat: rc.Catalogue, led: rc.Ledger, now: float, hot: bool, kept: bytes | None,
+    cat: rc.Catalogue, led: rc.Ledger, now: float, level: str, kept: bytes | None,
 ) -> tuple[rc.Ranking, bytes | None]:
     """`rank`, resumed from the past the last ranking kept, and the past this one keeps, None when
     it is that one unchanged: one thread, since reading and writing that past is CPU work too."""
     past = rc.Resume.from_bytes(kept) if kept else None
-    ranking = rc.rank(cat, led, now, hot=hot, kept=past)
+    ranking = rc.rank(cat, led, now, level=level, kept=past)
     return ranking, None if ranking.kept is past else ranking.kept.to_bytes()
 
 
@@ -297,6 +307,7 @@ async def history_start(db: AsyncSession, user_id: int) -> HistoryStart:
 
 async def choose_history_start(db: AsyncSession, user_id: int, rating_uuid: UUID | None) -> None:
     """Start the user's own order at one of their ratings, or, with None, at the detected one."""
+    await user_dao.lock(db, user_id)
     settings = await settings_row(db, user_id)
     rating_id = None
     if rating_uuid is not None:

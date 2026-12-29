@@ -1,10 +1,9 @@
 """Every curation resolver reads its candidate under a row lock — the argument
 is in docs/features/curation.md under "A candidate resolves once".
 
-This asserts on the emitted SQL rather than on a real race, because the race
-needs two connections and the fixtures give each test one transaction that
-rolls back. So it cannot prove the race is closed; it fails when someone drops
-`for_update=True`, which is how the guard would actually get lost.
+This asserts on the emitted SQL, so it cannot prove the race is closed
+(`test_concurrent_writes.py` shows how to run a real one). It fails when someone
+drops `for_update=True`, which is how the guard would actually get lost.
 
 The statements are captured with an engine listener rather than `caplog` on
 `sqlalchemy.engine.Engine`: the engine is built by the fixture before a test

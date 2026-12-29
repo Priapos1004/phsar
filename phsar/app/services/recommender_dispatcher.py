@@ -10,7 +10,11 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.maintenance import restores
-from app.exceptions import DatabaseRestoredError, RecommenderRefreshStoppedError
+from app.exceptions import (
+    CouldNotValidateCredentialsError,
+    DatabaseRestoredError,
+    RecommenderRefreshStoppedError,
+)
 from app.models.job import Job
 from app.services import recommender_audit, recommender_service
 from app.services.progress_reporter import ProgressReporter
@@ -27,7 +31,7 @@ async def recommender_refresh_dispatcher(session: AsyncSession, job: Job) -> dic
     restores_before = restores()
     users = await recommendation_dao.ranked_users(session)
     cat = await recommender_service.load_catalogue(session)
-    streak = 0
+    total, streak = len(users), 0
     failed: list[dict[str, str]] = []
     audits: list[recommender_audit.UserAudit] = []
     for done, user in enumerate(users):
@@ -43,20 +47,25 @@ async def recommender_refresh_dispatcher(session: AsyncSession, job: Job) -> dic
         except Exception as e:
             await session.rollback()
             if restores() != restores_before:  # the restore's doing, not the user's
-                raise DatabaseRestoredError(_summary(len(users), failed, audits)) from e
+                raise DatabaseRestoredError(_summary(total, failed, audits)) from e
+            if isinstance(e, CouldNotValidateCredentialsError):
+                # The user deleted their account since the list was read. Out of the total too: the job's
+                # page reads whoever is neither refreshed nor failed as cut off by a stop.
+                total -= 1
+                continue
             logger.exception("Recommender refresh failed for user %s", user.id)
             failed.append(_failure(user.uuid, e))
             streak += 1
             if streak == 2:
-                raise RecommenderRefreshStoppedError(_summary(len(users), failed, audits)) from e
+                raise RecommenderRefreshStoppedError(_summary(total, failed, audits)) from e
         else:
             audits.append(audit)
             streak = 0
     # The last user's commit can land in the database a restore then replaced.
     if restores() != restores_before:
-        raise DatabaseRestoredError(_summary(len(users), failed, audits))
+        raise DatabaseRestoredError(_summary(total, failed, audits))
     await progress.update(stage="Done", items_done=len(users), items_total=len(users), force=True)
-    return _summary(len(users), failed, audits)
+    return _summary(total, failed, audits)
 
 
 def _summary(users: int, failed: list[dict[str, str]], audits: list[recommender_audit.UserAudit]) -> dict[str, Any]:

@@ -1,57 +1,25 @@
-import re
 from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
-_HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+from app.schemas.common_schema import DbText
 
-
-def _validate_name(v: str) -> str:
-    name = v.strip()
-    if not name:
-        raise ValueError("Tag name cannot be empty")
-    if len(name) > 50:
-        raise ValueError("Tag name must be at most 50 characters")
-    return name
-
-
-def _validate_color(v: str) -> str:
-    if not _HEX_COLOR.match(v):
-        raise ValueError("Color must be a hex value like #RRGGBB")
-    return v.lower()
+TagName = Annotated[DbText, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+TagColor = Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$", max_length=7, to_lower=True)]
 
 
 class TagCreate(BaseModel):
-    name: str
-    color: str
-
-    @field_validator("name")
-    @classmethod
-    def check_name(cls, v: str) -> str:
-        return _validate_name(v)
-
-    @field_validator("color")
-    @classmethod
-    def check_color(cls, v: str) -> str:
-        return _validate_color(v)
+    name: TagName
+    color: TagColor
 
 
 class TagUpdate(BaseModel):
     """Partial update — only the provided fields change. Blocked entirely for the
     default tag in the service."""
-    name: str | None = None
-    color: str | None = None
-
-    @field_validator("name")
-    @classmethod
-    def check_name(cls, v: str | None) -> str | None:
-        return _validate_name(v) if v is not None else v
-
-    @field_validator("color")
-    @classmethod
-    def check_color(cls, v: str | None) -> str | None:
-        return _validate_color(v) if v is not None else v
+    name: TagName | None = None
+    color: TagColor | None = None
 
 
 class TagOut(BaseModel):

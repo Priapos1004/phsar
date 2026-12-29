@@ -4,6 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import (
@@ -19,18 +20,22 @@ from app.schemas.browse_schema import (
     DiscoverOut,
     DiscoverTodayOut,
 )
+from app.schemas.common_schema import CappedList, DbText
 from app.schemas.galaxy_schema import GalaxyMapOut, GalaxyNeighbourOut
 from app.services import browse_service, galaxy_service
 
 router = APIRouter(prefix="/browse", tags=["browse"])
 require_admin = require_roles(RoleType.Admin)
 
+# A key the app defines.
+BrowseKey = Annotated[DbText, Field(max_length=100)]
+
 
 @router.get("/carousels/{key}", response_model=BrowseCarouselOut)
 async def get_carousel(
-    key: str,
-    on: Annotated[list[str] | None, Query(description="Offered filter sets to switch on.")] = None,
-    off: Annotated[list[str] | None, Query(description="Offered filter sets to switch off.")] = None,
+    key: BrowseKey,
+    on: Annotated[CappedList[BrowseKey] | None, Query(description="Offered filter sets to switch on.")] = None,
+    off: Annotated[CappedList[BrowseKey] | None, Query(description="Offered filter sets to switch off.")] = None,
     db: AsyncSession = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
@@ -59,7 +64,7 @@ async def spin_mood(
 
 @router.get("/moods/{mood}", response_model=DiscoverTodayOut)
 async def preview_mood(
-    mood: str,
+    mood: BrowseKey,
     db: AsyncSession = Depends(get_db),
     current_user=Depends(require_admin),
 ):

@@ -3,6 +3,8 @@ from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.common_schema import ConfirmText, DbText
+
 
 class BackupIntegrity(str, Enum):
     ok = "ok"
@@ -108,17 +110,17 @@ class BackupListResponse(BaseModel):
 
 
 class BackupCreateRequest(BaseModel):
-    label: str | None = Field(default=None, max_length=40)
+    label: DbText | None = Field(default=None, max_length=40)
 
 
 class BackupRenameRequest(BaseModel):
     """A non-empty `name` pins the dump against auto-retention; null/blank
     clears the name (and the pin). Trimmed server-side."""
-    name: str | None = Field(default=None, max_length=60)
+    name: DbText | None = Field(default=None, max_length=60)
 
 
 class BackupRestoreRequest(BaseModel):
-    confirm: str
+    confirm: ConfirmText
 
 
 class BackupJobPayload(BaseModel):

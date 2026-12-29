@@ -1,7 +1,6 @@
 import logging
 from collections import Counter
 from collections.abc import Iterable
-from datetime import date
 from typing import TypedDict
 from uuid import UUID
 
@@ -10,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.daos.anime_dao import AnimeDAO
 from app.daos.rating_dao import RatingDAO
 from app.daos.recommendation_dao import RecommendationDAO
+from app.daos.search_filters import season_filter
 from app.daos.watchlist_dao import WatchlistDAO
 from app.exceptions import AnimeNotFoundByUuidError
 from app.models.media import (
@@ -18,8 +18,8 @@ from app.models.media import (
     AIRING_STATUS_NOT_YET_AIRED,
     MAIN_STORY_RELATIONS,
     RELATION_SCORE_WEIGHTS,
-    SEASON_ORDER,
     Media,
+    SeasonType,
 )
 from app.models.user_settings import NameLanguage
 from app.schemas.anime_schema import (
@@ -56,9 +56,10 @@ def _compute_airing_status(statuses: list[str]) -> tuple[str, bool]:
     """Compute a single airing status from a list of per-media statuses.
     Returns (primary_status, has_upcoming).
 
-    The priority Currently → Finished → Not yet aired is also reproduced in
-    SQL by `apply_anime_having_filters` so anime-view search filtering
-    matches the card the user sees. Keep these two sites in sync."""
+    `apply_anime_having_filters` reads the same in SQL
+    (docs/features/search.md#anime-view-filters), so under the default `all`
+    `AiringScope` the anime-view filter matches the card. Keep these two sites
+    in sync."""
     has_current = AIRING_STATUS_CURRENTLY_AIRING in statuses
     has_finished = AIRING_STATUS_FINISHED_AIRING in statuses
     has_upcoming = AIRING_STATUS_NOT_YET_AIRED in statuses
@@ -74,32 +75,20 @@ def _compute_airing_status(statuses: list[str]) -> tuple[str, bool]:
     return primary, show_upcoming
 
 
-def _compute_airing_until(media_list: list[Media]) -> date | None:
-    """The latest `aired_to` among the media airing right now.
-
-    MAX rather than MIN: with two seasons in flight the badge claims "the airing
-    content runs until X", which the earlier date would understate. Usually None
-    — MAL leaves `end_date` unset until a finale is announced.
-
-    Kept out of `_compute_anime_aggregates` because that TypedDict is spread into
-    `AnimeSearchResult` as well."""
-    ends = [
-        m.aired_to for m in media_list
-        if m.airing_status == AIRING_STATUS_CURRENTLY_AIRING and m.aired_to is not None
-    ]
-    return max(ends) if ends else None
-
-
 def _compute_season_range(
-    seasons: list[tuple[str, int]],
+    seasons: list[tuple[SeasonType | None, int]],
 ) -> tuple[str | None, str | None]:
-    """Compute start and end season strings from a list of (season_name, year) tuples.
+    """Compute start and end season strings from a list of (season, year) tuples, the season None
+    where only the year is known. Such a year counts only where no season of it is known: beside
+    Winter 2012 it would read as a range within the year ("Winter 2012 - 2012").
     Returns (start, end) where end is None if same as start."""
     if not seasons:
         return None, None
-    sorted_seasons = sorted(seasons, key=lambda s: (s[1], SEASON_ORDER.get(s[0], 0)))
-    start = f"{sorted_seasons[0][0]} {sorted_seasons[0][1]}"
-    end = f"{sorted_seasons[-1][0]} {sorted_seasons[-1][1]}"
+    named = {year for season, year in seasons if season}
+    sorted_seasons = sorted(
+        (s for s in seasons if s[0] or s[1] not in named), key=lambda s: chronological_media_key(s[1], s[0], 0),
+    )
+    start, end = season_filter(*sorted_seasons[0]), season_filter(*sorted_seasons[-1])
     if start == end:
         return start, None
     return start, end
@@ -143,7 +132,7 @@ def _compute_anime_aggregates(media_list: list[Media]) -> AnimeAggregates:
     studio_counts: Counter[str] = Counter()
     source_counts: Counter[str] = Counter()
     all_statuses: list[str] = []
-    all_seasons: list[tuple[str, int]] = []
+    all_seasons: list[tuple[SeasonType | None, int]] = []
     relation_type_counts: Counter[str] = Counter()
     # Relation-weighted score accumulators (RELATION_SCORE_WEIGHTS: Main+Alt only).
     # Python twin of search_filters.weighted_mean_score_expr / _votes_expr, so the
@@ -170,8 +159,8 @@ def _compute_anime_aggregates(media_list: list[Media]) -> AnimeAggregates:
         if m.relation_type:
             relation_type_counts[m.relation_type.value] += 1
 
-        if m.anime_season_name and m.anime_season_year:
-            all_seasons.append((m.anime_season_name.value, m.anime_season_year))
+        if m.anime_season_year:
+            all_seasons.append((m.anime_season_name, m.anime_season_year))
         if m.score is not None:
             w = RELATION_SCORE_WEIGHTS.get(m.relation_type, 0.0)
             if w > 0:
@@ -227,6 +216,9 @@ def _media_to_anime_media_item(m: Media) -> AnimeMediaItem:
         scored_by=m.scored_by,
         episodes=m.episodes,
         airing_status=m.airing_status,
+        aired_from=m.aired_from,
+        aired_to=m.aired_to,
+        aired_to_year=m.aired_to_year,
         anime_season_name=m.anime_season_name.value if m.anime_season_name else None,
         anime_season_year=m.anime_season_year,
         total_watch_time=m.total_watch_time,
@@ -352,7 +344,6 @@ async def get_anime_detail(db: AsyncSession, anime_uuid: UUID) -> AnimeDetail:
         cover_image=anime.cover_image,
         is_finished=anime.completion is not None,
         score_top_percent=score_top_percent,
-        airing_until=_compute_airing_until(media_list),
         media=media_items,
         **agg,
     )

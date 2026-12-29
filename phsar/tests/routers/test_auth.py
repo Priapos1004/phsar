@@ -9,7 +9,12 @@ import pytest
 from argon2 import PasswordHasher
 
 from app.core.config import settings
-from app.core.security import create_access_token, needs_rehash, verify_password
+from app.core.security import (
+    SESSION_MAX_AGE,
+    create_access_token,
+    needs_rehash,
+    verify_password,
+)
 from app.daos.user_dao import UserDAO
 from app.models.users import RoleType
 from app.services import auth_service
@@ -20,6 +25,11 @@ logger = logging.getLogger(__name__)
 
 def _decode(token_value: str) -> dict:
     return jwt.decode(token_value, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+
+
+def _logged_in(ago: timedelta = timedelta(0)) -> dict:
+    """The claim of a login that long ago, so a refresh is judged on the test's own subject."""
+    return {"auth_time": int(time.time() - ago.total_seconds())}
 
 # Constants for test users
 TEST_USERNAME = "testuser1"
@@ -193,13 +203,14 @@ async def test_validate_with_invalid_token(client):
 
 
 @pytest.mark.asyncio
-async def test_refresh_extends_expiry(client, create_user_with_role):
+async def test_refresh_extends_expiry_but_not_the_session_start(client, create_user_with_role):
     # The user must exist for get_current_user's DB lookup; we then craft a
     # short-lived (but still valid) token for them so the new full-lifetime
-    # token has an unambiguously later exp — proving the sliding re-issue.
+    # token has an unambiguously later exp — proving the sliding re-issue. Its
+    # login an hour back tells a carried-over auth_time from a restarted one.
     await create_user_with_role(username=TEST_USERNAME, password=TEST_PASSWORD, role=RoleType.User)
     short_token = create_access_token(
-        data={"sub": TEST_USERNAME, "role": RoleType.User.value},
+        data={"sub": TEST_USERNAME, "role": RoleType.User.value, **_logged_in(timedelta(hours=1))},
         expires_delta=timedelta(minutes=1),
     )
 
@@ -208,8 +219,28 @@ async def test_refresh_extends_expiry(client, create_user_with_role):
         headers={"Authorization": f"Bearer {short_token}"},
     )
     assert refresh_resp.status_code == 200
-    new_token = refresh_resp.json()["access_token"]
-    assert _decode(new_token)["exp"] > _decode(short_token)["exp"]
+    old, new = _decode(short_token), _decode(refresh_resp.json()["access_token"])
+    assert new["exp"] > old["exp"]
+    assert new["auth_time"] == old["auth_time"]
+
+
+@pytest.mark.parametrize(
+    ("login_ago", "refreshes"),
+    [
+        (SESSION_MAX_AGE - timedelta(minutes=5), 200),
+        (SESSION_MAX_AGE, 401),
+        (None, 401),
+    ],
+    ids=["inside the cap", "past the cap", "no login time"],
+)
+async def test_the_session_cap_stops_the_refresh_alone(client, make_auth_user, login_ago, refreshes):
+    await make_auth_user(TEST_USERNAME, TEST_PASSWORD, RoleType.User)
+    claims = {} if login_ago is None else _logged_in(login_ago)
+    token = create_access_token(data={"sub": TEST_USERNAME, "role": RoleType.User.value, **claims})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    assert (await client.get("/auth/validate", headers=headers)).status_code == 200
+    assert (await client.post("/auth/refresh", headers=headers)).status_code == refreshes
 
 
 @pytest.mark.asyncio
@@ -262,7 +293,7 @@ async def test_refresh_with_expired_token(client, create_user_with_role):
     # before any DB lookup, so an idle session that lapsed stays logged out.
     await create_user_with_role(username=TEST_USERNAME, password=TEST_PASSWORD, role=RoleType.User)
     expired_token = create_access_token(
-        data={"sub": TEST_USERNAME, "role": RoleType.User.value},
+        data={"sub": TEST_USERNAME, "role": RoleType.User.value, **_logged_in()},
         expires_delta=timedelta(seconds=-1),
     )
     refresh_resp = await client.post(
@@ -276,7 +307,7 @@ async def test_refresh_with_expired_token(client, create_user_with_role):
 async def test_validly_signed_token_without_sub_is_rejected(client):
     # Signed with the real key, so only the claim check stands between it and a
     # user lookup on a missing username.
-    token = create_access_token(data={"role": RoleType.User.value})
+    token = create_access_token(data={"role": RoleType.User.value, **_logged_in()})
     refresh_resp = await client.post(
         "/auth/refresh",
         headers={"Authorization": f"Bearer {token}"},

@@ -109,7 +109,7 @@ test on the media row plus its freshness sidecar:
 |---|---|
 | airing now | `airing_status = 'Currently Airing'`, minus media awaiting a delete decision |
 | stabilizing | `stable_check_count < SWEEP_STABILIZE_THRESHOLD` (3) |
-| recent main | a main entry premiered within `SWEEP_RECENT_MAIN_YEARS` (3), weekly |
+| weekly | dated no earlier than `SWEEP_WEEKLY_YEARS` (3) back: a main entry, or a media still unaired past its premiere date |
 | long tail | everything else, on a per-row window |
 
 The airing tier carries an exclusion the others do not need: it has no staleness term
@@ -120,6 +120,12 @@ exclusion is scoped to that tier, so such a media falls through to the long-tail
 rather than out of the sweep. Only a `pending` decision gates — dismissing one rules on
 deletion, not on scheduling, so it returns the media here ([curation](curation.md)).
 
+Dated means `Media.premiere_day` ([scraping](scraping.md#value-translation)).
+
+An unaired media past its premiere date checks weekly, so a slipped date or a release MAL
+hasn't caught up on shows within a week rather than within months. Past the window it is a
+stub nobody updates, which the long tail covers.
+
 The long tail uses a **per-row window rather than a fifth tier**: one `CASE`
 compares `last_checked` against `SWEEP_ARCHIVAL_DAYS` (180) for media premiered over
 `SWEEP_ARCHIVAL_AGE_YEARS` (10) ago and `SWEEP_LONG_TAIL_DAYS` (90) otherwise. A
@@ -127,9 +133,12 @@ separate fifth branch would need tier 4 narrowed by `not_(archival)` to avoid
 shadowing it, and that coupling is easy to forget. The single predicate also makes
 NULL correct for free — an undated media fails the `WHEN` and lands on 90 days.
 
-`LIMIT` bounds MAL calls, since media are the real 1 req/s cost unit. The long tail
-is the terminal bucket — everything drains into it and nothing leaves — so it is the
-only tier whose nightly cost grows without bound. `_media_per_night`
+`LIMIT` bounds MAL calls, since media are the real 1 req/s cost unit. The airing tier
+leads the ORDER BY, oldest-first after it: it alone exists for nightly freshness, and with
+no staleness term, oldest-first alone lets a backlog past the cap starve it. Stabilizing
+is always due too, but its sampling can wait, and leading with it would let an import's
+burst crowd the airing media. The long tail is the terminal bucket — everything drains
+into it, so its nightly cost grows with the catalog. `_media_per_night`
 (`admin_stats_service.py`) divides each media-grain membership count by these cadences
 for the Overview's nightly-load line, so a new tier needs a term there.
 
@@ -139,12 +148,27 @@ Reclassification and airing detection still run over the anime's **full** media
 set, so umbrella drift sees the whole franchise even when only some members were
 refreshed.
 
+**A date MAL withdraws clears ours.** The refresh keeps a stored value MAL leaves out, since
+a transient omission would null a premiere. The exception is a media MAL still lists as not
+yet aired: an entry delayed without a new date loses its start date and season on MAL, and
+keeping ours would leave it reading as a premiere that passed, in the weekly tier and the
+release sort alike. All of it has to be gone: a date missing beside the season we hold may be
+such an omission, though beside another season ours goes, since it belonged to the premiere
+MAL moved. A year alone is no omission but an answer, at any status, and replaces a
+date and season of ours. Undated, a withdrawn premiere
+waits on the long tail with the other undated announcements, so a new date shows within
+`SWEEP_LONG_TAIL_DAYS` rather than a week.
+
+**An end date and an end year replace each other**, whichever MAL gives now. An end it leaves
+out keeps ours, except while MAL lists the media as not yet aired: it went with the premiere,
+and kept, it would read as a passed finale once the show airs.
+
 **Step 2** probes relations for anime that are settled (not airing, stable count
 past `SWEEP_STABILIZE_THRESHOLD`, last probe ≥ 7 days ago) and attaches whatever
 is discovered. The 7-day floor keeps probing roughly weekly even though
 media-level selection can re-touch an anime on consecutive nights. Only anime with a
-media due that night reach step 2, so the recent-main window also sets how soon a
-sequel to a settled franchise is found.
+media due that night reach step 2, so the weekly cycle also sets how soon a sequel to a
+settled franchise is found.
 
 Each anime commits twice, inside its own try/except: step 1 always commits (so a
 crash mid-sweep keeps the diff work, and one bad MAL response fails only that
@@ -172,7 +196,7 @@ categorized `upstream_outage`, resets on any success, and aborts at
 `JOBS_SWEEP_ABORT_AFTER_CONSECUTIVE_FAILURES` by raising
 `TransientUpstreamError`. The abort carries the partial summary gathered so far,
 so the failed job's detail page still shows real counters instead of only a
-banner. A non-upstream failure neither trips nor resets it. Pinned end to end
+banner, and refreshes the [spoiler cache](spoilers.md#the-cache) for what it committed. A non-upstream failure neither trips nor resets it. Pinned end to end
 (dispatcher raise → partial-summary carry → worker flag-clear → seeded
 `result_summary`) in `test_update_sweep.py` and `test_job_worker.py`.
 
@@ -252,3 +276,4 @@ selected but never refreshed.
 - [Media-level sweep](../../compound-docs/2026-06-17-v0.14.8-media-level-sweep.md) — anime → media selection
 - [Reliability fixes](../../compound-docs/2026-07-17-v0.14.13-bug-fixes.md) — the circuit breaker and maintenance bracketing
 - [Content pipeline](../../compound-docs/2026-05-09-v0.14.0-content-pipeline.md) — the original worker design
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md) — why the sweep checks airing media first, and why a date MAL withdraws is cleared

@@ -16,6 +16,7 @@ from pathlib import Path
 import httpx
 from dotenv import dotenv_values
 
+# `ENV` and `login` are imported by other skills' scripts, so both keep their name and shape.
 ENV = Path(__file__).resolve().parents[3] / "phsar" / ".env"
 
 

@@ -1,8 +1,9 @@
 name: Backend Tests
 
 on:
-  # Scoped on push, whole on pull_request. .claude/rules/ci.md owns why.
+  # Scoped on push, whole on pull_request, never on a tag. .claude/rules/ci.md owns why.
   push:
+    branches: ['**']
     paths:
       - 'phsar/**'
       - '!phsar/frontend/**'
@@ -43,7 +44,6 @@ jobs:
       ADMIN_USERNAME: admin
       ADMIN_PASSWORD: adminpassword
       SECRET_KEY: ci-test-secret-key
-      SEARCH_SECRET_KEY: ci-test-search-secret-key
       MY_ANIME_LIST_CLIENT_ID: ci-test-mal-client-id
 
     steps:

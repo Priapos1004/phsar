@@ -54,8 +54,8 @@ def _scope_passes(monkeypatch, scope: dict[str, list[int]]) -> None:
     order and filters: on the dev database a pass otherwise walks the whole catalogue."""
     real = embedding_backfiller._reembed
 
-    async def scoped(db, label, model, ids_stmt, regenerate):
-        return await real(db, label, model, ids_stmt.where(model.id.in_(scope[label])), regenerate)
+    async def scoped(db, label, model, ids_stmt, regenerate, **kwargs):
+        return await real(db, label, model, ids_stmt.where(model.id.in_(scope[label])), regenerate, **kwargs)
 
     monkeypatch.setattr(embedding_backfiller, "_reembed", scoped)
 

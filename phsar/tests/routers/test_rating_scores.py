@@ -28,7 +28,6 @@ async def rated_media_two_anime(db_session):
 
     # age_rating_numeric comes from AGE_RATING_TIERS (PG-13 → 13, R → 17).
     # MAL score/votes + watch-time + season feed the /ratings page projection.
-    # anime_season_name + anime_season_year are constrained both-or-neither.
     media_a = Media(**media_kwargs(
         anime_a.id, 96101, title="Score Media A", name_eng="Score Media A (EN)",
         age_rating="PG-13 - Teens 13 or older", original_source=OriginalSource.LightNovel,

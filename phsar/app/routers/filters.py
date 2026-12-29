@@ -1,9 +1,7 @@
 from fastapi import APIRouter, Depends, Query
-from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_current_user, get_db, verify_url_token
-from app.exceptions import MalformedTokenError
+from app.core.dependencies import get_current_user, get_db
 from app.schemas.auth_schema import TokenPayload
 from app.schemas.genre_schema import GenreOut
 from app.schemas.media_filter_schema import (
@@ -12,7 +10,7 @@ from app.schemas.media_filter_schema import (
     ViewType,
 )
 from app.services.filter_service import fetch_filter_values, fetch_genres
-from app.services.token_service import generate_search_token
+from app.services.token_service import generate_search_token, read_search_token
 
 router = APIRouter(prefix="/filters", tags=["filters"])
 
@@ -45,12 +43,4 @@ async def verify_search_token(
     token: str,
     current_user = Depends(get_current_user),
 ):
-    decoded = verify_url_token(token)
-    decoded.pop("ver", None)
-    # A link minted before a filter's validation tightened passes the version check
-    # but no longer validates. Bumping the version would expire every link to catch
-    # those few, so they fail here as a bad token instead.
-    try:
-        return ExtendedMediaSearchFilters(**decoded)
-    except ValidationError:
-        raise MalformedTokenError() from None
+    return read_search_token(token)

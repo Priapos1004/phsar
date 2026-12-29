@@ -5,7 +5,7 @@
 	import SpoilerGuard from '#lib/components/SpoilerGuard.svelte';
 	import StickyNote from '@lucide/svelte/icons/sticky-note';
 	import { visibleMediaSet } from '#lib/stores/spoilerVisibility.ts';
-	import { addedLabel, tagGradient, joinNoteTexts, READY_BADGE } from '#lib/utils/watchlist.ts';
+	import { tagGradient, joinNoteTexts, READY_BADGE } from '#lib/utils/watchlist.ts';
 	import { watchtimeDisplay, type WatchlistRow } from '#lib/utils/watchlistStats.ts';
 
 	interface Props {
@@ -52,9 +52,9 @@
 			<div class="absolute top-1.5 left-1.5">
 				<Tooltip insideLink>
 					{#snippet content()}
-						<WatchlistTooltipBody lists={row.lists} added={addedLabel(row.addedAt, row.mediaCount > 1)} />
+						<WatchlistTooltipBody lists={row.lists} added={row.added} />
 					{/snippet}
-					<span class="block size-4 rounded-full ring-2 ring-white/60 shadow" style="background:{dotBg}"></span>
+					<span class="block size-4 rounded-full {cls.coverDotRing} shadow" style="background:{dotBg}"></span>
 				</Tooltip>
 			</div>
 
@@ -62,7 +62,7 @@
 				<!-- "Has a note" — hover shows the note text -->
 				<div class="absolute top-1.5 right-1.5">
 					<Tooltip text={row.note} insideLink>
-						<span class="block rounded-md bg-black/45 p-1 backdrop-blur-sm">
+						<span class="block rounded-md {cls.coverChip} p-1">
 							<StickyNote class="size-3.5 text-white" />
 						</span>
 					</Tooltip>
@@ -71,7 +71,7 @@
 				<!-- Anime grain: hover shows each noted media's note (media-table order) -->
 				<div class="absolute top-1.5 right-1.5">
 					<Tooltip text={joinNoteTexts(row.noteTexts)} contentClass="whitespace-pre-line" insideLink>
-						<span class="flex items-center gap-0.5 rounded-md bg-black/45 px-1.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
+						<span class="flex items-center gap-0.5 rounded-md {cls.coverChip} px-1.5 py-1 text-[11px] font-medium text-white">
 							<StickyNote class="size-3" />{row.noteCount}
 						</span>
 					</Tooltip>
@@ -80,9 +80,9 @@
 
 			<!-- Watchtime (bottom-right). Over the cover, unlike the readiness badge below:
 			     the top corners are the crowded ones, and this is on nearly every card, so a
-			     another pill in that row would grow and wrap on all of them. Opaque tint rather
-			     than the note pill's translucent black — it carries the filter chips' teal, so
-			     a chip and the cards it admits read as one thing. -->
+			     another pill in that row would grow and wrap on all of them. The filter chips'
+			     teal rather than the note pill's grey, so a chip and the cards it admits read as
+			     one thing. -->
 			<div class="absolute bottom-1.5 right-1.5">
 				{#if watch.hint}
 					<!-- On the trigger span itself, for the reason given below. -->

@@ -1,7 +1,7 @@
 import pytest
 
 from app.models.anime import Anime
-from app.models.media import Media, OriginalSource
+from app.models.media import Media, OriginalSource, SeasonType
 from tests._helpers import media_kwargs
 
 
@@ -68,3 +68,21 @@ async def test_filters_list_sources_without_null(client, admin_auth_headers, db_
     assert {"Manga", "Original"} <= set(sources)
     assert None not in sources
     assert sources == sorted(sources)
+
+
+@pytest.mark.asyncio
+async def test_filters_list_a_bare_year_beside_its_seasons(client, admin_auth_headers, db_session):
+    """Newest first, a year MAL names no season for above that year's own seasons: the
+    timeline the release sort draws. A media without even a year offers nothing."""
+    anime = Anime(mal_id=86002, title="SeasonOptions Anime")
+    db_session.add(anime)
+    await db_session.flush()
+    seasons = [(SeasonType.Fall, 1905), (None, 1905), (SeasonType.Winter, 1906), (None, None), (SeasonType.Winter, 1905)]
+    db_session.add_all([
+        Media(**media_kwargs(anime.id, 860020 + i, anime_season_name=name, anime_season_year=year))
+        for i, (name, year) in enumerate(seasons)
+    ])
+    await db_session.flush()
+
+    options = (await client.get("/filters/options", headers=admin_auth_headers)).json()["anime_season"]
+    assert [o for o in options if o.endswith(("1905", "1906"))] == ["Winter 1906", "1905", "Fall 1905", "Winter 1905"]

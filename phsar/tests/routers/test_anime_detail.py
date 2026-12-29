@@ -9,7 +9,6 @@ from app.models.media import Media, MediaType, RelationType, SeasonType
 from app.models.media_genre import MediaGenre
 from app.models.media_studio import MediaStudio
 from app.models.studio import Studio
-from app.schemas.anime_schema import AnimeDetail, AnimeSearchResult
 from app.services import recommender_service
 from tests._helpers import media_kwargs
 
@@ -141,6 +140,29 @@ async def test_anime_detail_season_range(client, user_auth_headers, anime_for_de
     assert data["season_end"] == "Fall 2021"
 
 
+@pytest.mark.parametrize(("seasons", "expected"), [
+    ([(SeasonType.Fall, 2020), (None, 2027)], ("Fall 2020", "2027")),
+    # A year with a known season adds nothing to it.
+    ([(SeasonType.Fall, 2027), (None, 2027)], ("Fall 2027", None)),
+    ([(SeasonType.Winter, 2012), (SeasonType.Fall, 2012), (None, 2012)], ("Winter 2012", "Fall 2012")),
+    ([(None, 2012), (SeasonType.Fall, 2012), (None, 2014)], ("Fall 2012", "2014")),
+    ([(None, 2027)], ("2027", None)),
+    ([(None, None)], (None, None)),
+])
+async def test_anime_detail_season_range_keeps_a_bare_year(client, user_auth_headers, db_session, seasons, expected):
+    anime = Anime(mal_id=88600, title="BareYearRange")
+    db_session.add(anime)
+    await db_session.flush()
+    db_session.add_all([
+        Media(**media_kwargs(anime.id, 88610 + i, anime_season_name=name, anime_season_year=year))
+        for i, (name, year) in enumerate(seasons)
+    ])
+    await db_session.flush()
+
+    data = (await client.get(f"/media/anime?anime_uuid={anime.uuid}", headers=user_auth_headers)).json()
+    assert (data["season_start"], data["season_end"]) == expected
+
+
 async def test_anime_detail_avg_includes_alt_excludes_side(client, user_auth_headers, db_session):
     """Displayed avg score/votes cover Main + AlternativeVersion; side stories are
     excluded even when they carry the most votes."""
@@ -215,48 +237,24 @@ async def test_anime_detail_restricted_user(client, restricted_user_auth_headers
     assert response.json()["title"] == "Detail Test Anime"
 
 
-async def test_anime_detail_airing_until_is_none_without_an_end_date(
-    client, user_auth_headers, anime_for_detail,
-):
-    """With no end date the hero must render the bare status rather than a
-    dangling separator — the common case for an airing show."""
-    anime = anime_for_detail["anime"]
-    response = await client.get(f"/media/anime?anime_uuid={anime.uuid}", headers=user_auth_headers)
-
-    assert response.json()["airing_status"] == "Currently Airing"
-    assert response.json()["airing_until"] is None
-
-
-async def test_anime_detail_airing_until_is_the_latest_airing_media(
-    client, user_auth_headers, db_session,
-):
-    """The finished media's later end date is ignored: it says nothing about
-    what is airing now, so it must not win the MAX."""
-    anime = Anime(mal_id=88200, title="Airing Until Anime")
+async def test_anime_detail_media_carry_their_air_dates(client, user_auth_headers, db_session):
+    """The hero's airing badge reads each media's own dates: its "until" and its tooltip's
+    estimate (`AiringStatusBadge`)."""
+    anime = Anime(mal_id=88200, title="Air Dates Anime")
     db_session.add(anime)
     await db_session.flush()
     db_session.add_all([
-        Media(**media_kwargs(anime.id, 88201,
-            airing_status="Currently Airing", aired_to=date(2026, 9, 21))),
-        Media(**media_kwargs(anime.id, 88202,
-            airing_status="Currently Airing", aired_to=date(2026, 12, 24))),
-        Media(**media_kwargs(anime.id, 88203,
-            airing_status="Finished Airing", aired_to=date(2027, 3, 1))),
+        Media(**media_kwargs(anime.id, 88201, airing_status="Currently Airing",
+            aired_from=date(2026, 7, 3), aired_to=date(2026, 9, 21))),
+        Media(**media_kwargs(anime.id, 88202, airing_status="Currently Airing", aired_to_year=2027)),
     ])
     await db_session.flush()
 
     response = await client.get(f"/media/anime?anime_uuid={anime.uuid}", headers=user_auth_headers)
 
-    assert response.json()["airing_until"] == "2026-12-24"
-
-
-def test_anime_search_card_carries_no_air_date():
-    """`airing_until` is detail-only. Asserted against the schema rather than a
-    live search response: the search payload is fetched in bulk and the cards
-    deliberately carry no dates, so the thing to pin is that the field sits on
-    `AnimeDetail` and not on the aggregate both responses share."""
-    assert "airing_until" in AnimeDetail.model_fields
-    assert "airing_until" not in AnimeSearchResult.model_fields
+    assert {(m["aired_from"], m["aired_to"], m["aired_to_year"]) for m in response.json()["media"]} == {
+        ("2026-07-03", "2026-09-21", None), (None, None, 2027),
+    }
 
 
 async def test_anime_recommendation_is_the_users_own(

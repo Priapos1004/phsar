@@ -42,10 +42,11 @@ def compare_enum_labels(autogen_context, upgrade_ops, schemas):
     label sets rather than their order — rules/database.md (native enums) says why."""
     db = {e["name"]: set(e["labels"]) for e in autogen_context.inspector.get_enums()}
     declared = {
-        col.type.name: set(col.type.enums)
+        t.name: set(t.enums)
         for table in autogen_context.metadata.tables.values()
         for col in table.columns
-        if isinstance(col.type, Enum) and col.type.native_enum
+        # An array of an enum holds its labels too.
+        if isinstance(t := getattr(col.type, "item_type", col.type), Enum) and t.native_enum
     }
     # A type the DB lacks is a new column's, which stock autogenerate already emits.
     drift = {name: (db[name], labels) for name, labels in declared.items() if name in db and db[name] != labels}

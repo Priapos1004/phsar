@@ -11,7 +11,9 @@ disjoint cluster can be a judgment call, and a 404 can be MAL having a bad
 minute. What the detectors produce is a proposal.
 
 How the relation graph produces the merge and split signals is in
-[relations](relations.md); this doc owns what happens to a candidate afterwards.
+[relations](relations.md); this doc owns what happens to a candidate afterwards, and when
+split detection runs. The pass that works through the queues, and the rules it decides by,
+are the [curation skill](../../.claude/skills/curation/SKILL.md).
 
 ## The shared lifecycle
 
@@ -29,9 +31,19 @@ so it has to be the one that actually ran.
 
 **A dismissal is sticky, and the row itself is the mechanism.** Each detector
 pre-fetches the identities it has already seen — merge by anime pair, split by
-cluster signature, delete by mal_id — and skips them before computing any signal.
+cluster signature, delete by mal_id — and skips them.
 Without that, the next run re-raises what the admin just rejected, every night,
-forever.
+forever. A split's signature is its whole set of clusters, so one dismissed on its own is
+raised again beside a new one.
+
+**A pending split follows the catalogue.** Detection refreshes it while its members stay the
+same, replaces it when they change, and deletes it when the split it now finds was already
+decided or nothing is left to split. The deleted row held no decision, and dismissing it
+instead would keep its clusters from being raised again. Detection covers the anime a
+scrape adds, a merge's survivor and both sides of a split, and the whole catalogue at boot,
+from the card's re-run button and when a dismissed split is resurfaced. Anything else that
+changes a stored anime's media or links runs none, so what it changes waits for the next of
+those.
 
 **The delete detectors skip a *live* decision only** — `pending` or `dismissed`.
 An applied row is an audit record that nothing in the API or the UI can clear, so
@@ -43,8 +55,9 @@ removal stay gone.
 
 The consequence is that un-dismissing means **deleting the decision**, not
 flipping it back: once the row is gone the identity leaves the skip-set and the
-next detection re-raises it naturally. It accepts only `dismissed` rows — a
-`pending` row belongs to the live queue, and an applied one is an audit record.
+next detection re-raises it naturally, which runs at once for everything but a 404.
+It accepts only `dismissed` rows — a `pending` row belongs to the live queue, and an
+applied one is an audit record.
 
 **Resurfacing is deliberately ungated** beyond admin, unlike the destructive
 curation actions: it frees a decision rather than destroying anything, so a
@@ -59,18 +72,33 @@ Merge is the exception to that table: applying one deletes anime B, whose cascad
 The detectors, both in `delete_candidate_service`:
 
 **`sweep_404`** — the update sweep got a 404 refreshing a media, meaning MAL
-deleted the entry upstream. Raised per media, during the sweep.
+deleted the entry upstream. Raised per media, during the sweep. It replaces a
+`low_signal` row still waiting for the same entry: gone from MAL is the stronger
+finding, and that row could be withdrawn (below), which would lose the 404 with it.
 
 **`low_signal`** — a standalone anime whose only media never gained MAL traction:
 no published score, under 50 votes, finished airing, and **premiered over a year
 ago**. These are what the seasonal sweep drags in when MAL lists an obscure entry
-for a season.
+for a season. An entry in a **pending merge**, on either side, waits for that decision,
+because merged it is no longer standalone.
+
+**Its rows follow the catalogue.** Every pass covers all of it, raising what fits and
+**withdrawing** each pending row that no longer does, for instance because its anime
+grew, it entered a pending merge or it gained votes. Withdrawing deletes the row, which
+holds no decision yet; a decided row and a `sweep_404` one are never touched. A pass
+runs after whatever can change the answer:
+
+- a scrape that saved or attached something, and the end of the update sweep
+- a merge, a dismissed merge, a split and a removal
+- a resurfaced delete decision
+- a merge backfill, at boot or on demand, that found a new pair
+- the admin's re-run, which a restored catalogue needs, since a restore runs none
 
 The age floor is what separates "nobody wanted this" from "nobody has seen it
 yet". MAL votes accumulate for months after a premiere, so without it the pass
 reads a current-season entry's empty vote count as a verdict, and the queue fills
 with shows that simply have not been seen yet. An **undated** media is excluded
-too: a NULL `aired_from` fails the comparison, and
+too: without even a year its `premiere_day` is NULL and fails the comparison, and
 proposing deletion is the wrong place to guess at an age.
 
 *Standalone* is the gate that carries the rule. Plenty of real franchises carry

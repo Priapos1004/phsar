@@ -199,8 +199,8 @@ async def test_age_rating_g_or_r_returns_both(client, user_auth_headers, age_rat
 
 
 # ---------------------------------------------------------------------------
-# airing_status — card derives by priority (Current → Finished → Upcoming);
-# filter must follow that derivation, not any-media membership.
+# airing_status — follows the card: Currently when an entry airs, Finished when none airs
+# and one finished, Not yet aired when one is still to air; not any-media membership.
 # ---------------------------------------------------------------------------
 
 _AIRING_FIXTURE_QUERY = "FilterTestAiring"
@@ -213,7 +213,7 @@ _AIRING_FIXTURE_TITLES = {
 
 @pytest.fixture
 async def airing_status_set(db_session):
-    """Three anime spanning the priority ladder:
+    """Three anime spanning the card's status and its upcoming flag:
 
     - finished_only: all media Finished → card: Finished.
     - mixed_current: Finished + Currently Airing → card: Currently Airing.
@@ -270,28 +270,81 @@ async def test_airing_status_finished_excludes_mixed_current(
         query=_AIRING_FIXTURE_QUERY,
         airing_status="Finished Airing",
     )
-    # FinishedPlusUpcoming: card priority is Finished (no current), so it
-    # must be included. MixedCurrent: card collapses to Currently Airing,
-    # must be excluded.
+    # FinishedPlusUpcoming: nothing airing, something finished, so it is
+    # included. MixedCurrent: an entry airs, so its card reads Currently Airing.
     assert seen == {
         f"{_AIRING_FIXTURE_QUERY} FinishedOnly Anime",
         f"{_AIRING_FIXTURE_QUERY} FinishedPlusUpcoming Anime",
     }
 
 
-async def test_airing_status_not_yet_aired_excludes_all_fixtures(
-    client, user_auth_headers, airing_status_set,
+@pytest.mark.parametrize(("statuses", "expected"), [
+    # Any media still to air, which the card shows as its upcoming flag beside a primary
+    # Finished: a rung of a ladder below Finished would keep none of these.
+    (["Not yet aired"], {"FinishedPlusUpcoming"}),
+    (["Currently Airing", "Not yet aired"], {"MixedCurrent", "FinishedPlusUpcoming"}),
+    (["Finished Airing", "Not yet aired"], {"FinishedOnly", "FinishedPlusUpcoming"}),
+    (["Bogus"], set()),
+])
+async def test_airing_statuses_read_as_the_card_ored_and_an_unknown_one_matches_nothing(
+    client, user_auth_headers, airing_status_set, statuses, expected,
 ):
-    """None of the fixture anime collapse to "Not yet aired" — each has
-    at least one Finished or Currently Airing media. The filter must
-    exclude all of them."""
     seen = await _result_fixture_titles(
         client, user_auth_headers,
         fixture_titles=_AIRING_FIXTURE_TITLES,
         query=_AIRING_FIXTURE_QUERY,
-        airing_status="Not yet aired",
+        airing_status=statuses,
     )
-    assert seen == set()
+    assert seen == {f"{_AIRING_FIXTURE_QUERY} {name} Anime" for name in expected}
+
+
+# ---------------------------------------------------------------------------
+# airing_scope — `main` reads the main story's statuses alone
+# ---------------------------------------------------------------------------
+
+_SCOPE_FIXTURE_QUERY = "FilterTestScope"
+_SIDE_AIRS = f"{_SCOPE_FIXTURE_QUERY} SideAirs Anime"
+_MAIN_AIRS = f"{_SCOPE_FIXTURE_QUERY} MainAirs Anime"
+_MAIN_UNAIRED = f"{_SCOPE_FIXTURE_QUERY} MainUnaired Anime"
+
+
+@pytest.fixture
+async def airing_scope_set(db_session):
+    """Anime whose main story's status and card status part ways, or don't:
+
+    - side_airs: main story finished, a side story airing (a finished season whose side
+      ONA still airs) → card Currently Airing, main story Finished.
+    - main_airs: main story airing, a side story finished → Currently Airing either way.
+    - main_unaired: main story announced, a side story finished → card Finished, main
+      story Not yet aired.
+    """
+    for mal_id, title, main, side in (
+        (85111, _SIDE_AIRS, "Finished Airing", "Currently Airing"),
+        (85112, _MAIN_AIRS, "Currently Airing", "Finished Airing"),
+        (85113, _MAIN_UNAIRED, "Not yet aired", "Finished Airing"),
+    ):
+        anime = await _make_anime(db_session, mal_id=mal_id, title=title)
+        await _add_media(db_session, anime, mal_id * 10, airing_status=main)
+        await _add_media(
+            db_session, anime, mal_id * 10 + 1, airing_status=side, relation_type=RelationType.SideStory,
+        )
+
+
+@pytest.mark.parametrize(("scope", "status", "expected"), [
+    ("all", "Finished Airing", {_MAIN_UNAIRED}),
+    ("main", "Finished Airing", {_SIDE_AIRS}),
+    ("all", "Currently Airing", {_SIDE_AIRS, _MAIN_AIRS}),
+    ("main", "Currently Airing", {_MAIN_AIRS}),
+    ("main", "Not yet aired", {_MAIN_UNAIRED}),
+])
+async def test_airing_scope_main_reads_the_main_story_alone(
+    client, user_auth_headers, airing_scope_set, scope, status, expected,
+):
+    seen = await _result_fixture_titles(
+        client, user_auth_headers, fixture_titles={_SIDE_AIRS, _MAIN_AIRS, _MAIN_UNAIRED},
+        query=_SCOPE_FIXTURE_QUERY, airing_status=status, airing_scope=scope,
+    )
+    assert seen == expected
 
 
 # ---------------------------------------------------------------------------

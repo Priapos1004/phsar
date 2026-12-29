@@ -6,7 +6,6 @@ from app.models.media import AGE_RATING_TIERS, AgeRating, Media
 from app.services.mal_scraper import (
     _TRANSLATED_COLUMNS,
     MalScraper,
-    _mal_date_to_iso,
     is_hentai,
     parse_relation_edges,
     unknown_mal_codes,
@@ -112,8 +111,7 @@ def _make_anime(
 @pytest.mark.asyncio
 async def test_search_title_records_cross_link_for_pre_excluded_relation(monkeypatch):
     """When BFS would traverse to a media that's already in the catalog
-    via a non-boundary relation, that mal_id is surfaced as a cross-link
-    signal for the merge-candidate detector to use.
+    via a non-boundary relation, that mal_id is surfaced as a cross-link.
 
     Setup needs at least one non-excluded sibling so the graph stays
     non-empty; without that we'd produce an empty graph and lose the
@@ -154,7 +152,7 @@ async def test_search_title_records_cross_link_for_pre_excluded_relation(monkeyp
     assert 42 not in graph
     # ...and we never fetched its detail (it was already known).
     assert 42 not in detail_calls
-    # ...but the cross-link signal captures it for the detector.
+    # ...but it is recorded as a cross-link.
     assert cross_link_mal_ids == {42}
     # The non-excluded sibling is in the graph as expected.
     assert 1 in graph and 2 in graph
@@ -722,6 +720,23 @@ def test_unmapped_mal_code_is_stored_as_none_and_reported():
     assert unknown_mal_codes(raw) == {"original_source": "web_comic"}
 
 
+def test_text_is_stored_without_the_spaces_and_invisible_characters_around_it():
+    info = MalScraper().extract_information(_make_anime(1, "\u200bOne  Piece ") | {
+        "alternative_titles": {"en": " \u200b", "ja": "\x90薄桜鬼　黎明録　", "synonyms": ["OP\u200b", "\u200eOP", " "]},
+        "genres": [{"id": 1, "name": "Action "}],
+        "studios": [{"id": 1, "name": "SAMG Entertainment "}, {"id": 2, "name": "SAMG Entertainment\xa0"}],
+        "synopsis": "\u200bA plot.\n\n[Written by MAL Rewrite]",
+    })
+
+    assert info["title"] == "One  Piece"
+    assert info["name_eng"] is None
+    assert info["name_jap"] == "薄桜鬼　黎明録"
+    assert info["other_names"] == ["OP"]
+    assert info["genres"] == ["Action"]
+    assert info["studio"] == ["SAMG Entertainment"]
+    assert info["description"] == "A plot."
+
+
 def test_extract_information_pins_cover_extension_to_webp():
     """MAL v2 answers the same CDN path with a non-deterministic extension
     depending on which backend serves it, so the two payload forms must
@@ -748,16 +763,58 @@ def test_extract_information_leaves_a_url_off_the_cover_path_alone():
     assert MalScraper().extract_information(obj)["cover_image"] == off_path
 
 
-def test_mal_date_to_iso_handles_partial_dates():
-    """MAL emits partial dates (`YYYY`, `YYYY-MM`) for older/imprecise
-    records; the missing month/day fill with 01."""
-    assert _mal_date_to_iso("2011") == "2011-01-01"
-    assert _mal_date_to_iso("2011-04") == "2011-04-01"
-    assert _mal_date_to_iso("2011-04-02") == "2011-04-02"
-    assert _mal_date_to_iso(None) is None
-    # None, not an exception: the sweep's air-date comparison shares this
-    # parser, so one malformed record must not abort the run holding it.
-    assert _mal_date_to_iso("not-a-date") is None
+_WINTER = {"year": 2027, "season": "winter"}
+
+
+@pytest.mark.parametrize(("start", "start_season", "stored"), [
+    # A bare year is no date, and names no season MAL doesn't.
+    ("2027", None, (None, None, 2027)),
+    ("2001", {"year": 2001, "season": "winter"}, (None, "Winter", 2001)),
+    ("2027-01", None, ("2027-01-01", "Winter", 2027)),
+    ("2027-01-01", _WINTER, ("2027-01-01", "Winter", 2027)),
+    ("2027-07", None, ("2027-07-01", "Summer", 2027)),
+    # MAL's own season wins over the date's quarter.
+    ("2026-12-27", _WINTER, ("2026-12-27", "Winter", 2027)),
+    (None, None, (None, None, None)),
+])
+def test_a_premiere_is_stored_as_far_as_mal_knows_it(start, start_season, stored):
+    info = MalScraper().extract_information(
+        _make_anime(1, "X", media_type="Movie") | {"start_date": start, "start_season": start_season}
+    )
+    assert (info["aired_from"], info["anime_season_name"], info["anime_season_year"]) == stored
+
+
+@pytest.mark.parametrize(("end", "stored"), [
+    ("2027", (None, 2027)),
+    ("2027-03", ("2027-03-01", None)),
+    ("2027-01-01", ("2027-01-01", None)),
+    (None, (None, None)),
+    # Neither an exception nor a year the table refuses: one malformed record must not abort the
+    # scrape or sweep holding it.
+    ("not-a-date", (None, None)),
+    ("0000", (None, None)),
+])
+def test_an_end_is_stored_as_far_as_mal_knows_it(end, stored):
+    info = MalScraper().extract_information(_make_anime(1, "X") | {"end_date": end})
+    assert (info["aired_to"], info["aired_to_year"]) == stored
+
+
+@pytest.mark.parametrize(("media_type", "start", "end", "season"), [
+    ("TV", "2023-09-29", "2024-03-22", ("Fall", 2023)),
+    ("TV", "2020-12-07", None, ("Winter", 2021)),
+    # A bare end year says nothing about the quarter, so it counts as running on.
+    ("TV", "2016-03-28", "2016", ("Spring", 2016)),
+    # Over before the next quarter begins.
+    ("TV", "2022-03-28", "2022-03-30", ("Winter", 2022)),
+    # The month before the last is too early, even its last day.
+    ("TV", "2002-08-31", "2002-11-23", ("Summer", 2002)),
+    ("ONA", "2018-06-25", "2018-12-17", ("Spring", 2018)),
+])
+def test_a_date_without_a_season_takes_the_one_mal_would_give(media_type, start, end, season):
+    info = MalScraper().extract_information(
+        _make_anime(1, "X", media_type=media_type) | {"start_date": start, "end_date": end, "start_season": None}
+    )
+    assert (info["anime_season_name"], info["anime_season_year"]) == season
 
 
 def test_parse_relation_edges_aliases_spinoff_and_excludes_character():
@@ -852,6 +909,8 @@ SYNOPSIS_CLEAN_PAIRS = [
     # Only-credit content collapses to None so the column stays clean.
     ("[Written by MAL Rewrite]", None),
     ("   [Source: AniDB]   ", None),
+    # An invisible character after a tag, which the pattern's `\s` doesn't match.
+    ("Plot.\n\n[Source: AniDB]\u200b\n\n[Written by MAL Rewrite]\u200b", "Plot."),
 ]
 
 
@@ -977,7 +1036,7 @@ async def test_fetch_season_paginates(monkeypatch):
             return {
                 "data": [
                     {"node": {"id": 1, "title": "Show A"}},
-                    {"node": {"id": 2, "title": "Show B"}},
+                    {"node": {"id": 2, "title": "Show B "}},
                 ],
                 "paging": {"next": "https://api.myanimelist.net/v2/anime/season/2020/spring?offset=100"},
             }
@@ -1815,8 +1874,8 @@ async def test_search_title_anchor_discovery_does_not_cross_other_franchise(
 async def test_search_title_anchor_discovery_stops_at_catalog(monkeypatch):
     """When the upward walk reaches an `excluded_ids` (catalog) mal_id,
     discovery stops — does NOT promote that mal_id as a new BFS root.
-    The main BFS then surfaces it as a cross_link so save_service routes
-    new media via attach-action under the existing anime.
+    The main BFS then surfaces it as a cross_link, so `search_mal_api` can
+    attach new media under the existing anime.
     """
     fixture = _overlord_relations_fixture()
     # Pretend S1 is already in catalog.
@@ -1837,7 +1896,7 @@ async def test_search_title_anchor_discovery_stops_at_catalog(monkeypatch):
 
     # 29803 NOT in graph (excluded → main BFS treats it as cross-link).
     assert 29803 not in all_mal_ids
-    # 29803 IS surfaced as cross-link for save_service's attach routing.
+    # 29803 IS surfaced as cross-link for the attach decision.
     assert 29803 in cross_links
     # Anchor discovery did NOT fetch 29803 via search_by_malid (would have
     # if discovery had promoted it as a new anchor root).
@@ -1990,8 +2049,8 @@ async def test_search_title_eva_chao_xianshi_first_does_not_lose_main_chain(monk
 
 @pytest.mark.asyncio
 async def test_search_title_weak_anchor_root_releases_visited_ids(monkeypatch):
-    """Regression: a search root whose graph would be weak-anchor-skipped by
-    search_service must release its visited_ids claims so subsequent roots
+    """Regression: a search root whose graph is dropped as a weak anchor
+    must release its visited_ids claims so subsequent roots
     walking through the same chain can include the released mal_ids.
 
     Production-shaped fixture: short-form franchise with empty-relations
@@ -1999,7 +2058,7 @@ async def test_search_title_weak_anchor_root_releases_visited_ids(monkeypatch):
     any reasonable gate; Movie is full-length and passes. Fuzzy search
     returns [S1, S3] — anchor-tier sort processes S1 first (oldest TV).
     S1's BFS produces a 1-node graph that fails substance AND has no
-    cross-link, so search_service drops it. Pre-fix: S1 stayed claimed
+    cross-link, so it is dropped. Pre-fix: S1 stayed claimed
     in visited_ids, S3's BFS walked Movie → S2 → S1 but S1 was already
     visited → silently skipped → S1 permanently lost from the catalog.
     Post-fix: S1's claim is rolled back when its graph is detected as

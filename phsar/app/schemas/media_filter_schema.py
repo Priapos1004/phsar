@@ -1,18 +1,40 @@
 from datetime import date, datetime
 from enum import Enum
-from typing import Annotated, Any
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    Json,
+    StringConstraints,
+    model_validator,
+)
 
 from app.core.config import settings
-from app.models.media import AgeRating, MediaType, OriginalSource, RelationType
+from app.models.media import (
+    AgeRating,
+    MediaType,
+    OriginalSource,
+    RelationType,
+    SeasonType,
+)
 from app.models.ratings import WatchStatus
+from app.schemas.common_schema import CappedList, DbInt, DbText, Score
 from app.schemas.recommendation_schema import RecommendationOut
 
-# A search query, stripped where it enters (route params and the search token):
-# padding would otherwise become part of the title-match pattern. Capped because
-# description search tests every word of it against every media's text.
-SearchQuery = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+# What a search filter's value may be, wherever the filters come from.
+FilterName = Annotated[DbText, Field(max_length=200)]
+# A season, or a bare year for what MAL names no season for.
+FilterSeason = Annotated[
+    str, StringConstraints(pattern=rf"^(({'|'.join(SeasonType)}) )?[0-9]{{4}}$", max_length=11)
+]
+FilterPercent = Annotated[int, Field(ge=1, le=100)]
+
+# A search query, stripped wherever it enters: padding would otherwise become part of the
+# title-match pattern. Capped because description search tests every word of it against every
+# media's text.
+SearchQuery = Annotated[DbText, StringConstraints(strip_whitespace=True, max_length=200)]
 
 
 class SearchType(str, Enum):
@@ -60,12 +82,16 @@ class SortValueFields(BaseModel):
     """What a search result's sort orders it by, on both grains' results — each set only
     under that sort (`filter_service.sort_values`)."""
     score_top_percent: int | None = None
-    # A season or "TBA": where release places a row, or where latest aired places one that
+    # A season, a bare year or "TBA": where release places a row, or where latest aired places one that
     # neither finished nor airs.
     sort_season: str | None = None
-    # Under `aired`, what places the row: the day it finished, else its airing now. Placed by
-    # its finish, an anime that also airs says False.
-    finished_on: date | None = None
+    # Under `aired`, what places the row: the day the season it sits at ends or ended, and
+    # whether that season airs now (with no date, the row sits at today). A date alone can't
+    # tell a finale to come from a past one: a status MAL hasn't caught up on leaves a passed
+    # `aired_to` on an airing media.
+    finale_on: date | None = None
+    # In place of `finale_on` where MAL gives the last finish only as a year.
+    finale_year: int | None = None
     airing_now: bool | None = None
     announced_at: datetime | None = None
     announced_type: MediaType | None = None
@@ -80,14 +106,21 @@ class MatchMode(str, Enum):
     ALL = "all"
 
 
+class AiringScope(str, Enum):
+    """Which media the airing status filter reads an anime's statuses from: every one, as its
+    card shows, or the main story's alone — docs/features/search.md#anime-view-filters."""
+    ALL = "all"
+    MAIN = "main"
+
+
 class GenreGroup(BaseModel):
     """Any or all of `include` (`mode`), and not any or not all of `exclude`
     (`exclude_mode`): "without Drama & Comedy" under `all` drops only a row carrying both."""
     model_config = ConfigDict(extra="forbid")
     mode: MatchMode = MatchMode.ALL
-    include: list[str] = Field(default_factory=list, max_length=settings.MAX_ITEMS)
+    include: list[FilterName] = Field(default_factory=list, max_length=settings.MAX_ITEMS)
     exclude_mode: MatchMode = MatchMode.ANY
-    exclude: list[str] = Field(default_factory=list, max_length=settings.MAX_ITEMS)
+    exclude: list[FilterName] = Field(default_factory=list, max_length=settings.MAX_ITEMS)
 
     @model_validator(mode="after")
     def _names_a_genre(self) -> "GenreGroup":
@@ -134,43 +167,72 @@ ANIME_RATED_STATES = frozenset({
 MEDIA_RATED_STATES = frozenset({RatedState.NONE, *(RatedState(status.value) for status in WatchStatus)})
 
 
-class MediaSearchFilters(BaseModel):
-    relation_type: list[RelationType] | None = None
-    media_type: list[MediaType] | None = None
-    age_rating: list[AgeRating] | None = None
-    airing_status: list[str] | None = None
-    anime_season: list[str] | None = None
-    studio_name: list[str] | None = None
-    original_source: list[OriginalSource] | None = None
-    genres: GenreFilter | None = None
+class CatalogueSearchFilters(BaseModel):
+    """The search routes' query params, so a description here is the API docs'."""
+    relation_type: CappedList[RelationType] | None = None
+    media_type: CappedList[MediaType] | None = None
+    age_rating: CappedList[AgeRating] | None = None
+    airing_status: CappedList[FilterName] | None = None
+    anime_season: CappedList[FilterSeason] | None = None
+    studio_name: CappedList[FilterName] | None = None
+    original_source: CappedList[OriginalSource] | None = None
+    genres: GenreFilter | Json[GenreFilter] | None = Field(
+        default=None,
+        description="Genre groups, in the query as JSON text: `{mode, groups: [{mode, include, exclude_mode, "
+        "exclude}]}`. A group needs any or all of `include`, and not any or not all of `exclude`; `mode` joins "
+        "the groups. An anime carries a genre when most of its media do.",
+    )
 
-    score_min: float | None = None
-    score_max: float | None = None
-    scored_by_min: int | None = None
-    scored_by_max: int | None = None
-    episodes_min: int | None = None
-    episodes_max: int | None = None
-    duration_per_episode_min: int | None = None
-    duration_per_episode_max: int | None = None
-    total_watch_time_min: int | None = None
-    total_watch_time_max: int | None = None
+    score_min: Score | None = None
+    score_max: Score | None = None
+    scored_by_min: DbInt | None = None
+    scored_by_max: DbInt | None = None
+    episodes_min: DbInt | None = None
+    episodes_max: DbInt | None = None
+    duration_per_episode_min: DbInt | None = None
+    duration_per_episode_max: DbInt | None = None
+    total_watch_time_min: DbInt | None = None
+    total_watch_time_max: DbInt | None = None
 
-    top_percent: int | None = Field(default=None, ge=1, le=100)
-    studio_mode: MatchMode = MatchMode.ANY
-
-
-class CatalogueSearchFilters(MediaSearchFilters):
-    """The filters only the catalogue searches take, beyond the `MediaSearchFilters`
-    every filtered search shares."""
-    upcoming_main: bool = False
-    # The caller's own: a union of states, listed or not, and their own score for the row
-    # with its rank among theirs (None filters nothing).
-    rated: list[RatedState] | None = None
-    watchlisted: bool | None = None
-    recommended: bool | None = None
-    your_score_min: float | None = None
-    your_score_max: float | None = None
-    your_top_percent: int | None = Field(default=None, ge=1, le=100)
+    top_percent: FilterPercent | None = Field(
+        default=None, description="Keep the rows whose \"Top N%\" badge reads this percentage or better.",
+    )
+    studio_mode: MatchMode = Field(
+        default=MatchMode.ANY, description="Whether a row needs one of the selected studios or every one.",
+    )
+    airing_scope: AiringScope = Field(
+        default=AiringScope.ALL,
+        description="Which media an anime's `airing_status` is read from: all, as its card shows, or "
+        "the main story's alone. The media grain ignores it.",
+    )
+    with_sequels: bool | None = Field(
+        default=None,
+        description="Keep the anime with more than one main-story entry, or those with at most one; "
+        "a media is kept by its anime's.",
+    )
+    # Over the caller's own data: a new one joins the guest gate in `get_catalogue_filters`.
+    rated: CappedList[RatedState] | None = Field(
+        default=None,
+        description="Keep the rows in any of these states of your ratings. Anime: `none`, "
+        "`in_progress`, `on_hold`, `dropped`, `main`, `all`. Media: `none`, or your rating's watch status.",
+    )
+    watchlisted: bool | None = Field(
+        default=None, description="Keep the rows on your watchlist, or the rows off it; an anime is on it "
+        "when any of its media is.",
+    )
+    recommended: bool | None = Field(
+        default=None, description="Keep the rows your recommendations hold, or the rows they don't; a "
+        "media is held when its anime is.",
+    )
+    your_score_min: Score | None = Field(
+        default=None, description="Keep the rows you scored this or higher: a media's own rating, an "
+        "anime's mean over its rated media. Unrated rows never pass.",
+    )
+    your_score_max: Score | None = None
+    your_top_percent: FilterPercent | None = Field(
+        default=None,
+        description="Keep the rows in this top percentage of your own scores, ranked as the \"Top N%\" badge.",
+    )
 
     @property
     def own_score_set(self) -> bool:
@@ -186,20 +248,21 @@ class ExtendedMediaSearchFilters(CatalogueSearchFilters):
     sort: SortKey | None = None
     sort_dir: SortDir | None = None
 
-    @model_validator(mode="before")
-    @classmethod
-    def _fold_flat_genres(cls, data: Any) -> Any:
-        """A search token never expires, so a shared link may carry the flat
-        `genre_name` + `genre_mode` pair: it reads as one group. Left to `extra`, the pair
-        would be ignored and the link would lose its genre filter without a word. Here and
-        not on the search filters, so a carousel's strict params still reject the pair."""
-        if not isinstance(data, dict) or not ({"genre_name", "genre_mode"} & data.keys()):
-            return data
-        data = dict(data)
-        names, mode = data.pop("genre_name", None), data.pop("genre_mode", None)
-        if names and not data.get("genres"):
-            data["genres"] = {"groups": [{"mode": mode or MatchMode.ALL, "include": names}]}
-        return data
+    @model_validator(mode="after")
+    def _keeps_its_lists_short(self) -> "ExtendedMediaSearchFilters":
+        # Tighter than `CappedList`, and here rather than on the search's own filters, genres aside:
+        # this cap is for the link's length.
+        for name, value in self:
+            if isinstance(value, list) and len(value) > settings.MAX_ITEMS:
+                raise ValueError(f"{name} takes at most {settings.MAX_ITEMS} values")
+        return self
+
+
+class SearchTokenContent(BaseModel):
+    """What a search token holds (`token_service`)."""
+    ver: str
+    filters: ExtendedMediaSearchFilters
+
 
 class MediaFilterValues(BaseModel):
     # Categorical fields

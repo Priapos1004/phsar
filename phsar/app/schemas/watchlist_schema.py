@@ -1,31 +1,17 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.common_schema import BulkMediaUuids
+from app.schemas.common_schema import BulkMediaUuids, NoteText
 
 
 class WatchlistBase(BaseModel):
     """Shared core watchlist fields. priority + tag are non-optional (the UI defaults
     priority to 3 and preselects the default tag), so a value is always stored."""
-    priority: int = 3
-    note: str | None = None
+    priority: int = Field(default=3, ge=1, le=3, description="1 is high, 3 is low.")
+    note: NoteText | None = None
     tag_uuid: UUID
-
-    @field_validator("priority")
-    @classmethod
-    def priority_in_range(cls, v: int) -> int:
-        if not 1 <= v <= 3:
-            raise ValueError("Priority must be between 1 (high) and 3 (low)")
-        return v
-
-    @field_validator("note")
-    @classmethod
-    def note_max_length(cls, v: str | None) -> str | None:
-        if v is not None and len(v) > 1000:
-            raise ValueError("Note must be at most 1000 characters")
-        return v
 
 
 class WatchlistCreate(WatchlistBase):
@@ -100,8 +86,8 @@ class WatchlistItem(BaseModel):
     airing_status: str
     watch_status: str | None
     # Per-anime, not per-entry: is anything airing now, and the earliest announced
-    # season as a sortable `year * 10 + season rank` (None when nothing upcoming is
-    # dated). The client compares that key against the one it builds for next season.
+    # season the franchise waits for, as a sortable `year * 10 + season rank` (None when
+    # none is dated). The client compares that key against the one it builds for next season.
     franchise_airing: bool
     franchise_upcoming_key: int | None
     # Per-media genres, studios and source so the Statistics subtab can tally its

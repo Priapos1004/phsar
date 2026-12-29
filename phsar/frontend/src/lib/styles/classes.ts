@@ -13,9 +13,6 @@ export const container = `${pageWidth} px-4 max-xs:px-0`;
 export const mainGutter = 'px-4 sm:px-8';
 // The navbar's: `main`'s, halved below 360px, where the navbar needs the room for its bell.
 export const pageGutter = `${mainGutter} max-xs:px-2`;
-// `main` on an auth page: the gradient and the centred card, in normal flow so the document
-// scrolls natively — a fixed overlay keeps a phone's address bar from collapsing.
-export const authScreen = `min-h-dvh bg-gradient-to-br from-[var(--auth-gradient-from)] via-[var(--auth-gradient-via)] to-[var(--auth-gradient-to)] flex justify-center items-start pt-20 pb-8 ${mainGutter}`;
 export const sectionSpacing = 'space-y-8';
 // The galaxy map's box, and its loading skeleton's. Never taller than a landscape phone shows
 // under the navbar's 4rem, so the map fits whole and leaves page to scroll by: a drag on the
@@ -70,19 +67,35 @@ export const badgeDropped = 'bg-rose-100 text-rose-800 border-rose-200';
 // Story-complete (emerald).
 export const badgeComplete = 'bg-emerald-100 text-emerald-800 border-emerald-200';
 
-// Airing state, the four-way cascade the anime + media heroes render and the share card
-// rasterizes. `badgeFinished` carries `border-transparent` because the card's badges always
-// draw a border; the heroes' muted branch simply omits one.
+// A detail hero's status badge box, which the airing badge and Story Complete share: one row,
+// so one height.
+export const heroBadge = 'mt-1.5 px-2.5 py-1 rounded-md border';
+
+// Airing state, by the four-way cascade's tone (`airingStatusParts`), which the anime + media
+// heroes render and the share card rasterizes; `airing` also bands a tile's footer whose line is
+// about a season airing now (`PosterCard`). `finished` carries `border-transparent` so every
+// state keeps one box size beside the others' borders.
 // NOTE: these are exported into a PNG, so they must stay inside the rasterizer-safe subset —
 // solid tints only, no fractional-alpha `color-mix` (which can fail to reparse in the clone).
-export const badgeAiring = 'bg-green-100 text-green-800 border-green-200';
-export const badgeUnaired = 'bg-yellow-100 text-yellow-800 border-yellow-200';
-export const badgeUpcoming = 'bg-blue-100 text-blue-800 border-blue-200';
-export const badgeFinished = 'bg-muted text-muted-foreground border-transparent';
+export const airingBadge = {
+	airing: 'bg-green-100 text-green-800 border-green-200',
+	unaired: 'bg-yellow-100 text-yellow-800 border-yellow-200',
+	upcoming: 'bg-blue-100 text-blue-800 border-blue-200',
+	finished: 'bg-muted text-muted-foreground border-transparent',
+};
+
+// The reasons tooltip's badges for why an anime reads hot (`HOT_BADGE`): `airingBadge`'s hues as
+// solid fills under white text. The tooltip's surface takes a tint of the theme's primary
+// (`--tooltip-surface`), so a pale badge of the same hue — the green theme's airing, the blue
+// theme's upcoming — would vanish into it; a 700 fill reads on every theme.
+export const hotBadge = {
+	airing: 'bg-green-700 text-white',
+	soon: 'bg-blue-700 text-white',
+};
 
 // Watchlist readiness, on the anime cards and the Status filter chips. Distinct HUES
 // rather than shades of one: green for "go", orange for "there's a wait ahead", blue for
-// "announced, not out" (the reading `badgeUpcoming` above already gives blue). Grey is
+// "announced, not out" (the reading `airingBadge.upcoming` above already gives blue). Grey is
 // not available to them — `mutedPill` sits right beside the badge, and an unselected chip
 // is already `bg-muted`, so a grey "on" state reads as a slightly darker grey.
 // Borderless: these compose with `readyPill`, whose box has no border.
@@ -109,8 +122,10 @@ export const badgeRelationType = `${badgeRelationTypeColor} ${badgeSize}`;
 export const badgeGenre = `${badgeGenreColor} ${badgeSize}`;
 export const badgeAgeRating = `${badgeAgeRatingColor} ${badgeSize}`;
 
-// Card glass effect
-export const cardGlass = 'bg-card/80 backdrop-blur';
+// Card glass effect: translucent, without `backdrop-blur` (rules/frontend.md, "A surface
+// repeated per card takes no backdrop-blur"). For surfaces over the smooth body gradient,
+// where a blur shows nothing.
+export const cardGlass = 'bg-card/80';
 
 // An icon inline with text (a score's star, a watch time's clock): the theme colour as a
 // solid outline over a tinted fill, so it follows the theme the way an emoji cannot.
@@ -125,10 +140,17 @@ export const glassIcon = `inline-block size-[1.15em] align-[-0.2em] ${glassTint}
 export const seasonPill = 'whitespace-nowrap rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-medium text-white/70';
 export const noticeCard = 'rounded-xl border border-white/10 bg-card/40 px-4 py-6 text-sm text-white/60';
 
+// A marker's backing on a cover. Opaque rather than translucent glass: Safari paints a lazy
+// cover a moment after the card, and a translucent square reads lighter over the bare card
+// until it does, then darker over the poster.
+export const coverChip = 'bg-neutral-800';
+// A dot's ring on a cover: opaque for the same reason, and white so a dot of any list colour,
+// black included, stands off a dark poster.
+export const coverDotRing = 'ring-2 ring-white';
+
 // The watchlist bookmark's backing square, top-right on a cover. Fixed square + flex
 // centre so the inline SVG sits dead-centre.
-export const coverBookmark =
-	'absolute top-1 right-1 flex size-6 items-center justify-center rounded-md bg-black/45 backdrop-blur-sm';
+export const coverBookmark = `absolute top-1 right-1 flex size-6 items-center justify-center rounded-md ${coverChip}`;
 
 // Read-only score circle (the rating shown on the media page + the share card).
 // Size is composed at the call site; the editable ScoreDial keeps its own chrome
@@ -167,6 +189,10 @@ export const stretchOnPhone = 'max-sm:flex-1 max-sm:min-w-0 max-sm:*:flex-1 max-
 // A label beside its control, stacked over it on a phone — the control then spans the width,
 // a fixed-width one included (`*:w-full` beats its own `w-*`).
 export const stackOnPhone = 'max-sm:w-full max-sm:flex-col max-sm:gap-1 max-sm:*:w-full';
+
+// A settings row: its label on the left, its control on the right, stacked on a phone. Every
+// settings card's rows share it, so they stay aligned.
+export const settingRow = `flex items-center justify-between gap-4 ${stackOnPhone}`;
 
 // A list inside a card that stops growing and scrolls, so a long one can't push what
 // sits below it off the screen. `pr-1` keeps rows clear of the scrollbar.

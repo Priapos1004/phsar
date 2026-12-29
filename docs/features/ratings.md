@@ -58,6 +58,9 @@ are guarded identically.
   them off the bulk schema means the endpoint cannot advertise inputs it
   ignores, nor produce a dropped rating claiming the full run.
 
+Every write takes [the user's lock](../../.claude/rules/backend.md#a-users-writes-queue), per user
+rather than per rating because the spoiler frontier spans an anime's media.
+
 ## Watch events and rewatch
 
 `watch_events` logs every status a user's media reached: a row is the status, when the media
@@ -159,3 +162,4 @@ Notes are embedded for search — see [search.md](search.md#notes-search).
 - [Ratings page](../../compound-docs/2026-06-23-v0.14.12-ratings-page.md) — the one-fetch page and its projection
 - [Ratings ↔ watchlist coupling](../../compound-docs/2026-07-26-v0.15.1-ratings-watchlist-coupling.md) — why the two stay independent
 - [Recommender](../../compound-docs/2026-11-12-v0.16.6-recommender.md) — why the watch-status log merges what it does, and why its events go with their rating
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md) — why a user's writes queue behind one lock

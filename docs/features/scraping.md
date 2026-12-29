@@ -46,7 +46,10 @@ harder masks sustained over-rate; the correct response is to slow
 A 404 on the **direct-id path** (a bare 5–6 digit query routed to `seed_mal_id`)
 raises the permanent `MalIdNotFoundError`, so the job bell shows "No anime on
 MyAnimeList has id N" with no retry button. A 200-OK-with-empty-data response
-stays `TransientUpstreamError` and remains retryable.
+stays `TransientUpstreamError` and remains retryable. An id MAL knows but whose scrape
+adds nothing raises `AnimeFilteredOutError` when it is blacklisted,
+`MalIdAlreadyExistsError` when it is in the catalogue, else `MalEntryIncompleteError`,
+typically for an entry [skipped without blacklisting](#what-gets-skipped); all permanent.
 
 ## Value translation
 
@@ -65,14 +68,22 @@ format — the DB enums, and literals such as the `ix_media_airing_now` partial 
   code outside any map `_TRANSLATED_COLUMNS` lists is stored as None, never written
   raw; `unknown_mal_codes` names it for the update sweep
   ([jobs](jobs.md#unmapped-mal-codes)).
+- **Text is trimmed at both ends**, of spaces and of invisible characters such as the
+  zero-width space. Names equal once trimmed count as one.
 - Relation labels normalize via `normalize_relation` (lowercase, spaces →
   underscores) plus a `spin_off` → `spin-off` alias, so a sweep re-fetch doesn't
   rewrite every spin-off edge.
 - **Air dates carry no time.** MAL publishes `start_date` / `end_date` as bare
-  `YYYY-MM-DD`, and `_mal_date_to_iso` stores that form unchanged. **Partial
-  dates** (`YYYY`, `YYYY-MM`, common on older records) fill the missing
-  month/day with `01`; that padding is not recoverable, so a stored
-  `2011-01-01` may mean "sometime in 2011".
+  `YYYY-MM-DD`, stored as sent. A month alone (`YYYY-MM`) takes its 1st.
+- **What MAL gives only as a year stays a year.** A premiere is `anime_season_year` alone,
+  with no `aired_from` and no season name; an end is `aired_to_year`, with no `aired_to`. A
+  padded January 1st would read as a date, and a premiere's as Winter, which MAL never said.
+  Checks on the table hold the shape: a date has a season, a season name has a year, and
+  an end is a date or a year. What needs a day all the same has
+  [`Media.premiere_day`](../../.claude/rules/database.md).
+- **The season is MAL's `start_season`**, which files some shows under the quarter after
+  their premiere's. For a date without one, `_season_of` derives it by the pattern MAL's
+  own answers follow.
 - `duration_seconds` comes from `average_episode_duration` (exact per-episode
   seconds). The legacy `duration` display string is always None; the frontend
   renders from `duration_seconds` via `formatDuration`.
@@ -97,7 +108,7 @@ what the upcoming sweep targets.
   actually airs. Only a null `media_type` with some *other* status is a true
   anomaly worth recording in `media_unwanted`.
 - **`title=None`** — skipped silently. MAL routinely leaves the romanization field
-  null on freshly-announced donghua and PV stubs and fills it in within hours; a
+  null on freshly-announced donghua and PV stubs and fills it in later; a
   `<mal_id:NNNN>` placeholder would pollute `media_unwanted` and block rediscovery.
 - **Anything an admin blacklisted** (`media_unwanted` reason `Admin curation`) —
   rejected *before* the BFS runs, unlike the cases above. Why it has to be
@@ -126,3 +137,4 @@ in. See [relations](relations.md) for what happens to the graph after capture.
 - [MAL API v2 migration](../../compound-docs/2026-07-18-v0.14.14-mal-api-migration.md) — endpoint/field mapping, ACL rationale, and the empty-`relation_cache` regression
 - [Scraper quirks and field notes](../../compound-docs/2026-05-11-jikan-scraper-quirks.md) — upstream data oddities
 - [Content pipeline](../../compound-docs/2026-05-09-v0.14.0-content-pipeline.md) — the original design
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md) — why a bare year is stored as a year, and why an id scrape that adds nothing says why

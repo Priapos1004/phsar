@@ -26,7 +26,7 @@ def _media_in(mal_id: int, title: str, name_eng: str | None = None, name_jap: st
         age_rating=None, description=None, original_source=None,
         cover_image=None, score=None, scored_by=0,
         episodes=None, anime_season_name=None, anime_season_year=None,
-        airing_status="Finished Airing", aired_from=None, aired_to=None,
+        airing_status="Finished Airing", aired_from=None, aired_to=None, aired_to_year=None,
         duration=None, duration_seconds=None,
         genres=[], studio=[],
     )

@@ -1,17 +1,22 @@
 /** Canonical within-year ordering of anime seasons (Winter → Fall). Mirrors the
- * backend `models/media.SEASON_ORDER`; the single frontend source so the spoiler
- * frontier, the ratings season filter, and any future season sort can't disagree on
- * order. The 1-based offset is load-bearing for `seasonKey` below. */
-export const SEASON_ORDER: Record<string, number> = {
+ * backend `models/media.SEASON_ORDER`. The 1-based offset is load-bearing for `seasonKey`
+ * below. */
+const SEASON_ORDER: Record<string, number> = {
 	Winter: 1,
 	Spring: 2,
 	Summer: 3,
 	Fall: 4,
 };
 
+/** Where a media sits on the season timeline, for every sort by season: the client's form of
+ *  the backend's `TIMELINE_KEY` (docs/features/search.md, "Ordering media within an anime"),
+ *  5 its `YEAR_ONLY_RANK`. */
+export function timelineKey(name: string | null, year: number | null): number {
+	return (year ?? 9999) * 10 + (SEASON_ORDER[name ?? ''] ?? 5);
+}
+
 /** A season as one sortable integer, `year * 10 + rank`, so two seasons compare with
- *  `<`. Null when the season is unknown — an anime with no announced season sorts
- *  nowhere rather than at the start of its year.
+ *  `<`. Null when the season is unknown, a bare year included (docs/features/readiness.md).
  *
  *  The same encoding the backend's `search_filters.SEASON_KEY` emits for
  *  `franchise_upcoming_key`, which is the only reason it is an integer at all. No

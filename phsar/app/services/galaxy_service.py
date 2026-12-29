@@ -76,7 +76,11 @@ async def run_in_child(fn: Callable[..., Any], *args: Any) -> Any:
 
 
 def built_from() -> dict[str, str]:
-    """What a fit depends on besides the catalogue, recorded with it."""
+    """What a fit depends on besides the catalogue, recorded with it.
+
+    Python's own version is missing: a fit pickles numba functions as bytecode, so a move to
+    another minor version must add it here, or the old map reads as current and can place no
+    new anime. Not before then: adding it refits the map."""
     return {
         "model": MODEL_NAME, "vectors": galaxy_compute.vectors_key(), "fitting": str(galaxy_compute.FITTING),
         **{lib: importlib.metadata.version(lib) for lib in _PICKLED},

@@ -5,7 +5,24 @@ import { defineConfig } from 'vitest/config';
 import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig(({ mode }) => ({
-	plugins: [sveltekit({ adapter: adapter(), preprocess: vitePreprocess() }), tailwindcss()],
+	plugins: [
+		sveltekit({
+			adapter: adapter(),
+			preprocess: vitePreprocess(),
+			// Stops most injected scripts from running, and so from acting as the signed-in user.
+			// The rest stays open: a script that did run could still leak by navigating away, so
+			// limiting API calls or images would gain little.
+			csp: {
+				directives: {
+					'script-src': ['self'],
+					'object-src': ['none'],
+					'base-uri': ['self'],
+					'frame-ancestors': ['none'],
+				},
+			},
+		}),
+		tailwindcss(),
+	],
 	// The browser floor (rules/frontend.md). The build lowers syntax to it but polyfills no API:
 	// `Map.groupBy` (Chrome 117) and `AbortSignal.any` (Safari 17.4) set it, and Tailwind 4's CSS
 	// needs Firefox 128. Below it sit 2017's iPhones and older devices.

@@ -1,12 +1,6 @@
-import logging
-
 import pytest
 
-from app.exceptions import MainMediaNotFoundError
 from app.services import search_service
-from app.services.search_service import get_first_main_relation
-
-logger = logging.getLogger(__name__)
 
 
 def _patch_scraper(monkeypatch, relations, all_info, unwanted_media=None):
@@ -25,26 +19,6 @@ def _patch_scraper(monkeypatch, relations, all_info, unwanted_media=None):
             return (relations, all_info, unwanted_media or set())
 
     monkeypatch.setattr(search_service, "MalScraper", lambda: _FakeScraper())
-
-
-def test_get_first_main_relation():
-    media_dict = {
-        0: {"relation_type": "side", "title": "Side Anime", "mal_id": 0},
-        1: {"relation_type": "main", "title": "Main Anime", "mal_id": 1},
-        2: {"relation_type": "side", "title": "Side Anime 2", "mal_id": 2},
-        3: {"relation_type": "main", "title": "Main Anime 2", "mal_id": 3},
-    }
-    result = get_first_main_relation(media_dict)
-    assert result == 1
-
-    media_dict = {
-        1: {"relation_type": "side", "title": "Side Anime", "mal_id": 1},
-        2: {"relation_type": "side", "title": "Another Side Anime", "mal_id": 2},
-    }
-    with pytest.raises(MainMediaNotFoundError) as exc_info:
-        get_first_main_relation(media_dict)
-
-    logger.debug(f"Error message: '{exc_info.value}'")
 
 
 # ---------------------------------------------------------------------------
@@ -71,10 +45,11 @@ def _info(mal_id: int, title: str, *, media_type: str = "ONA", aired_from: str =
         "score": None,
         "scored_by": scored_by,
         "episodes": episodes,
-        "anime_season_name": None,
-        "anime_season_year": None,
+        "anime_season_name": "Winter",
+        "anime_season_year": int(aired_from[:4]),
         "aired_from": aired_from,
         "aired_to": None,
+        "aired_to_year": None,
         "airing_status": airing_status,
         "duration": None,
         "duration_seconds": duration_seconds,
@@ -94,16 +69,15 @@ async def test_search_mal_api_seeded_weak_anchor_saves_as_new_anime(monkeypatch)
     movie_mal_id = 63606  # Zhe Tian Movie
 
     fake_graph = {
-        seed_mal_id: {
-            "mal_id": seed_mal_id,
-            "title": "Zhe Tian",
-            "aired_from": "2021-05-01T00:00:00+00:00",
-            "media_type": "ONA",
-        },
+        # Ahead of the anchor, so the graph's order can't put the anchor first by itself.
         movie_mal_id: {
             "mal_id": movie_mal_id,
             "title": "Zhe Tian Movie",
-            "aired_from": "2026-04-01T00:00:00+00:00",
+            "media_type": "ONA",
+        },
+        seed_mal_id: {
+            "mal_id": seed_mal_id,
+            "title": "Zhe Tian",
             "media_type": "ONA",
         },
     }
@@ -123,10 +97,7 @@ async def test_search_mal_api_seeded_weak_anchor_saves_as_new_anime(monkeypatch)
     assert len(result.search_result_db_list) == 1
     sr = result.search_result_db_list[0]
     # Tier-2 ONA, oldest aired → 51289 anchors.
-    assert sr.anime_mal_id == seed_mal_id
-    titles = [m.title for m in sr.unconnected_media_list]
-    assert titles[0] == "Zhe Tian"
-    assert "Zhe Tian Movie" in titles
+    assert [m.mal_id for m in sr.unconnected_media_list] == [seed_mal_id, movie_mal_id]
     assert result.attach_actions == []
 
 
@@ -146,7 +117,6 @@ async def test_search_mal_api_filters_unwanted_from_cross_links(monkeypatch):
         seed_mal_id: {
             "mal_id": seed_mal_id,
             "title": "Benghuai Show",
-            "aired_from": "2025-01-01T00:00:00+00:00",
             "media_type": "ONA",
         },
     }
@@ -165,7 +135,7 @@ async def test_search_mal_api_filters_unwanted_from_cross_links(monkeypatch):
 
     assert result.attach_actions == []
     assert len(result.search_result_db_list) == 1
-    assert result.search_result_db_list[0].anime_mal_id == seed_mal_id
+    assert result.search_result_db_list[0].unconnected_media_list[0].mal_id == seed_mal_id
 
 
 @pytest.mark.asyncio
@@ -180,7 +150,6 @@ async def test_search_mal_api_title_mode_skips_weak_anchor_graphs(monkeypatch):
         5000: {
             "mal_id": 5000,
             "title": "Random Garbage",
-            "aired_from": "2024-01-01T00:00:00+00:00",
             "media_type": "ONA",
         },
     }
@@ -222,7 +191,6 @@ async def test_search_mal_api_single_not_yet_aired_classified_and_saved_as_main(
         mal_id: {
             "mal_id": mal_id,
             "title": "Unaired Show",
-            "aired_from": "2027-01-01T00:00:00+00:00",
             "media_type": "TV",
         },
     }
@@ -244,7 +212,7 @@ async def test_search_mal_api_single_not_yet_aired_classified_and_saved_as_main(
     assert result.attach_actions == []
     assert len(result.search_result_db_list) == 1
     sr = result.search_result_db_list[0]
-    assert sr.anime_mal_id == mal_id
+    assert sr.unconnected_media_list[0].mal_id == mal_id
     assert sr.unconnected_media_list[0].relation_type == RelationType.Main
 
     # Handled end-to-end: persists with NULL episodes/duration intact.

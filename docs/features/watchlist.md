@@ -31,11 +31,14 @@ as a gradient when there is more than one.
   moves them to the default list first or deletes them — either way it returns the
   count for the confirm copy. `empty_tag` clears a list but keeps it — the only bulk
   clear the default list has.
-- **Names are unique per user, at three layers**: the `unique_user_tag` constraint is
-  the truth, a service pre-check gives the friendly error, and an `IntegrityError`
-  backstop closes the check-then-write race a double click opens.
+- **Names are unique per user**: the `unique_user_tag` constraint is the truth, and a
+  service check gives the friendly error.
   `TAGS_PER_USER_LIMIT` is an anti-runaway ceiling, not a target — the page's list
   filter is multi-select, so extra lists are cheap.
+
+Every write to an entry or a list takes
+[the user's lock](../../.claude/rules/backend.md#a-users-writes-queue), so the name check and
+the limit hold for a double click too.
 
 ## Bulk writes and the note target
 
@@ -105,3 +108,4 @@ shape on purpose.
 - [Ratings ↔ watchlist coupling](../../compound-docs/2026-07-26-v0.15.1-ratings-watchlist-coupling.md) — why the two stay independent
 - [Quality-of-life upgrades](../../compound-docs/2026-08-29-v0.15.5-quality-of-life.md) — readiness and watchtime
 - [Tests, CI, typing, rated coverage](../../compound-docs/2026-09-19-v0.15.6-test-and-ci-setup.md) — the whole-anime update form, and why its note target is picked over the selection
+- [Small fixes v2](../../compound-docs/2026-12-22-v0.16.9-small-fixes.md) — why a save waits for the user's lock rather than retrying

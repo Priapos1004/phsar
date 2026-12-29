@@ -50,6 +50,7 @@ const mockMediaDetail: MediaDetail = {
 	airing_status: 'Finished Airing',
 	aired_from: '2024-04-01',
 	aired_to: '2024-06-24',
+	aired_to_year: null,
 	duration: '24 min per ep',
 	duration_seconds: 1440,
 	genres: ['Action', 'Drama'],

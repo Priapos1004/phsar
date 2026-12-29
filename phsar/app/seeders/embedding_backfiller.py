@@ -5,6 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.daos.user_dao import UserDAO
+from app.exceptions import CouldNotValidateCredentialsError
 from app.models.anime import Anime
 from app.models.anime_search import AnimeSearch
 from app.models.media import Media
@@ -27,10 +29,16 @@ from app.services.vector_embedding_service import (
 
 logger = logging.getLogger(__name__)
 
-# Commit checkpoint cadence for the full re-embed (`reembed_all_embeddings`).
-# Small batches bound the transaction and the lost-work window without paying
+user_dao = UserDAO()
+
+# Default rows per commit in a pass of the full re-embed (`reembed_all_embeddings`), and rows
+# per log line. Small batches bound the transaction and the lost-work window without paying
 # a commit per row.
 _REEMBED_COMMIT_BATCH = 50
+
+# Two encodes of one text are the same vector from this cosine up: the gap to 1 only absorbs
+# the float noise between them.
+SAME_VECTOR = 0.9999
 
 
 async def _backfill_anime_embeddings(db: AsyncSession):
@@ -125,7 +133,9 @@ async def backfill_embeddings(db: AsyncSession):
         await db.commit()
 
 
-async def _reembed(db: AsyncSession, label: str, model, ids_stmt, regenerate) -> int:
+async def _reembed(
+    db: AsyncSession, label: str, model, ids_stmt, regenerate, commit_every: int = _REEMBED_COMMIT_BATCH,
+) -> int:
     """Each row re-read at its turn in its own savepoint: a live write's clash skips it, any
     other failure (the model, the database) ends the pass."""
     ids = (await db.execute(ids_stmt)).scalars().all()
@@ -137,11 +147,24 @@ async def _reembed(db: AsyncSession, label: str, model, ids_stmt, regenerate) ->
                     await regenerate(row)
         except IntegrityError:
             logger.warning(f"Re-embed {label}: skipped row {i}, changed under the pass", exc_info=True)
-        if i % _REEMBED_COMMIT_BATCH == 0:
+        if i % commit_every == 0:
             await db.commit()
+        if i % _REEMBED_COMMIT_BATCH == 0:
             logger.info(f"Re-embed {label}: {i}/{len(ids)}")
     await db.commit()
     return len(ids)
+
+
+async def _reembed_note(db: AsyncSession, rating: Ratings) -> None:
+    """The note is read again under the lock its user's saves take: a save landing after the row
+    was loaded would otherwise have its vector replaced by the old note's. A note cleared since
+    comes back empty, and stays without a vector."""
+    try:
+        await user_dao.lock(db, rating.user_id)
+    except CouldNotValidateCredentialsError:
+        return  # the rating went with its user's account
+    note = await db.scalar(select(Ratings.note).where(Ratings.id == rating.id))
+    await regenerate_rating_embedding(db, rating_id=rating.id, note=note)
 
 
 async def embeddings_are_stale(db: AsyncSession) -> bool:
@@ -152,8 +175,10 @@ async def embeddings_are_stale(db: AsyncSession) -> bool:
 
     `reembed_all_embeddings` writes that row last, so it reads stale for the whole pass: a
     pass cut short leaves it stale for the next boot to retry, and
-    `galaxy_rebuild_dispatcher` refuses while it does. The floor only absorbs float noise
-    between two encodes of the same text.
+    `galaxy_rebuild_dispatcher` refuses while it does.
+
+    It sees only a change that moves this row. One that moves others alone (a shorter encode
+    length cuts only long texts) passes unseen, at a boot and after a restore alike.
 
     It assumes the pass is that row's only writer under a new encoder. Anything else that
     re-encodes the row breaks that, rarely and silently: a pre-yield backfill, or a live write
@@ -169,7 +194,7 @@ async def embeddings_are_stale(db: AsyncSession) -> bool:
         return False
     anime, stored = row
     fresh = await encode_description(anime_title_texts(anime), anime.description or "")
-    return cosine_similarity(stored, fresh) < 0.9999
+    return cosine_similarity(stored, fresh) < SAME_VECTOR
 
 
 async def reembed_all_embeddings(db: AsyncSession) -> dict[str, int]:
@@ -183,9 +208,9 @@ async def reembed_all_embeddings(db: AsyncSession) -> dict[str, int]:
     In-place regen (delete+insert per row) keeps search serving the old
     vectors until each row is overwritten — no empty-result window. After a
     model change those old vectors sit in the other model's space, so semantic
-    results are poor until the pass ends; that window is accepted. Commits
-    in `_REEMBED_COMMIT_BATCH` batches; re-running is idempotent (re-encoding a
-    row with the current model yields the same vector, to float noise)."""
+    results are poor until the pass ends; that window is accepted.
+    Re-running is idempotent (re-encoding a row with the current model yields the
+    same vector, to float noise)."""
     logger.info("Stored embeddings are stale — re-embedding entire catalog")
     # Anime last, highest id first: the probe's row is the last one written
     # (`embeddings_are_stale`).
@@ -194,10 +219,10 @@ async def reembed_all_embeddings(db: AsyncSession) -> dict[str, int]:
             db, media_id=media.id, title_texts=media_title_texts(media),
             description_text=media.description or "",
         )),
-        # A note cleared since the ids were read comes back empty, and stays without a vector.
         "ratings": await _reembed(
             db, "ratings", Ratings, select(Ratings.id).where(Ratings.note.isnot(None)),
-            lambda rating: regenerate_rating_embedding(db, rating_id=rating.id, note=rating.note),
+            lambda rating: _reembed_note(db, rating),
+            commit_every=1,  # each holds its user's lock until the commit
         ),
         "anime": await _reembed(
             db, "anime", Anime, select(Anime.id).order_by(Anime.id.desc()),

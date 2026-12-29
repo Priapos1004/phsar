@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import delete, func, select, text, update
 
 from app.daos.user_dao import UserDAO
-from app.models.user_settings import NameLanguage, Theme, UserSettings
+from app.models.user_settings import HotSetting, NameLanguage, Theme, UserSettings
 from app.models.user_settings_event import UserSettingsEvent
 from tests._database import migration_module
 from tests._helpers import make_user
@@ -49,15 +49,15 @@ async def _age(db, days):
 async def test_a_new_users_settings_are_all_logged(settings):
     db, user = settings
     assert await _logged(db, user) == SETTINGS
-    assert await _log(db, user, "recommend_hot") == [True]
+    assert await _log(db, user, "recommend_hot") == ["all"]
 
 
 async def test_every_hot_change_is_logged_however_soon(settings):
     """The audit reads the setting each pick was made under, so none of them merges."""
     db, user = settings
-    for hot in (False, True, False):
-        await _set(db, user, recommend_hot=hot)
-    assert await _log(db, user, "recommend_hot") == [True, False, True, False]
+    for level in (HotSetting.none, HotSetting.all, HotSetting.finale_1_day):
+        await _set(db, user, recommend_hot=level)
+    assert await _log(db, user, "recommend_hot") == ["all", "none", "all", "finale_1_day"]
 
 
 async def test_a_setting_changed_again_within_a_day_keeps_the_final_choice(settings):
@@ -105,8 +105,8 @@ async def test_the_migration_seeds_every_setting_as_found(settings):
     db, user = settings
     await db.execute(text("ALTER TABLE user_settings DISABLE TRIGGER user_settings_events_log"))
     await db.execute(delete(UserSettingsEvent))
-    await _set(db, user, theme=Theme.green, recommend_hot=False)
+    await _set(db, user, theme=Theme.green, recommend_hot=HotSetting.none)
     await db.execute(text(migration_module("c4d8e2a1f6b3").SEED))
     await db.execute(text("ALTER TABLE user_settings ENABLE TRIGGER user_settings_events_log"))
     assert await _logged(db, user) == SETTINGS
-    assert (await _log(db, user, "theme"), await _log(db, user, "recommend_hot")) == (["green"], [False])
+    assert (await _log(db, user, "theme"), await _log(db, user, "recommend_hot")) == (["green"], ["none"])

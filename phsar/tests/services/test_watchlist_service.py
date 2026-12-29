@@ -121,7 +121,7 @@ async def test_upsert_unknown_media_raises(db_session):
 async def test_upsert_does_not_touch_spoiler_cache(db_session):
     """A watchlist entry is 'want to watch', not 'watched' — neither the single nor
     the bulk write may create spoiler-visibility rows (guards a future maintainer who
-    copies recompute_visibility_for_anime in from rating_service)."""
+    copies recompute_visibility in from rating_service)."""
     user, default, media = await _setup(db_session, media_count=2)
     await watchlist_service.upsert_watchlist(
         db_session, user.id, media[0].uuid, WatchlistCreate(tag_uuid=default.uuid),
@@ -220,7 +220,7 @@ async def test_bulk_upsert_note_on_first_main_invariant_to_order(db_session):
 
 async def test_bulk_upsert_dedupes_duplicate_media(db_session):
     """A media_uuid repeated within one bulk request yields a single entry, not a
-    unique_user_media violation (the schema validator counts length, it doesn't de-dupe)."""
+    unique_user_media violation."""
     user, default, media = await _setup(db_session)
     out = await watchlist_service.bulk_upsert_watchlist(
         db_session, user.id,
@@ -231,10 +231,6 @@ async def test_bulk_upsert_dedupes_duplicate_media(db_session):
     assert len(out) == 1
     assert out[0].media_uuid == media[0].uuid
     assert await _watchlisted_uuids(db_session, user.id) == {media[0].uuid}
-    # NOTE: the cross-request concurrent-insert recovery branch (rollback → re-apply as
-    # update) isn't unit-tested — the single-session fixture joins one transaction, so a
-    # service-level rollback unwinds the whole test. Same limitation leaves tag_service's
-    # _commit_or_raise_duplicate IntegrityError backstop untested; both are verified by review.
 
 
 async def test_bulk_upsert_updates_existing(db_session):

@@ -76,6 +76,8 @@ class HotStretch(NamedTuple):
     anime: int
     opened: float
     closed: float  # inf while open
+    reasons: tuple[str, ...] = ()  # `recommender_compute.HOT_REASONS`; none on a stretch the levels predate
+    finale: float = math.inf  # its airing blockers' latest finale, a day; inf when none was stored
 
 
 Pick = tuple[int, str | None] | None  # the best place a pick held on the row and its concept, None when off it
@@ -93,9 +95,9 @@ class UserAudit(NamedTuple):
 
 
 def home_row(ranking: Sequence[tuple[int, str, bool]]) -> list[int]:
-    """The Home row of a ranking in order, as (anime id, verdict, hot): it must match the row
+    """The Home row of a ranking in order, as (anime id, verdict, held): it must match the row
     `RecommendationDAO.expose` logs (`_recommended`)."""
-    return [anime for anime, verdict, hot in ranking if verdict == RecommendationVerdict.RECOMMENDED and not hot][:ROW]
+    return [anime for anime, verdict, held in ranking if verdict == RecommendationVerdict.RECOMMENDED and not held][:ROW]
 
 
 def rbo(a: Sequence[int], b: Sequence[int]) -> float | None:
@@ -135,11 +137,11 @@ def _priors(evidence: dict[str, rc.Evidence]) -> dict[tuple[str, str], tuple[flo
 
 
 def watch_through(
-    led: rc.Ledger, cat: rc.Catalogue, stretches: Sequence[Stretch], hot_setting: Sequence[tuple[float, bool]],
+    led: rc.Ledger, cat: rc.Catalogue, stretches: Sequence[Stretch], hot_setting: Sequence[tuple[float, str]],
     hot_log: Sequence[HotStretch],
 ) -> list[Pick]:
     """The user's natural picks, each a `Pick`: docs/features/recommender.md, "The audit".
-    `hot_setting` is the user's hot setting over time, `(since, value)` in order."""
+    `hot_setting` is the user's hot level over time, `(since, level)` in order."""
     by_anime: defaultdict[int, list[Stretch]] = defaultdict(list)
     for s in stretches:
         by_anime[s.anime].append(s)
@@ -156,9 +158,11 @@ def watch_through(
         anime = int(cat.anime_id[run.row])
         on = [s for s in by_anime.get(anime, ()) if s.opened <= run.t and s.seen >= since]
         best = min(on, key=lambda s: s.place, default=None)
-        hot_off = not hot_setting[bisect_right(since_hot, run.t) - 1][1]
-        if best is None and hot_off and any(h.opened <= run.t < h.closed for h in read_hot.get(anime, ())):
-            continue  # hot while the user had hot off: no row could have offered it
+        level = hot_setting[bisect_right(since_hot, run.t) - 1][1]
+        if best is None and any(
+            h.opened <= run.t < h.closed and not rc.admits(level, h.reasons, h.finale, run.t) for h in read_hot.get(anime, ())
+        ):
+            continue  # hot where the user's level held it back: no row could have offered it
         picks.append(None if best is None else (best.place, best.concept))
     return picks
 
@@ -167,7 +171,7 @@ def audit(
     group: str, before: Sequence[tuple[int, str, bool]], ranking: rc.Ranking, picks: list[Pick],
 ) -> UserAudit:
     """`before` the replaced ranking in order, as `home_row` reads one; `picks` `watch_through`'s."""
-    after = [(t.anime_id, t.verdict, t.hot) for t in ranking.tiles]
+    after = [(t.anime_id, t.verdict, t.held) for t in ranking.tiles]
     was = {anime: verdict for anime, verdict, _ in before}
     return UserAudit(
         group,

@@ -9,10 +9,11 @@ describe('sanitizeFilters', () => {
 			studio_name: ['MAPPA'],
 			studio_mode: 'all',
 			airing_status: ['Finished Airing'],
+			airing_scope: 'main',
 			score_min: 7.5,
 			total_watch_time_max: 36000,
 			top_percent: 20,
-			upcoming_main: true,
+			with_sequels: false,
 			rated: ['none', 'main'],
 			watchlisted: false,
 			recommended: true,
@@ -24,18 +25,20 @@ describe('sanitizeFilters', () => {
 		expect(sanitizeFilters(filters)).toEqual(filters);
 	});
 
-	it('drops what no build of the sheet writes', () => {
+	it('drops what the sheet no longer writes, or never did', () => {
 		expect(
 			sanitizeFilters({
 				query: 'kept out',
 				sort: 'score',
 				studio_name: ['MAPPA', 3],
 				studio_mode: 'some',
+				airing_scope: 'side',
 				score_min: 'high',
 				top_percent: 0,
 				your_top_percent: 101,
 				your_score_min: 'high',
-				upcoming_main: 'yes',
+				with_sequels: 'yes',
+				upcoming_main: true,
 				rated: ['all', 'bogus'],
 				watchlisted: 'no',
 				recommended: 'yes',
@@ -46,6 +49,7 @@ describe('sanitizeFilters', () => {
 			...NO_FILTERS,
 			studio_name: ['MAPPA'],
 			studio_mode: 'any',
+			airing_scope: 'all',
 			rated: ['all'],
 			genres: {
 				mode: 'any',

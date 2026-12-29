@@ -2,16 +2,22 @@
     import * as Dialog from '#lib/components/ui/dialog/index.ts';
     import { Button } from '#lib/components/ui/button/index.ts';
 
-    interface Props {
-        open: boolean;
-        onLogin: () => void;
-    }
+    // Mounted when the session ends, not kept mounted with an `open` prop: dialogs share one
+    // z-index and stack in mount order, so it would open behind any dialog mounted after it.
+    let { onLogin }: { onLogin: () => void } = $props();
 
-    let { open = $bindable(), onLogin }: Props = $props();
+    let contentRef = $state<HTMLElement | null>(null);
 </script>
 
-<Dialog.Root bind:open>
+<Dialog.Root open>
+    <!-- Focus goes to the panel, not bits-ui's default first tabbable: this can open while the
+         user is typing, and their next Space or Enter would press "Log in" unread. -->
     <Dialog.Content
+        bind:ref={contentRef}
+        onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            contentRef?.focus({ preventScroll: true });
+        }}
         class="sm:max-w-md"
         showCloseButton={false}
         onInteractOutside={(e) => e.preventDefault()}

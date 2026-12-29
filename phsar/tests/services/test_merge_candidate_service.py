@@ -11,6 +11,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy import select
 
+from app.daos.merge_candidate_dao import MergeCandidateDAO
 from app.exceptions import (
     InvalidMergeKeepError,
     MergeCandidateNotFoundError,
@@ -21,8 +22,10 @@ from app.models.media_relation_edges import MediaRelationEdges
 from app.models.media_studio import MediaStudio
 from app.models.merge_candidate import MergeCandidate, MergeCandidateStatus
 from app.models.ratings import Ratings
+from app.models.split_candidate import SplitCandidate, SplitCandidateStatus
 from app.models.studio import Studio
 from app.models.users import RoleType, Users
+from app.services.delete_candidate_service import detect_low_signal_candidates
 from app.services.merge_candidate_service import (
     delete_decision,
     dismiss,
@@ -30,7 +33,15 @@ from app.services.merge_candidate_service import (
     list_pending,
     merge,
 )
-from tests._helpers import media_kwargs
+from app.services.merge_detection_service import DETECTOR_RELATION_LINK
+from tests._helpers import (
+    low_signal_columns,
+    media_kwargs,
+    pending_merge,
+    queued_for_deletion,
+    split_cluster,
+    standalone,
+)
 
 
 async def _make_pair(
@@ -87,6 +98,18 @@ async def test_list_pending_orders_by_earliest_aired_from(db_session):
     item = next(it for it in items if it.uuid == str(candidate_uuid))
     assert item.anime_a.uuid == str(b.uuid)
     assert item.anime_b.uuid == str(a.uuid)
+
+
+@pytest.mark.asyncio
+async def test_a_side_dated_only_by_its_year_still_ranks_by_it(db_session):
+    _, b, _, media_b, candidate_uuid = await _make_pair(
+        db_session, a_mal=90105, b_mal=90106, a_aired_from=date(2018, 1, 1),
+    )
+    media_b.anime_season_year = 2010
+    await db_session.flush()
+
+    item = next(it for it in await list_pending(db_session) if it.uuid == str(candidate_uuid))
+    assert item.anime_a.uuid == str(b.uuid)
 
 
 @pytest.mark.asyncio
@@ -490,3 +513,145 @@ async def test_delete_decision_rejects_non_dismissed(db_session):
         select(MergeCandidate).where(MergeCandidate.uuid == candidate_uuid)
     )).scalars().first()
     assert row is not None
+
+
+async def test_merge_carries_a_relation_link_over_to_the_survivor(db_session):
+    """MAL links B to C, and that pair goes with B. Without studios no title signal can fire, so
+    A-C comes back by the link alone."""
+    a, _ = await standalone(db_session, 960010)
+    b, media_b = await standalone(db_session, 960020)
+    c, media_c = await standalone(db_session, 960030)
+    db_session.add(MediaRelationEdges(media_id=media_b.id, edges=[[media_c.mal_id, "sequel"]]))
+    await pending_merge(db_session, b.id, c.id)
+    pair = await pending_merge(db_session, a.id, b.id)
+
+    await merge(db_session, uuid=pair.uuid, keep_uuid=a.uuid)
+
+    fresh = await MergeCandidateDAO().get_by_field(db_session, anime_a_id=a.id, anime_b_id=c.id)
+    assert fresh is not None
+    assert (fresh.status, fresh.detected_by) == (MergeCandidateStatus.pending, DETECTOR_RELATION_LINK)
+
+
+async def test_merge_withdraws_the_deletion_of_what_it_took_in(db_session):
+    a, _ = await standalone(db_session, 960040)
+    b, media_b = await standalone(db_session, 960050, **low_signal_columns())
+    await detect_low_signal_candidates(db_session)
+    assert await queued_for_deletion(db_session, [media_b.mal_id])
+    pair = await pending_merge(db_session, a.id, b.id)
+
+    await merge(db_session, uuid=pair.uuid, keep_uuid=a.uuid)
+
+    assert await queued_for_deletion(db_session, [media_b.mal_id]) == {}
+
+
+async def test_dismissing_the_last_merge_of_a_low_signal_entry_proposes_its_deletion(db_session):
+    entry, media = await standalone(db_session, 960060, **low_signal_columns())
+    first = await pending_merge(db_session, entry.id, (await standalone(db_session, 960070))[0].id)
+    second = await pending_merge(db_session, entry.id, (await standalone(db_session, 960080))[0].id)
+
+    await dismiss(db_session, first.uuid)
+    assert await queued_for_deletion(db_session, [media.mal_id]) == {}, "the second merge could still take it in"
+
+    await dismiss(db_session, second.uuid)
+    assert set(await queued_for_deletion(db_session, [media.mal_id])) == {media.mal_id}
+
+
+async def test_merge_raises_an_entry_only_the_absorbed_side_held_back(db_session):
+    """B's pending pair with C goes with B, and A-C was already dismissed, so nothing holds C now."""
+    a, _ = await standalone(db_session, 960090)
+    b, _ = await standalone(db_session, 960100)
+    c, media_c = await standalone(db_session, 960110, **low_signal_columns())
+    await dismiss(db_session, (await pending_merge(db_session, a.id, c.id)).uuid)
+    await pending_merge(db_session, b.id, c.id)
+    pair = await pending_merge(db_session, a.id, b.id)
+    await detect_low_signal_candidates(db_session)
+    assert await queued_for_deletion(db_session, [media_c.mal_id]) == {}
+
+    await merge(db_session, uuid=pair.uuid, keep_uuid=a.uuid)
+
+    assert set(await queued_for_deletion(db_session, [media_c.mal_id])) == {media_c.mal_id}
+
+
+def _season(year: int) -> dict:
+    return {"episodes": 12, "duration_seconds": 1440, "aired_from": date(year, 4, 1)}
+
+
+async def _parent_and_spin_off(db, base: int) -> tuple[Anime, Anime, list[Media], MergeCandidate]:
+    """A parent series whose row also holds the first season of a spin-off, and the spin-off's
+    own row with the second: the merge that has to come before the split. Returns the parent, the
+    spin-off, the spin-off's seasons and the pending pair, whose table order puts the spin-off first."""
+    spin_off, second = await standalone(db, base + 3, **_season(2017))
+    parent, main = await standalone(db, base + 1, **_season(2010))
+    first = Media(**media_kwargs(parent.id, base + 2, **_season(2015)))
+    db.add(first)
+    await db.flush()
+    db.add_all([
+        MediaRelationEdges(media_id=main.id, edges=[[base + 2, "side_story"]]),
+        MediaRelationEdges(media_id=first.id, edges=[[base + 3, "sequel"]]),
+    ])
+    pair = await pending_merge(db, parent.id, spin_off.id)
+    assert pair.anime_a_id == spin_off.id
+    return parent, spin_off, [first, second], pair
+
+
+async def _following_split(db, pair_uuid: UUID):
+    return next(i for i in await list_pending(db) if i.uuid == str(pair_uuid)).following_split
+
+
+async def test_the_card_shows_the_split_the_merge_then_raises(db_session):
+    parent, spin_off, seasons, pair = await _parent_and_spin_off(db_session, 970000)
+
+    split = await _following_split(db_session, pair.uuid)
+
+    assert [[(m.media_uuid, m.anime_uuid) for m in cluster] for cluster in split.clusters] == [
+        [(str(seasons[0].uuid), str(parent.uuid)), (str(seasons[1].uuid), str(spin_off.uuid))],
+    ]
+    assert set(split.raised_if_kept) == {str(parent.uuid), str(spin_off.uuid)}
+
+    pair_uuid, parent_uuid, parent_id, mal_ids = pair.uuid, parent.uuid, parent.id, [s.mal_id for s in seasons]
+    # The list and the merge are two requests in the app, so the merge starts on a fresh session.
+    db_session.expunge_all()
+    await merge(db_session, uuid=pair_uuid, keep_uuid=parent_uuid)
+    raised = (await db_session.execute(
+        select(SplitCandidate).where(SplitCandidate.anime_id == parent_id)
+    )).scalar_one()
+    assert [c["member_mal_ids"] for c in raised.clusters] == [mal_ids]
+
+
+@pytest.mark.parametrize("status", [
+    SplitCandidateStatus.pending, SplitCandidateStatus.dismissed, SplitCandidateStatus.split,
+])
+async def test_a_split_already_raised_for_a_side_does_not_follow_when_that_side_is_kept(db_session, status):
+    parent, spin_off, seasons, pair = await _parent_and_spin_off(db_session, 970010)
+    mal_ids = [s.mal_id for s in seasons]
+    db_session.add(SplitCandidate(
+        anime_id=parent.id, clusters=[split_cluster(mal_ids[0], mal_ids)], status=status, detected_by="scrape",
+    ))
+    await db_session.flush()
+
+    assert (await _following_split(db_session, pair.uuid)).raised_if_kept == [str(spin_off.uuid)]
+
+
+async def test_a_dismissed_split_follows_again_beside_a_new_one(db_session):
+    """Detection compares the whole set of clusters, so the one already dismissed is listed too."""
+    parent, spin_off, seasons, pair = await _parent_and_spin_off(db_session, 970020)
+    mal_ids = [s.mal_id for s in seasons]
+    others = [Media(**media_kwargs(spin_off.id, mal_id, **_season(2019))) for mal_id in (970027, 970028)]
+    db_session.add_all([*others, SplitCandidate(
+        anime_id=parent.id, clusters=[split_cluster(mal_ids[0], mal_ids)],
+        status=SplitCandidateStatus.dismissed, detected_by="scrape",
+    )])
+    await db_session.flush()
+    db_session.add(MediaRelationEdges(media_id=others[0].id, edges=[[970028, "sequel"]]))
+
+    split = await _following_split(db_session, pair.uuid)
+
+    assert [[m.title for m in cluster] for cluster in split.clusters] == [
+        [f"M{mal_id}" for mal_id in mal_ids], ["M970027", "M970028"],
+    ]
+    assert str(parent.uuid) in split.raised_if_kept
+
+
+async def test_a_merge_without_a_separate_series_shows_no_split(db_session):
+    *_, candidate_uuid = await _make_pair(db_session, a_mal=970030, b_mal=970040)
+    assert await _following_split(db_session, candidate_uuid) is None

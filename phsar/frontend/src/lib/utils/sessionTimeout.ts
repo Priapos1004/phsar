@@ -6,10 +6,11 @@ import { jwtDecode } from 'jwt-decode';
  *
  * The JWT `exp` claim is the single authoritative idle clock. While the user
  * is active the token is silently re-issued via POST /auth/refresh (so an
- * active session never lapses); an idle user is warned over the last few
- * minutes and then logged out. "Idle" is not a tracked state — it's simply
- * "no input within ACTIVITY_WINDOW_MS", so an idle user never enters the
- * refresh branch and the token decays into the warning + logout.
+ * active session lapses only at the backend's `SESSION_MAX_AGE`); an idle user
+ * is warned over the last few minutes and then logged out. "Idle" is not a
+ * tracked state — it's simply "no input within ACTIVITY_WINDOW_MS", so an idle
+ * user never enters the refresh branch and the token decays into the warning +
+ * logout.
  */
 
 // Warn when the token has <= this remaining. With a 10-min backend lifetime

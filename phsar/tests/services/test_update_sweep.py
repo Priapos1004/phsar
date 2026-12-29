@@ -15,10 +15,11 @@ the exact payload it wants without rebuilding a full MAL response.
 import json
 import logging
 from datetime import UTC, date, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
@@ -37,6 +38,7 @@ from app.models.media_studio import MediaStudio
 from app.models.media_unwanted import MediaUnwanted
 from app.models.studio import Studio
 from app.services import galaxy_service
+from app.services.delete_candidate_service import raise_sweep_404_candidate
 from app.services.scrape_dispatcher import (
     HentaiRemoval,
     _advance_anime_freshness,
@@ -49,6 +51,7 @@ from app.services.scrape_dispatcher import (
     _refresh_one_anime,
     update_sweep_dispatcher,
 )
+from tests._database import migration_module
 from tests._helpers import NoopProgressReporter, fake_job, media_kwargs
 
 
@@ -142,9 +145,7 @@ def _payload(
     episodes: int | None = 12,
     airing_status: str = "Finished Airing",
     aired_to: str | None = "2020-06-30",
-    # Defaults off: the media fixtures below are undated, so a real value here
-    # would make the self-heal fire and add an entry to every sink assertion.
-    aired_from: str | None = None,
+    aired_to_year: int | None = None,
 ) -> dict:
     return {
         "score": score,
@@ -152,7 +153,7 @@ def _payload(
         "episodes": episodes,
         "airing_status": airing_status,
         "aired_to": aired_to,
-        "aired_from": aired_from,
+        "aired_to_year": aired_to_year,
     }
 
 
@@ -162,18 +163,16 @@ def _payload(
 
 
 def test_diff_no_change_returns_false():
-    """Asserting the sink is EMPTY, not just that `changed` is False: the
-    `aired_from` heal deliberately never flips `changed`, so a parser returning
-    the wrong type would rewrite the column and flood result_summary on every
-    sweep with this test still green."""
+    """Asserting the sink is EMPTY, not just that `changed` is False: a score write below
+    the threshold doesn't flip `changed`, so one that never settled would flood
+    result_summary on every sweep with this test still green."""
     media = Media(**media_kwargs(anime_id=1, mal_id=1, score=7.5, scored_by=1000, episodes=12,
         airing_status="Finished Airing",
-        aired_from=date(2020, 4, 1),
         aired_to=date(2020, 6, 30),
     ))
     sink: list[dict] = []
 
-    assert _apply_media_diff(media, _payload(aired_from="2020-04-01"), diff_sink=sink) is False
+    assert _apply_media_diff(media, _payload(), diff_sink=sink) is False
     assert sink == []
 
 
@@ -313,16 +312,38 @@ def test_diff_refuses_to_clobber_score_with_omitted_field():
     assert media.scored_by == 5_000_000
 
 
-def test_diff_refuses_to_clobber_aired_to_with_none():
-    """A transient MAL response that omits end_date on a finished media
-    must not null a populated aired_to (nor reset the stability counter) —
-    the same None-guard every sibling volatile field carries."""
+@pytest.mark.parametrize(("ours", "mals", "status", "after"), [
+    pytest.param(("2027-01-01", None), (None, 2027), "Finished Airing", (None, 2027), id="year-replaces-date"),
+    pytest.param((None, 2027), ("2027-03-28", None), "Finished Airing", ("2027-03-28", None), id="date-replaces-year"),
+    pytest.param((None, 2027), (None, 2027), "Finished Airing", (None, 2027), id="same-year"),
+    pytest.param((None, 2027), (None, 2028), "Finished Airing", (None, 2028), id="year-moved"),
+    # MAL may leave an end out of one response.
+    pytest.param(("2027-03-28", None), (None, None), "Finished Airing", ("2027-03-28", None), id="date-omitted"),
+    pytest.param((None, 2027), (None, None), "Finished Airing", (None, 2027), id="year-omitted"),
+    pytest.param(("2027-03-28", None), (None, None), "Currently Airing", ("2027-03-28", None), id="date-omitted-airing"),
+    pytest.param((None, None), (None, 2027), "Finished Airing", (None, 2027), id="year-revealed"),
+    pytest.param(("2027-05-28", None), (None, None), "Not yet aired", (None, None), id="date-withdrawn"),
+    pytest.param((None, 2027), (None, None), "Not yet aired", (None, None), id="year-withdrawn"),
+])
+def test_an_end_follows_what_mal_gives(ours, mals, status, after):
+    """Date and year replace each other, since the table takes only one, and a second identical
+    refresh changes nothing: one that did would log the same change every night and never let the
+    media settle."""
+    day, year = ours
     media = Media(**media_kwargs(anime_id=1, mal_id=1, score=7.5, scored_by=1000, episodes=12,
-        airing_status="Finished Airing",
-        aired_to=date(2020, 6, 30),
+        airing_status=status, aired_to=date.fromisoformat(day) if day else None, aired_to_year=year,
     ))
-    assert _apply_media_diff(media, _payload(aired_to=None)) is False
-    assert media.aired_to == date(2020, 6, 30)
+    payload = _payload(airing_status=status, aired_to=mals[0], aired_to_year=mals[1])
+    sink: list[dict] = []
+    assert _apply_media_diff(media, payload, diff_sink=sink) is (ours != after)
+    assert (media.aired_to and media.aired_to.isoformat(), media.aired_to_year) == after
+    assert {(e["field"], e["old"], e["new"]) for e in sink} == {
+        (f, old, new) for f, old, new in zip(("aired_to", "aired_to_year"), ours, after, strict=True) if old != new
+    }
+
+    again: list[dict] = []
+    assert _apply_media_diff(media, payload, diff_sink=again) is False
+    assert again == []
 
 
 # ---------------------------------------------------------------------------
@@ -533,6 +554,52 @@ async def test_metadata_diff_season_name_self_heal_writes_enum_member(monkeypatc
     ) is True
     assert media.anime_season_name is SeasonType.Spring
     assert media.anime_season_name.value == "Spring"
+
+
+_PREMIERE = ("aired_from", "anime_season_name", "anime_season_year")
+_FALL_26 = ("2026-10-06", "Fall", 2026)
+
+
+@pytest.mark.parametrize(("ours", "mals", "status", "after"), [
+    # A bare year is an answer: it replaces a season and a date MAL no longer gives.
+    pytest.param(_FALL_26, (None, None, 2027), "Not yet aired", (None, None, 2027), id="year-replaces-date"),
+    pytest.param(("2011-01-01", "Winter", 2011), (None, None, 2011), "Finished Airing", (None, None, 2011),
+                 id="year-replaces-date-once-aired"),
+    pytest.param((None, None, 2027), ("2027-07-05", "Summer", 2027), "Not yet aired", ("2027-07-05", "Summer", 2027),
+                 id="date-replaces-year"),
+    pytest.param((None, None, 2027), (None, None, 2027), "Not yet aired", (None, None, 2027), id="same-year"),
+    # Date, season and year all gone from an entry still to air: MAL withdrew the premiere.
+    pytest.param(_FALL_26, (None, None, None), "Not yet aired", (None, None, None), id="withdrawn"),
+    pytest.param((None, None, 2027), (None, None, None), "Not yet aired", (None, None, None), id="year-withdrawn"),
+    # A date alone may be a transient omission, as may all three on an aired media.
+    pytest.param(_FALL_26, (None, "Fall", 2026), "Not yet aired", _FALL_26, id="date-omitted"),
+    pytest.param(_FALL_26, (None, None, None), "Finished Airing", _FALL_26, id="omitted-once-aired"),
+    # Beside another season, our date belongs to the premiere MAL moved.
+    pytest.param(_FALL_26, (None, "Winter", 2027), "Not yet aired", (None, "Winter", 2027), id="season-moved-undated"),
+    # MAL can name a season beside a bare year.
+    pytest.param((None, None, 2001), (None, "Winter", 2001), "Finished Airing", (None, "Winter", 2001), id="season-alone"),
+])
+async def test_a_premiere_follows_what_mal_gives(monkeypatch, ours, mals, status, after):
+    """Date, season and year move together, and a second identical refresh changes nothing: one
+    that did would log the same change every night."""
+    _patch_regen(monkeypatch)
+    day, season, year = ours
+    media = _aligned_media(
+        mal_id=1, aired_from=date.fromisoformat(day) if day else None,
+        anime_season_name=SeasonType(season) if season else None, anime_season_year=year,
+    )
+    payload = _metadata_payload(airing_status=status, **dict(zip(_PREMIERE, mals, strict=True)))
+    sink: list[dict] = []
+    assert await _apply_metadata_diff(None, media, payload, diff_sink=sink) is (ours != after)
+    held = (media.aired_from and media.aired_from.isoformat(), media.anime_season_name, media.anime_season_year)
+    assert held == after
+    assert {(e["field"], e["old"], e["new"]) for e in sink} == {
+        (f, old, new) for f, old, new in zip(_PREMIERE, ours, after, strict=True) if old != new
+    }
+
+    again: list[dict] = []
+    assert await _apply_metadata_diff(None, media, payload, diff_sink=again) is False
+    assert again == []
 
 
 # ---------------------------------------------------------------------------
@@ -780,6 +847,31 @@ async def test_delete_orphaned_removes_only_unlinked_studios(db_session):
         select(MediaStudio).where(MediaStudio.media_id == media.id)
     )).scalars().all()
     assert len(rows) == 1
+
+
+async def test_the_migration_trims_studios_into_one(db_session):
+    """Two spellings become one studio, linked once to a media that had both and still to one that
+    had only the untrimmed."""
+    both = await _build_media_with_taxonomy(
+        db_session, mal_id=-96020, studio_names=["SD_Trim_20", "SD_Trim_20 ", "SD_Kept_20"],
+    )
+    untrimmed = await db_session.scalar(select(Studio.id).where(Studio.name == "SD_Trim_20 "))
+    one = await _build_media_with_taxonomy(db_session, mal_id=-96021, studio_names=["\u200bSD_Alone_21\u3000"])
+    db_session.add(MediaStudio(media_id=one.id, studio_id=untrimmed))
+    await db_session.flush()
+
+    for statement in migration_module("d6e1a4c08b39").STUDIOS:
+        await db_session.execute(text(statement))
+
+    links = (await db_session.execute(
+        select(MediaStudio.media_id, Studio.name).join(Studio, Studio.id == MediaStudio.studio_id)
+        .where(MediaStudio.media_id.in_([both.id, one.id]))
+    )).tuples().all()
+    assert sorted(links) == sorted([
+        (both.id, "SD_Trim_20"), (both.id, "SD_Kept_20"), (one.id, "SD_Trim_20"), (one.id, "SD_Alone_21"),
+    ])
+    names = (await db_session.scalars(select(Studio.name).where(Studio.name.contains("SD_Trim_20", autoescape=True)))).all()
+    assert names == ["SD_Trim_20"]
 
 
 # ---------------------------------------------------------------------------
@@ -1157,7 +1249,7 @@ async def test_refresh_only_touches_due_media(db_session):
 async def _seed_anime(
     db_session, *, mal_id: int, last_checked_at: datetime | None,
     stable_check_count: int = 5, airing_status: str = "Finished Airing",
-    aired_from: date | None = None, relation_type=None,
+    aired_from: date | None = None, relation_type=None, **columns,
 ):
     """Insert anime + one media + a media_freshness row. Defaults avoid
     every tier (stable=5 so not stabilizing, last_checked=recent, finished,
@@ -1175,7 +1267,7 @@ async def _seed_anime(
         anime_id=anime.id, mal_id=mal_id * 100,
         airing_status=airing_status,
         relation_type=relation_type,
-        aired_from=aired_from,
+        aired_from=aired_from, **columns,
     ))
     db_session.add(media)
     await db_session.flush()
@@ -1191,6 +1283,12 @@ async def _seed_anime(
     ))
     await db_session.flush()
     return anime
+
+
+async def _due_anime_order(db_session) -> list[int]:
+    """The due list's anime ids in the order the cap reads them."""
+    rows = await AnimeDAO().select_due_media_for_sweep(db_session, limit=1_000_000)
+    return [m.anime_id for m in rows]
 
 
 async def _select_due_ids(db_session) -> set[int]:
@@ -1334,7 +1432,7 @@ async def test_tier_long_tail_selected(db_session):
 async def test_tier_archival_waits_for_the_180_day_net(db_session):
     """A media that premiered over SWEEP_ARCHIVAL_AGE_YEARS ago is compared
     against the 180-day window, not the 90-day one — so a 100d-stale archival
-    row is NOT due while a 200d-stale one is."""
+    row is NOT due while a 200d-stale one is. One MAL gives only a year is as old."""
     now = datetime.now(UTC)
     twelve_years = date.today() - timedelta(days=365 * 12)
     not_yet = await _seed_anime(
@@ -1345,18 +1443,26 @@ async def test_tier_archival_waits_for_the_180_day_net(db_session):
         db_session, mal_id=-7021, stable_check_count=10,
         last_checked_at=now - timedelta(days=200), aired_from=twelve_years,
     )
+    before = await AnimeDAO().count_by_sweep_tier_priority(db_session)
+    by_year = await _seed_anime(
+        db_session, mal_id=-7044, stable_check_count=10,
+        last_checked_at=now - timedelta(days=100), anime_season_year=twelve_years.year,
+    )
     ids = await _select_due_ids(db_session)
     assert not_yet.id not in ids
     assert due.id in ids
+    assert by_year.id not in ids
+    after = await AnimeDAO().count_by_sweep_tier_priority(db_session)
+    assert after["archival_cycle"] == before["archival_cycle"] + 1
 
 
 @pytest.mark.asyncio
 async def test_tier_undated_media_stays_on_ninety_day_net(db_session):
-    """A media with no `aired_from` must keep the 90-day cadence.
+    """A media with not even a year must keep the 90-day cadence.
 
     An undated row fails the archival `WHEN` and lands on the `ELSE`, which is what
     makes the single-atom window NULL-correct with no guard. The invariant: no row may
-    fall out of the long tail entirely — under a two-branch rewrite `aired_from <
+    fall out of the long tail entirely — under a two-branch rewrite `premiere_day <
     cutoff` is NULL and so is its negation, so both branches would reject it."""
     undated = await _seed_anime(
         db_session, mal_id=-7022, stable_check_count=10,
@@ -1364,6 +1470,94 @@ async def test_tier_undated_media_stays_on_ninety_day_net(db_session):
         aired_from=None,
     )
     assert undated.id in await _select_due_ids(db_session)
+
+
+@pytest.mark.asyncio
+async def test_an_unaired_media_past_its_premiere_checks_weekly(db_session):
+    """A side story MAL still lists as not yet aired after its premiere date — a slipped
+    date, or a release MAL hasn't caught up on — joins the weekly cycle instead of waiting
+    out the 90-day net. One premiering ahead stays off it, and so does one past the weekly
+    window, a stub nobody updates."""
+    now = datetime.now(UTC)
+    passed = date.today() - timedelta(days=10)
+
+    async def unaired(mal_id: int, *, checked_days_ago: int, premiere: date):
+        return await _seed_anime(
+            db_session, mal_id=mal_id, stable_check_count=10, airing_status="Not yet aired",
+            last_checked_at=now - timedelta(days=checked_days_ago), aired_from=premiere,
+        )
+
+    due = await unaired(-7023, checked_days_ago=8, premiere=passed)
+    checked = await unaired(-7024, checked_days_ago=2, premiere=passed)
+    ahead = await unaired(-7025, checked_days_ago=8, premiere=date.today() + timedelta(days=10))
+    shelved = await unaired(-7026, checked_days_ago=8, premiere=date.today() - timedelta(days=365 * 4))
+    ids = await _select_due_ids(db_session)
+    assert due.id in ids
+    assert checked.id not in ids
+    assert ahead.id not in ids
+    assert shelved.id not in ids
+
+
+@pytest.mark.asyncio
+async def test_a_bare_year_is_checked_as_its_january_first(db_session):
+    """MAL gives some premieres only as a year. A main one stays on the weekly cycle, where its
+    real date is found, and a side story joins once the year has begun."""
+    from app.models.media import RelationType
+    this_year = date.today().year
+
+    async def bare(mal_id: int, year: int, relation_type: RelationType):
+        return await _seed_anime(
+            db_session, mal_id=mal_id, stable_check_count=10, airing_status="Not yet aired",
+            last_checked_at=datetime.now(UTC) - timedelta(days=8), relation_type=relation_type,
+            anime_season_year=year,
+        )
+
+    main = await bare(-7041, this_year + 1, RelationType.Main)
+    begun = await bare(-7042, this_year, RelationType.SideStory)
+    ahead = await bare(-7043, this_year + 1, RelationType.SideStory)
+    ids = await _select_due_ids(db_session)
+    assert main.id in ids
+    assert begun.id in ids
+    assert ahead.id not in ids
+
+
+@pytest.mark.asyncio
+async def test_the_airing_tier_leads_the_due_list(db_session):
+    """The cap keeps the head of the due list, so a media's place in it decides whether
+    the cap reaches it. An airing media checked yesterday sits ahead of a long-tail one 100
+    days stale, which oldest-first alone would put first."""
+    now = datetime.now(UTC)
+    airing = await _seed_anime(
+        db_session, mal_id=-7030, stable_check_count=10, airing_status="Currently Airing",
+        last_checked_at=now - timedelta(days=1),
+    )
+    stale = await _seed_anime(
+        db_session, mal_id=-7031, stable_check_count=10, last_checked_at=now - timedelta(days=100),
+        aired_from=date.today() - timedelta(days=730),
+    )
+    due = await _due_anime_order(db_session)
+    assert due.index(airing.id) < due.index(stale.id)
+
+
+@pytest.mark.asyncio
+async def test_an_airing_media_awaiting_deletion_gets_no_head_start(db_session):
+    """The lead is the airing tier itself, curation gate included: an airing media awaiting
+    a delete decision is due only through the long tail, so it waits behind a staler
+    long-tail media rather than jumping the cap as airing."""
+    now = datetime.now(UTC)
+    gated = await _seed_anime(
+        db_session, mal_id=-7032, stable_check_count=10, airing_status="Currently Airing",
+        last_checked_at=now - timedelta(days=100),
+    )
+    stale = await _seed_anime(
+        db_session, mal_id=-7033, stable_check_count=10, last_checked_at=now - timedelta(days=120),
+        aired_from=date.today() - timedelta(days=730),
+    )
+    media = (await db_session.execute(select(Media).where(Media.anime_id == gated.id))).scalars().one()
+    assert await raise_sweep_404_candidate(db_session, media)
+    await db_session.flush()
+    due = await _due_anime_order(db_session)
+    assert due.index(stale.id) < due.index(gated.id)
 
 
 # Tier-count cards now return the 4 int totals + a nested `stabilizing_by_check`
@@ -1553,9 +1747,9 @@ async def test_media_less_anime_falls_through_to_long_cycle(db_session):
 @pytest.mark.asyncio
 async def test_count_media_by_sweep_tier_priority_buckets_each_media_once(db_session):
     """Media-level membership cascade: airing_now > stabilizing (stable<3) >
-    weekly_cycle (recent main) > archival_cycle (premiered >10y ago) >
-    long_cycle. Sum equals total media count. Delta-based so pre-existing rows
-    don't skew bucket attribution."""
+    weekly_cycle (recent main, or unaired past its premiere) > archival_cycle
+    (premiered >10y ago) > long_cycle. Sum equals total media count. Delta-based
+    so pre-existing rows don't skew bucket attribution."""
     from app.models.media import RelationType
     now = datetime.now(UTC)
     today = date.today()
@@ -1573,6 +1767,10 @@ async def test_count_media_by_sweep_tier_priority_buckets_each_media_once(db_ses
         last_checked_at=now - timedelta(hours=1),
         relation_type=RelationType.Main, aired_from=today - timedelta(days=365),
     )
+    await _seed_anime(  # side story unaired past its premiere -> weekly_cycle
+        db_session, mal_id=-7206, stable_check_count=10, last_checked_at=now,
+        airing_status="Not yet aired", aired_from=today - timedelta(days=10),
+    )
     await _seed_anime(  # no recent main, stable, undated -> long_cycle
         db_session, mal_id=-7204, stable_check_count=10, last_checked_at=now,
     )
@@ -1587,7 +1785,7 @@ async def test_count_media_by_sweep_tier_priority_buckets_each_media_once(db_ses
     assert delta == {
         "airing_now": 1,
         "stabilizing": 1,
-        "weekly_cycle": 1,
+        "weekly_cycle": 2,
         "long_cycle": 1,
         "archival_cycle": 1,
     }
@@ -2316,6 +2514,9 @@ async def test_dispatcher_abort_carries_partial_stats(tracked_anime, monkeypatch
     bad_media = {(-8170 - i) * 100 for i in range(3)}
     fake = _FakeScraper(good_media, error_504_for_mal_ids=bad_media)
 
+    refresh = AsyncMock()
+    monkeypatch.setattr("app.services.scrape_dispatcher.refresh_spoiler_cache_for_anime_ids", refresh)
+
     with pytest.raises(TransientUpstreamError) as exc_info:
         await _run_dispatcher_harness(
             monkeypatch, fake, good_ids + bad_ids, job_id=996,
@@ -2331,6 +2532,9 @@ async def test_dispatcher_abort_carries_partial_stats(tracked_anime, monkeypatch
     assert partial["counters"]["anime_touched"] == 2
     assert partial["counters"]["step1_failed"] == 3
     assert len(partial["step1_failures"]) == 3
+    # So does the spoiler cache of what they committed: the next sweep finds them fresh.
+    refresh.assert_awaited_once()
+    assert refresh.await_args.args[1] == good_ids
 
 
 @pytest.mark.asyncio
@@ -2493,7 +2697,7 @@ def _patch_probe_pipeline(monkeypatch):
         existing = {m.mal_id for m in parent_anime.media}
         new_mal_ids = [mal_id for mal_id in graph if mal_id not in existing]
         # Mirror the real attach's saved_sink contract so the probe sees which
-        # media landed (drives probe_attached_anime + the recompute scope).
+        # media landed (drives probe_attached_anime).
         if saved_sink is not None:
             for mal_id in new_mal_ids:
                 saved_sink.append({
@@ -2714,23 +2918,18 @@ async def test_spoiler_cache_recomputes_once_per_sweep(tracked_anime, monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_no_recompute_when_probe_finds_nothing_new(tracked_anime, monkeypatch):
-    """search_title returns an empty relations_list. The probe makes no
-    attach calls; the dispatcher must not fire the recompute."""
-    a_id = await _real_seed(
-        mal_id=-8701, last_checked_at=datetime.now(UTC) - timedelta(days=10),
-        stable_check_count=5,
-    )
+async def test_a_refresh_recomputes_the_spoiler_cache_without_an_attach(tracked_anime, monkeypatch):
+    """The frontier walks an anime by season and relation type, which a refresh alone can change."""
+    a_id = await _real_seed(mal_id=-8701, last_checked_at=datetime.now(UTC))
     tracked_anime.append(a_id)
 
-    # search_title default return is ([], {}, set()) — empty.
     fake_scraper = _FakeScraper({-8701 * 100: _payload()})
     _, attach_calls, recompute_calls = await _run_dispatcher_harness(
         monkeypatch, fake_scraper, [a_id], patch_probe=True, job_id=7701,
     )
 
     assert attach_calls == []
-    assert recompute_calls == []
+    assert recompute_calls == [[a_id]]
 
 
 @pytest.mark.asyncio
@@ -2765,7 +2964,7 @@ async def test_spoiler_recompute_failure_does_not_fail_the_sweep(
         existing = {m.mal_id for m in parent_anime.media}
         new_mal_ids = [mal_id for mal_id in graph if mal_id not in existing]
         # Mirror the real attach's saved_sink contract so the probe sees which
-        # media landed (drives probe_attached_anime + the recompute scope).
+        # media landed (drives probe_attached_anime).
         if saved_sink is not None:
             for mal_id in new_mal_ids:
                 saved_sink.append({
@@ -2885,7 +3084,8 @@ async def test_relations_probe_failure_preserves_field_diff_but_not_anime_freshn
     pf = summary["probe_failures"][0]
     assert pf["title"]
     assert pf["anime_uuid"]
-    assert recompute_calls == []
+    # What step 1 committed still reaches the spoiler cache.
+    assert recompute_calls == [[a_id]]
 
     async with async_session_maker() as s:
         result = await s.execute(

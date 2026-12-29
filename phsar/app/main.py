@@ -4,10 +4,12 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.middleware.errors import ServerErrorMiddleware
 
 from app.core.config import settings
@@ -26,9 +28,9 @@ from app.seeders.relation_backfiller import backfill_relations
 from app.seeders.split_candidate_backfiller import backfill_split_candidates
 from app.seeders.user_seeder import (
     backfill_default_tags,
-    backfill_spoiler_visibility,
     backfill_user_settings,
     purge_restricted_user_spoiler_cache,
+    recheck_spoiler_visibility,
     seed_admin_user,
     seed_guest_user,
 )
@@ -112,10 +114,7 @@ async def _post_yield_backfills() -> None:
             # Split-detection runs LAST so it sees the rewritten relation
             # types from relation_backfiller AND any merges resolved by
             # backfill_merge_candidates collapsed pairs (which removes
-            # would-be duplicate split-candidates). When the per-anime
-            # hook inside relation_backfiller already covered every row,
-            # this is a no-op pass — upsert_pending is idempotent on
-            # identical cluster payloads.
+            # would-be duplicate split-candidates).
             await backfill_split_candidates(session)
             await session.commit()
     except asyncio.CancelledError:
@@ -143,7 +142,7 @@ async def lifespan(app: FastAPI):
         await seed_guest_user(session)
         await backfill_user_settings(session)
         await backfill_default_tags(session)
-        await backfill_spoiler_visibility(session)
+        await recheck_spoiler_visibility(session)
         await purge_restricted_user_spoiler_cache(session)
         # Title-suffix stripper runs BEFORE the embedding backfiller so a
         # row whose suffix is stripped here gets its regenerated embedding
@@ -223,6 +222,11 @@ def create_app() -> FastAPI:
     # log the traceback.
     # `exception_handler(Exception)` can't do it: Starlette gives that handler to
     # the outer one.
+    #
+    # A body is read before the login check, so without a limit anyone could fill the memory.
+    # Innermost, so that the maintenance gate still answers its 503 to a larger one. FastAPI's
+    # app-wide `max_body_size` would answer outside the gate and CORS.
+    app.add_middleware(RequestBodyLimitMiddleware, max_body_size=1024 * 1024)
     app.add_middleware(MaintenanceGateMiddleware)
     app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
     app.add_middleware(ServerErrorMiddleware, handler=_server_error)
@@ -241,6 +245,14 @@ def create_app() -> FastAPI:
     async def phsar_exception_handler(request: Request, exc: PhsarBaseError):
         return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
 
+    # FastAPI's own 422 echoes the refused input, which ends in a 500 when JSON or UTF-8 can't
+    # hold it, such as a NaN or a lone surrogate.
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        # Capped: a body of unknown keys gets one error for each, many times its own size.
+        detail = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()[:20]]
+        return JSONResponse(status_code=422, content={"detail": detail})
+
     # Local import to avoid early dependency resolution in tests
     from app.routers import (
         admin,
@@ -252,9 +264,7 @@ def create_app() -> FastAPI:
         maintenance,
         media,
         ratings,
-        save,
         search,
-        seeder,
         users,
         watchlist,
     )
@@ -268,9 +278,7 @@ def create_app() -> FastAPI:
     app.include_router(maintenance.router)
     app.include_router(media.router)
     app.include_router(ratings.router)
-    app.include_router(save.router)
     app.include_router(search.router)
-    app.include_router(seeder.router)
     app.include_router(users.router)
     app.include_router(watchlist.router)
 

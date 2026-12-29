@@ -83,7 +83,7 @@ describe('SearchBar', () => {
 
 	it('counts the applied filter groups on the filter button', () => {
 		render(SearchBar, {
-			props: { applied: { ...BASE, genres: ACTION, top_percent: 20, upcoming_main: false } },
+			props: { applied: { ...BASE, genres: ACTION, top_percent: 20, with_sequels: null } },
 		});
 		expect(screen.getByLabelText('Filters')).toHaveTextContent('2');
 	});

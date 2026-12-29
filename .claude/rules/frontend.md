@@ -33,6 +33,10 @@ paths: "phsar/frontend/**"
   the build and leaves `dependencies` external, and the image ships no `node_modules`,
   so a package under `dependencies` passes the build and fails in the container: at
   startup, or only on the pages that load it. `dev-dependencies.test.ts` holds this.
+- **An inline script carries the nonce**: one written into `app.html` takes
+  `nonce="%sveltekit.nonce%"`. The content security policy in `vite.config.ts` blocks any
+  other inline script, `eval` and scripts from another host, and says so only in the
+  browser console. `app-html.test.ts` holds the nonce.
 
 ## An animated `color-mix()` can vanish from the production bundle
 
@@ -52,6 +56,18 @@ Checking means **reading the emitted CSS** — `bun run check`, `bun run test` a
 emits less than you wrote. Any animation verified only against `bun run dev` is
 unverified. `styles/classes.ts` records the other transformation step that mangles
 `color-mix`: the share-card rasterizer.
+
+## A surface repeated per card takes no `backdrop-blur`
+
+Each `backdrop-blur` gives its element a backdrop filter of its own, and desktop Safari
+drops the sticky navbar's blur once a page holds many of them — a ratings page of hundreds
+of cards is enough. So a card, or anything else rendered once per result, takes
+`cls.cardGlass` (translucent, unblurred) or a plain fill. A blur belongs on what a page
+holds a few of (the search input, a filter button) or over a detailed image (a hero
+overlay, a row's paging arrows), where it shows.
+
+Checking needs **desktop Safari on a long page of cards**: Chrome, mobile Safari and a
+short local list look right either way.
 
 ## Derive what a child's effect reads
 

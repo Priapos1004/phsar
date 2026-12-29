@@ -16,8 +16,8 @@ from app.daos.search_filters import (
     title_match_passes,
     title_match_score,
     top_percents,
-    upcoming_main_media,
     weighted_score_expr,
+    with_sequels,
 )
 from app.models.anime import Anime
 from app.models.media import Media
@@ -92,8 +92,8 @@ class MediaDAO(MalIdDAO[Media]):
             stmt = stmt.where(Media.id.not_in(exclude_ids))
 
         stmt = apply_media_filters(stmt, filters)
-        if filters.upcoming_main:
-            stmt = stmt.where(upcoming_main_media())
+        if filters.with_sequels is not None:
+            stmt = stmt.where(with_sequels(Media.anime_id, filters.with_sequels))
         notes = bool(query) and search_type == SearchType.RATING_NOTES
         stmt, personal, tiebreak = personal_sort(stmt, sort, user_id, per_anime=False, ratings=notes)
 

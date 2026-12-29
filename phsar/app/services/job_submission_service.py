@@ -35,7 +35,7 @@ job_dao = JobDAO()
 # (they're ~60k now); shorter/older ids are reliably findable by title search.
 # The leading digit must be non-zero: it keeps a leading-zero string ("00001")
 # from collapsing to an old low id we mean to exclude, and rules out the all-zero
-# "00000" → mal_id=0 that would otherwise slip past the schema's gt=0 guard.
+# "00000" → mal_id=0 that would otherwise slip past the schema's minimum.
 _MAL_ID_QUERY = re.compile(r"[1-9]\d{4,5}")
 
 

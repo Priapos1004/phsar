@@ -98,22 +98,15 @@ class AnimeFilteredOutError(PermanentPhsarError):
         super().__init__(message)
 
 
-class MainMediaNotFoundError(PermanentPhsarError):
-    """Raised when a relation graph has no media flagged as the main story.
-
-    The full title/relation list is preserved on the instance for server-side
-    logging; the user-facing message stays short so the bell isn't dominated
-    by a Python list repr.
-    """
+class MalEntryIncompleteError(PermanentPhsarError):
+    """Raised when a scrape of one MAL id finds the entry but MAL has too little on it to save,
+    typically no title or type yet. Permanent so that the bell offers no retry, since an immediate
+    one would end the same way."""
     status_code = 404
 
-    def __init__(self, title_relation_tuple: list[tuple[str, str]]):
-        self.title_relation_tuple = title_relation_tuple
-        first_title = title_relation_tuple[0][0] if title_relation_tuple else "(unknown)"
-        message = (
-            f"Couldn't identify a main story for '{first_title}'. "
-            "Try a more specific search term."
-        )
+    def __init__(self, title: str):
+        self.title = title
+        message = f"MyAnimeList is still missing details for '{title}'. Try again in a week."
         super().__init__(message)
 
 
@@ -125,15 +118,6 @@ class NonNumericFieldError(PhsarBaseError):
         message = f"The field '{field_name}' is not a numeric type."
         super().__init__(message)
 
-class FieldExceedsMaximumNumberOfItemsError(PhsarBaseError):
-    """Raised when a field in the search filter exceeds the maximum number of items allowed."""
-
-    def __init__(self, field_name: str, item_count: int):
-        self.item_count = item_count
-        self.field_name = field_name
-        message = f"'{field_name}' exceeds maximum allowed items ({item_count} > {settings.MAX_ITEMS}) to keep token size manageable."
-        super().__init__(message)
-
 class TokenTooLongError(PhsarBaseError):
     """Raised when the generated search token exceeds the maximum length."""
 
@@ -142,26 +126,11 @@ class TokenTooLongError(PhsarBaseError):
         message = f"Generated token is too long (size {token_length} > {settings.MAX_TOKEN_LENGTH}). Please reduce the number of filters."
         super().__init__(message)
 
-class DecompressionError(PhsarBaseError):
-    """Raised when decompression of a search token fails."""
-
-    def __init__(self):
-        message = "Failed to decompress search token"
-        super().__init__(message)
-
-class TokenVersionMismatchError(PhsarBaseError):
-    """Raised when the token version does not match the current search API version."""
-
-    def __init__(self, token_version: str):
-        self.token_version = token_version
-        message = f"Token version '{token_version}' does not match current search API version '{settings.CURRENT_SEARCH_API_VERSION}'."
-        super().__init__(message)
-
 class MalformedTokenError(PhsarBaseError):
-    """Raised when the search token is malformed."""
+    """Raised when the search token is malformed, or from another version of the search API."""
 
     def __init__(self):
-        message = "Invalid or malformed search token"
+        message = "This search link can't be read. Please search again."
         super().__init__(message)
 
 class UserAlreadyExistsError(PhsarBaseError):
@@ -223,14 +192,6 @@ class InsufficientPermissionsError(PhsarBaseError):
     def __init__(self):
         message = "Insufficient permissions"
         super().__init__(message)
-
-class MissingSearchDataError(PhsarBaseError):
-    """Raised when the search data is missing in the token."""
-
-    def __init__(self):
-        message = "Missing search data in token"
-        super().__init__(message)
-
 
 class InvalidRatedStateError(PhsarBaseError):
     """Raised when a `rated` state belongs to the other search grain."""
@@ -380,10 +341,11 @@ class BackupNotFoundError(PhsarBaseError):
 
 
 class BackupIntegrityError(PhsarBaseError):
-    """Raised when a freshly created or uploaded backup fails pg_restore --list."""
+    """Raised when a dump can't be written or read back; `InvalidBackupUploadError` for an upload."""
     status_code = 500
 
     def __init__(self, filename: str, detail: str):
+        self.detail = detail
         message = f"Backup '{filename}' failed integrity check: {detail}"
         super().__init__(message)
 
@@ -656,17 +618,12 @@ class DeleteCandidateAlreadyResolvedError(PhsarBaseError):
         super().__init__(message)
 
 
-class BackupUploadTooLargeError(PhsarBaseError):
-    status_code = 413
+class InvalidBackupUploadError(PhsarBaseError):
+    """Raised when an upload yields no readable dump; `detail` says why."""
+    status_code = 422
 
-    def __init__(self, observed_bytes: int, max_bytes: int):
-        observed_mb = observed_bytes / (1024 * 1024)
-        max_mb = max_bytes / (1024 * 1024)
-        message = (
-            f"Uploaded backup is too large: {observed_mb:.0f} MB "
-            f"(limit: {max_mb:.0f} MB)."
-        )
-        super().__init__(message)
+    def __init__(self, detail: str):
+        super().__init__(f"The uploaded file can't be read as a backup: {detail}")
 
 
 class IncompleteSeasonTargetError(PhsarBaseError):

@@ -19,8 +19,9 @@ helpers and is purely a discovery pass that hands off to user_scrape.
 
 import logging
 import math
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import httpx
 from sqlalchemy import delete
@@ -35,7 +36,8 @@ from app.daos.studio_dao import StudioDAO
 from app.exceptions import (
     AnimeFilteredOutError,
     AnimeNotFoundError,
-    MainMediaNotFoundError,
+    MalEntryIncompleteError,
+    MalIdAlreadyExistsError,
     MalIdNotFoundError,
     TransientUpstreamError,
 )
@@ -45,6 +47,7 @@ from app.models.genre import Genre
 from app.models.job import Job
 from app.models.media import (
     AIRING_STATUS_CURRENTLY_AIRING,
+    AIRING_STATUS_NOT_YET_AIRED,
     Media,
     MediaType,
     RelationType,
@@ -262,10 +265,14 @@ async def user_scrape_dispatcher(session: AsyncSession, job: Job) -> dict:
             unwanted = await MediaUnwantedDAO().get_by_mal_id(session, seed_mal_id)
             if unwanted is not None:
                 raise AnimeFilteredOutError(unwanted.title, unwanted.reason)
-            # Seed found but graph had no main story AND no attachable
-            # single cross-link — typically a multi-parent ambiguity or
-            # a fully-orphaned side-story the BFS couldn't anchor.
-            raise MainMediaNotFoundError([(query or f"mal_id={seed_mal_id}", "?")])
+            # Already in the catalogue, so attaching it added nothing: typically another
+            # scrape of the same sweep saved it after this one was queued. Not checked
+            # before the BFS, which can still attach new siblings of such an entry.
+            present = await MediaDAO().get_by_mal_id(session, seed_mal_id)
+            if present is not None:
+                raise MalIdAlreadyExistsError(seed_mal_id, present.title)
+            # Also reached, rarely, when the anime it would attach to went mid-scrape.
+            raise MalEntryIncompleteError(query or f"mal_id={seed_mal_id}")
         # Reached only when seed_mal_id is None (handled above).
         # `query` is guaranteed truthy here — the dispatcher entry-check
         # raises ValueError when both are missing.
@@ -296,6 +303,7 @@ async def _route_attach_actions(
     necessarily the parent anime's primary mal_id)."""
     anime_dao = AnimeDAO()
     attached_total = 0
+    grown_anime_ids: set[int] = set()
     for action in attach_actions:
         parent = await anime_dao.get_by_media_mal_id_with_media(
             session, action.target_mal_id,
@@ -309,10 +317,19 @@ async def _route_attach_actions(
                 action.target_mal_id,
             )
             continue
-        attached_total += await attach_search_result_to_anime(
+        attached = await attach_search_result_to_anime(
             session, parent, action.related_anime_graph, action.all_info,
             edges=action.edges,
         )
+        if attached:
+            attached_total += attached
+            grown_anime_ids.add(parent.id)
+    if grown_anime_ids:
+        # An anime that grew is no longer standalone.
+        await delete_candidate_service.detect_low_signal_candidates(session)
+        # Committed first: the refresh rolls back when a user's recompute fails.
+        await session.commit()
+        await refresh_spoiler_cache_for_anime_ids(session, grown_anime_ids)
     return attached_total
 
 
@@ -333,9 +350,9 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
     due_media = await AnimeDAO().select_due_media_for_sweep(
         session, limit=settings.JOBS_SWEEP_MAX_PER_RUN,
     )
-    # Group due media under their parent anime, preserving the global
-    # oldest-first ordering for each anime's first appearance so commit +
-    # progress order stays stable. The identity map shares one Anime
+    # Group due media under their parent anime, preserving the selection's
+    # order (`select_due_media_for_sweep`) for each anime's first appearance so
+    # commit + progress order stays stable. The identity map shares one Anime
     # instance across its due-media rows, so `anime.media` is the full set.
     by_anime: dict[int, tuple[Anime, list[Media]]] = {}
     for media in due_media:
@@ -408,8 +425,8 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
     probe_attached_media_count = 0
     # Step 1 rewrites MediaRelationEdges from the /full payload, so a
     # refresh alone (no new media) can surface a fresh relation_link
-    # signal. Broader scope than probe-attached.
-    sidecar_touched_anime_ids: list[int] = []
+    # signal, or move a spoiler frontier. Broader scope than probe-attached.
+    refreshed_anime_ids: list[int] = []
     # v2+ result_summary: every changed media row + every umbrella drift,
     # carrying old → new for each touched field. The detail page renders
     # off this; the Jobs Log row counts off `counters` below.
@@ -417,12 +434,26 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
     anime_umbrella_changes_log: list[dict] = []
     # Post-loop soft-warn state, initialized up front so the circuit-breaker
     # abort (mid-loop) can build the SAME-shaped summary as the normal return.
-    # The post-loop blocks reassign these; at abort they stay at these
-    # defaults — correct, because merge detection / spoiler recompute / orphan
-    # cleanup simply never ran, they didn't fail.
+    # The post-loop blocks reassign these; at abort all but the spoiler
+    # recompute's stay at these defaults — correct, because merge detection /
+    # orphan cleanup simply never ran, they didn't fail.
     merge_detect_failed = False
     cache_recompute_failed = False
     orphaned_studios_removed = 0
+
+    async def refresh_spoilers() -> None:
+        """Refresh the spoiler cache; for which anime: docs/features/spoilers.md, "The cache". Once,
+        not per anime, which would repeat the per-user cost. The catalogue work is committed by
+        then, so a failure is a soft warning on the summary, not a failed sweep."""
+        nonlocal cache_recompute_failed
+        try:
+            await refresh_spoiler_cache_for_anime_ids(session, refreshed_anime_ids)
+        except Exception:
+            logger.exception("Spoiler cache recompute failed after sweep")
+            cache_recompute_failed = True
+            # A failed statement marks the session pending-rollback, and the
+            # pass after this one would inherit it and be logged as its own failure.
+            await session.rollback()
 
     def build_result_summary() -> dict:
         """Assemble the result_summary from the loop accumulators (read via
@@ -525,6 +556,7 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
                         # per-anime failure list (the 504s) — same shape a
                         # partially-successful sweep returns. job_worker seeds
                         # result_summary from this before marking the job failed.
+                        await refresh_spoilers()
                         raise TransientUpstreamError(
                             f"update_sweep after {consecutive_upstream_failures} "
                             "consecutive upstream failures — MAL appears to be "
@@ -551,7 +583,7 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
             # later probe failure leaves these media refreshed (MediaFreshness
             # already advanced); they won't re-refresh next sweep, so dropping
             # them from the counters would undercount real work.
-            sidecar_touched_anime_ids.append(anime.id)
+            refreshed_anime_ids.append(anime.id)
             # Media MAL 404'd were checked but not refreshed, so they widen the
             # progress gap rather than the counters — and an anime whose every
             # due media died did no work at all.
@@ -616,15 +648,15 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
     # Re-run merge detection at sweep end: title_studio/title_desc against
     # probe-attached anime (mirrors save-time detection that the attach
     # path bypasses), plus relation_link from sidecars across the broader
-    # sidecar-touched scope. Coalesced into one call so the spoiler refresh
+    # scope of every anime refreshed. Coalesced into one call so the spoiler refresh
     # + merge detection share the maintenance window. Per-anime catalog
     # work has already committed, so a detection failure shouldn't fail
     # the whole sweep — soft-warn into result_summary.
     cross_link_pairs: list[tuple[int, int]] = []
-    if sidecar_touched_anime_ids:
+    if refreshed_anime_ids:
         try:
             cross_link_pairs = await find_cross_anime_relation_pairs(
-                session, scope_anime_ids=sidecar_touched_anime_ids,
+                session, scope_anime_ids=refreshed_anime_ids,
             )
         except Exception:
             logger.exception("Post-sweep cross-link query failed")
@@ -646,29 +678,13 @@ async def update_sweep_dispatcher(session: AsyncSession, job: Job) -> dict:
             merge_detect_failed = True
             await session.rollback()
 
-    if probe_attached_anime_ids:
-        # Only the probe-attach path adds media in a sweep (step 1 never
-        # creates rows), so the recompute is scoped to exactly those anime.
-        # Per-batch recomputes inside the probe loop would multiply the
-        # per-user spoiler-cache cost by anime-count.
-        # The per-anime catalog work already committed by this point, so a
-        # cache failure here shouldn't mark the whole sweep failed in the bell
-        # — surface it as a soft warning on the success summary instead.
-        try:
-            await refresh_spoiler_cache_for_anime_ids(session, probe_attached_anime_ids)
-        except Exception:
-            logger.exception("Spoiler cache recompute failed after sweep")
-            cache_recompute_failed = True
-            # Same reason as the cross-link block above: a failed statement marks
-            # the session pending-rollback, and the low-signal pass immediately
-            # below would inherit it and be logged as its own failure.
-            await session.rollback()
+    await refresh_spoilers()
 
-    # Low-signal detection, coalesced at sweep end like merge detection above:
-    # it is one catalogue-wide query with no MAL calls, and the sweep is the
-    # only thing that changes what it would find (a refresh can move a media
-    # over or under the vote floor). Soft-warn — the catalogue work has already
-    # committed, and a detection failure must not fail an otherwise-clean sweep.
+    # Low-signal detection, coalesced at sweep end like merge detection above: a
+    # refresh can move a media over or under the vote floor, and only the nightly run
+    # is sure to come for an entry that merely aged. Soft-warn — the catalogue work has
+    # already committed, and a detection failure must not fail an otherwise-clean
+    # sweep.
     try:
         low_signal_raised = await delete_candidate_service.detect_low_signal_candidates(
             session
@@ -849,7 +865,7 @@ async def _refresh_one_anime(
     last_checked_at unchanged and force re-selection next sweep.
 
     Two diff buckets:
-    - volatile (score/scored_by/episodes/airing_status/aired_to) gates the
+    - volatile (the fields `_apply_media_diff` compares) gates the
       per-media stability counter (advanced here) and the per-anime one
       (`volatile_changed`, OR'd across the refreshed media)
     - metadata (description/title/name_*/cover_image/age_rating/...) does
@@ -1075,14 +1091,12 @@ def _qualifies_for_relations_probe(anime: Anime, is_currently_airing: bool) -> b
     anyway; tier 2 (stable_check_count < SWEEP_STABILIZE_THRESHOLD) is the
     brand-new-anime cohort where there's no announcement to discover.
 
-    Under media-level selection (v0.14.8) an anime is "touched" whenever
-    any of its media is due, which for a recent-main franchise is weekly
-    — the same cadence its whole-anime selection used before. The added
+    Under media-level selection an anime is "touched" whenever any of its
+    media is due, which on the weekly cycle (`_on_weekly_cycle`) is weekly. The
     7-day AnimeFreshness floor keeps the probe (the expensive /relations
     BFS) at that cadence even when an anime's media happen to drain across
     consecutive nights: probe at most once per week per anime, retrying
-    failures (which leave last_checked_at stale). AnimeFreshness is now
-    purely the probe clock; MediaFreshness drives refresh."""
+    failures (which leave last_checked_at stale)."""
     if is_currently_airing:
         return False
     if not anime.freshness:
@@ -1187,20 +1201,21 @@ _EMBEDDING_TEXT_FIELDS = ("title", "name_eng", "name_jap", "other_names", "descr
 
 # Fields refreshed but not part of any embedding — pure DB updates.
 # Includes the v0.14.14 self-heal set: static columns set once at creation that
-# a sweep should be able to correct — an exact runtime (duration_seconds), a
-# season fix (from MAL), or `mal_url` (locally derived from mal_id, so this only
-# ever normalizes a Jikan-era slug URL `/anime/{id}/{slug}` to the canonical
-# `/anime/{id}` form — a no-op for MAL-era rows, never a MAL "correction").
+# a sweep should be able to correct — an exact runtime (duration_seconds) or
+# `mal_url` (locally derived from mal_id, so this only ever normalizes a Jikan-era
+# slug URL `/anime/{id}/{slug}` to the canonical `/anime/{id}` form — a no-op for
+# MAL-era rows, never a MAL "correction").
 # Handled in the metadata bucket (NOT the volatile one) so a late correction
 # lands WITHOUT resetting the stability counter — a settled anime shouldn't drop
-# back to weekly polling over a duration typo. All None-guarded in the loop below
-# so a MAL omission never nulls a populated value. media_type, anime_season_name
-# and aired_from are self-healed too but need special handling (enum coercion /
-# date parse) so they live outside this tuple. The translated enum columns need
-# none — extract_information already emits members — so they join it as listed.
+# back to weekly polling over a duration typo. All None-guarded where they are read
+# so a MAL omission never nulls a populated value. media_type and the premiere
+# (`_premiere_updates`) are self-healed too but need special handling (enum coercion,
+# columns that move together) so they live outside this tuple. The translated enum
+# columns need none — extract_information already emits members — so they join it as
+# listed.
 _METADATA_NONTEXT_FIELDS = (
     "cover_image", *_TRANSLATED_COLUMNS,
-    "duration_seconds", "anime_season_year", "mal_url",
+    "duration_seconds", "mal_url",
 )
 
 # Valid enum values — the guards for the media_type / anime_season_name
@@ -1209,6 +1224,41 @@ _METADATA_NONTEXT_FIELDS = (
 # crash the savepoint on an existing row.
 _VALID_MEDIA_TYPES = frozenset(mt.value for mt in MediaType)
 _VALID_SEASON_NAMES = frozenset(s.value for s in SeasonType)
+
+
+def _premiere_updates(media: Media, payload: dict) -> dict[str, Any]:
+    """The premiere's date, season and year as MAL now gives them, all three at once, since the
+    table's checks tie them; empty to leave ours. What clears ours and what is an omission:
+    docs/features/jobs.md, "A date MAL withdraws clears ours"."""
+    aired_from = parse_mal_date(payload.get("aired_from"))
+    season, year = payload.get("anime_season_name"), payload.get("anime_season_year")
+    if season in _VALID_SEASON_NAMES:
+        if aired_from is None and (season, year) == (media.anime_season_name, media.anime_season_year):
+            aired_from = media.aired_from
+    elif season or (year is None and payload.get("airing_status") != AIRING_STATUS_NOT_YET_AIRED):
+        return {}  # a season we don't know, or an omission
+    return {
+        "aired_from": aired_from,
+        "anime_season_name": SeasonType(season) if season else None,
+        "anime_season_year": year,
+    }
+
+
+def _end_updates(payload: dict) -> dict[str, Any]:
+    """The end as MAL now gives it, date and year both at once, since the table takes only one; empty
+    to leave ours: docs/features/jobs.md, "An end date and an end year replace each other"."""
+    unaired = payload.get("airing_status") == AIRING_STATUS_NOT_YET_AIRED
+    updates = {"aired_to": parse_mal_date(payload.get("aired_to")), "aired_to_year": payload.get("aired_to_year")}
+    return updates if unaired or any(updates.values()) else {}
+
+
+def _write(media: Media, updates: dict[str, Any], capture: Callable[[str, object, object], None]) -> bool:
+    """Write the columns of `updates` that differ from ours, each through `capture`. True when any did."""
+    changed = {field: value for field, value in updates.items() if getattr(media, field) != value}
+    for field, value in changed.items():
+        capture(field, getattr(media, field), value)
+        setattr(media, field, value)
+    return bool(changed)
 
 
 def _jsonable(value: object) -> object:
@@ -1243,31 +1293,10 @@ async def _apply_metadata_diff(
     callers that don't care leave it None.
     """
     text_changed = False
-    other_changed = False
 
     def _capture(field: str, old: object, new: object) -> None:
         if diff_sink is not None:
             diff_sink.append({"field": field, "old": _jsonable(old), "new": _jsonable(new)})
-
-    def _heal_enum(field: str, enum_cls, valid_values: frozenset[str]) -> bool:
-        """Self-heal an Enum-typed column from the MAL payload, returning True
-        when a change landed. Coerce to the enum MEMBER, not the bare string:
-        SQLAlchemy only coerces an Enum column at flush, so a raw-string
-        assignment leaves the in-memory attribute a `str` — and
-        reclassify_anime (same savepoint, before commit) reads e.g.
-        `media.media_type.value`, which then blows up with "'str' object has
-        no attribute 'value'". The valid-values guard does double duty: it
-        rejects an untranslatable value (a freak music/cm/pv that
-        extract_information passes through un-translated for the scrape-time
-        skip rule) AND folds in the MAL-omitted (None) skip, so no separate
-        None guard is needed."""
-        new_val = payload.get(field)
-        current = getattr(media, field)
-        if new_val in valid_values and current != new_val:
-            _capture(field, current, new_val)
-            setattr(media, field, enum_cls(new_val))
-            return True
-        return False
 
     for field in _EMBEDDING_TEXT_FIELDS:
         new_val = payload.get(field)
@@ -1293,22 +1322,15 @@ async def _apply_metadata_diff(
             setattr(media, field, new_val)
             text_changed = True
 
-    for field in _METADATA_NONTEXT_FIELDS:
-        new_val = payload.get(field)
-        if new_val is None:
-            continue
-        current = getattr(media, field)
-        if current != new_val:
-            _capture(field, current, new_val)
-            setattr(media, field, new_val)
-            other_changed = True
-
-    # Enum-typed self-heals (v0.14.14): media_type (MAL reclassifies
-    # TV↔ONA↔Movie) and anime_season_name. Handled here rather than in the
-    # generic string loop above because Enum columns need coercion to a member
-    # (see _heal_enum). Feeds the reclassify step the sweep runs after the diffs.
-    other_changed |= _heal_enum("media_type", MediaType, _VALID_MEDIA_TYPES)
-    other_changed |= _heal_enum("anime_season_name", SeasonType, _VALID_SEASON_NAMES)
+    updates: dict[str, Any] = {
+        field: value for field in _METADATA_NONTEXT_FIELDS if (value := payload.get(field)) is not None
+    }
+    # Enum columns take the member, not the string: SQLAlchemy coerces only at flush, and
+    # reclassify_anime reads `media_type.value` before that.
+    if payload.get("media_type") in _VALID_MEDIA_TYPES:
+        updates["media_type"] = MediaType(payload["media_type"])
+    updates |= _premiere_updates(media, payload)
+    other_changed = _write(media, updates, _capture)
 
     if text_changed:
         # Same DELETE-then-INSERT discipline as anime-side regen: a new
@@ -1519,30 +1541,8 @@ def _apply_media_diff(
         media.episodes = new_episodes
         changed = True
 
-    new_airing_status = payload.get("airing_status")
+    updates = _end_updates(payload)
     # airing_status is NOT NULL — refuse to clobber with a missing value.
-    if new_airing_status is not None and media.airing_status != new_airing_status:
-        _capture("airing_status", media.airing_status, new_airing_status)
-        media.airing_status = new_airing_status
-        changed = True
-
-    # None-guarded like every sibling volatile field: a transient MAL
-    # response that omits end_date on a finished media must not null a
-    # populated aired_to (and reset its stability counter).
-    new_aired_to = parse_mal_date(payload.get("aired_to"))
-    if new_aired_to is not None and media.aired_to != new_aired_to:
-        _capture("aired_to", media.aired_to, new_aired_to)
-        media.aired_to = new_aired_to
-        changed = True
-
-    # aired_from self-heal (v0.14.14): the volatile bucket already refreshes
-    # aired_to; aired_from was asymmetric and never corrected. Write it too —
-    # but do NOT flip `changed`: a premiere-date correction is a rare
-    # structural fix, not the volatile churn the stability counter tracks.
-    # None-guarded so a MAL omission never nulls a populated premiere date.
-    new_aired_from = parse_mal_date(payload.get("aired_from"))
-    if new_aired_from is not None and media.aired_from != new_aired_from:
-        _capture("aired_from", media.aired_from, new_aired_from)
-        media.aired_from = new_aired_from
-
-    return changed
+    if payload.get("airing_status") is not None:
+        updates["airing_status"] = payload["airing_status"]
+    return _write(media, updates, _capture) or changed

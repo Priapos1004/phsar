@@ -17,7 +17,7 @@ python -m scripts.<script_name> [args]
 
 | Script | Read/Mutate | Purpose |
 |---|---|---|
-| `audit_cross_franchise.py` | read-only | Production-spec audit: scans every Anime row and prints (+ JSON-dumps) any that contain disjoint substance-passing main chains. Calls the same `find_disjoint_franchises` function used by detection in `save_service`, the relation-backfiller, and merge-survivor — so the audit IS the production spec. Re-run after any classifier rule change. |
+| `audit_cross_franchise.py` | read-only | Production-spec audit: scans every Anime row and prints (+ JSON-dumps) any that contain disjoint substance-passing main chains. Calls the same `find_disjoint_franchises` function split detection uses — so the audit IS the production spec. Re-run after any classifier rule change. |
 | `audit_relation_backfill.py` | read-only | Dry-run audit of the relation backfiller: shows which anime would have their umbrella row rewritten or media reclassified by the next backfill pass. Safe to re-run; produces a per-anime diff. |
 | `find_anime.py` | read-only | Find anime by mal_id OR by substring across `title` / `name_eng` / `name_jap` / `other_names` (the JSONB column the older `inspect_anime_relations` misses). Use when you know the mal_id but not the title, or vice versa. |
 | `inspect_anime_relations.py` | read-only | Per-anime detail: prints media count, every Media row's mal_id/type/relation_type/title, and the contents of each `MediaRelationEdges` sidecar. The first place to look when investigating a contamination case. |
