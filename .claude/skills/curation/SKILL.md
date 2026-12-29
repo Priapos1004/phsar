@@ -23,8 +23,9 @@ credentials in `phsar/.env`.
    - **If nothing is pending,** say so and stop on the first fetch; on a later one go to step 7.
    - A pasted queue names the same candidates; the fetched one also has their entries, ratings
      and native titles.
-3. **Judge** every candidate in `queue.md` against [rubric.md](rubric.md). Deletes need web
-   research:
+3. **Judge** every candidate in `queue.md` against [rubric.md](rubric.md). The queue leaves out
+   earlier dismissals: read the ones about its anime from the API, at each queue's
+   `/admin/<merge|split|delete>-candidates/dismissed`. Deletes need web research:
    - **A few** (up to about 20): search yourself, several titles per turn.
    - **A bulk:** subagents in parallel, about 30 titles each, sliced by country because the
      sources differ. Each gets the paths to `queue.md` and the rubric, the keys it covers (it
@@ -39,6 +40,8 @@ credentials in `phsar/.env`.
    Then one table per queue, in the queue's order and under the titles the admin page shows:
    candidate, decision, reason in a few words. List apart from it:
    - the **unclear** ones, with your recommendation;
+   - the **dismissals to take back**, which the user does in the app, each with the
+     decision it would then get and the entries it covers;
    - the **blocks**.
 
    Then ask once, naming what would be merged, split, deleted, blocked and dismissed. Change
@@ -56,8 +59,8 @@ credentials in `phsar/.env`.
    which takes no backup, so only once `apply` has taken the pass's own; if nothing else in the
    pass needs one, ask them to create it on the admin page first.
 6. **Go again from step 2** until only what the user kept for themselves is pending. A split the
-   user agreed to as part of a merge to split goes ahead when exactly the entries named in the
-   table would leave. Any other new candidate goes through step 4.
+   user agreed to as part of a merge to split, or a candidate they agreed to take back, goes ahead
+   when it covers exactly the entries named in step 4. Any other new candidate goes through step 4.
    - **A candidate skipped twice for the same reason** leaves the loop: report it with the app's
      message.
 7. **Finish** with the same command's `finish --api <url> --out <dir>`, which backs up the

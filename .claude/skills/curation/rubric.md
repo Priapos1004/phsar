@@ -6,6 +6,11 @@ are the user's own decisions; a new case follows the closest one.
 Doubt goes towards keeping: a dismissal can be taken back, a delete
 [destroys](../../../docs/features/curation.md#what-deletion-costs), and a block is permanent.
 
+**An earlier dismissal is no reason by itself**, in any queue: the decision can have been wrong,
+or a merge can have changed the case (Dino Mecard is a chain of its own only once its film is in
+the row). Judge what is best for the data now, and where that differs, ask the user to
+[take the dismissal back](../../../docs/features/curation.md#the-shared-lifecycle).
+
 ## First: is it a merge to split?
 
 Two series that belong apart can still need the merge
@@ -44,15 +49,20 @@ Taka no Tsume XX), so it is no reason to dismiss.
 ## Split: would it stand as its own series?
 
 - **Split a chain with its own leads and story**, or a reboot: Railgun out of Index, Vigilante out
-  of My Hero Academia, Titipo out of Tayo, Battle Planet out of Bakugan.
+  of My Hero Academia, Titipo out of Tayo, Battle Planet out of Bakugan, Mecard Ball out of
+  Turning Mecard.
 - **Dismiss when the leads and the story carry on**, whatever MAL calls it. Dragon Ball Super is
   a `side_story` of Z on MAL and stays with it.
 - **Dismiss when the row's own title is the odd one out:** a special that became the anchor
   makes the real seasons look like the outsiders (What's Wrong with My Big Brother).
-- **Dismiss a small spin-off of the same line:** Mecard Ball in Turning Mecard, Bungou Stray
-  Dogs Wan!.
-- **Read what would stay.** Films or specials left behind that belong to the leaving chain
-  speak against a split, unless they are minor.
+- **Dismiss a small spin-off with the parent's cast:** Bungou Stray Dogs Wan!.
+- **Judge the split as a whole**, since it
+  [moves every chain it lists](../../../docs/features/relations.md#executing-a-merge-or-split) at
+  once.
+  - **Dismiss it when it would tear one story apart**, whatever else it moves: Pleasant Goat's
+    films and later seasons, listed beside its Fun Class.
+  - **Read what would stay.** Films or specials left behind that belong to a leaving chain
+    speak against a split, unless they are minor.
 
 **Dismiss a merge candidate between the halves of a split**, whatever raised it, as between My
 Hero Academia and Vigilante: neither holds a season of the other any more.
@@ -70,8 +80,10 @@ A low vote count is why the entry is in the queue, so it is no evidence. Look it
 - **A film found an audience or recognition:** a box office of about 10M CNY or the local
   equivalent, thousands of ratings on a local site such as Douban, a national film award's
   nomination, or a known work behind it.
-- **A short won a major award** (Annecy, Golden Horse, Krakow, Sitges). Being selected or
-  nominated is not enough.
+- **A short won a major award** (Annecy, Golden Horse, Krakow, Sitges) or a well-known regional
+  or student one (Taipei Film Awards, FIRST in Xining, Student Academy Awards), or was nominated
+  for a Golden Rooster. Any other selection or nomination is not enough, the Golden Horse's
+  included.
 - **It is widely known where it comes from:** tens of millions of plays, or a published source
   with readers of its own.
 
@@ -92,7 +104,7 @@ Delete it after checking whether MAL replaced it with another entry; whether to 
 
 | From | Look at |
 |---|---|
-| China, Taiwan | Maoyan, The Numbers, Douban, Bilibili play counts, Golden Horse and Golden Rooster lists |
+| China, Taiwan | Maoyan, The Numbers, Douban, Bilibili play counts, the Golden Horse, Golden Rooster, Taipei Film Awards and FIRST lists |
 | Korea | Cine21 and KOBIS admissions, Korean Wikipedia and Namuwiki for the broadcaster and seasons |
 | Japan | eiga.com, Natalie, the official site, Japanese Wikipedia |
 | Shorts | the festival's own site; the YouTube page for its view count |
