@@ -201,8 +201,8 @@ async def refresh(db: AsyncSession, user_id: int, cat: rc.Catalogue) -> recommen
     """Replay the user's ranking from nothing, logging no exposure: no one has read it yet. Audits it
     against the ranking it replaces (`recommender_audit.audit`). One transaction, committed once at
     the end, which the dispatcher's restore check relies on."""
+    stored = await recommendation_dao.lock(db, user_id)  # first, as it tells a user who is gone
     inputs = await recommendation_dao.inputs(db, user_id)
-    stored = await recommendation_dao.lock(db, user_id)
     before = await recommendation_dao.ranking(db, user_id)
     stretches = await load_stretches(db, user_id)
     hot_setting, hot_log = await load_hot_setting(db, user_id), await load_hot_log(db, user_id)

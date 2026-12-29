@@ -15,11 +15,16 @@ import pytest
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.core.db import async_session_maker
 from app.daos.recommendation_dao import ROW, for_you_key, recommendation_of
 from app.daos.search_filters import aired_by_id
 from app.daos.user_dao import UserDAO
 from app.daos.watch_event_dao import WatchEventDAO
-from app.exceptions import DatabaseRestoredError, RecommenderRefreshStoppedError
+from app.exceptions import (
+    DatabaseRestoredError,
+    RecommenderRefreshStoppedError,
+    UserSettingsNotFoundError,
+)
 from app.models.anime import Anime
 from app.models.galaxy import GalaxyFit, GalaxyGroup, GalaxyStar
 from app.models.genre import Genre, GenreType
@@ -298,18 +303,26 @@ async def _on_map(db, *anime):
     await db.flush()
 
 
-@pytest.mark.parametrize("failing", [(0, 2), (0, 1)])
-async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(db_engine, monkeypatch, failing):
-    """Every user with a ranking is replayed in full; a failing one is recorded by uuid and the rest
-    go on, a success between two failures included, and two in a row stop the job with what it had.
-    A failure is placed at the innermost line of the app's own code, here past numpy's frames. Runs
-    on committed rows, since a failure rolls the session back, so it cleans up after itself."""
-    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
-    async with sessions() as db:
+@pytest.fixture
+async def ranked():
+    """Three users with a ranking, committed: a refresh that fails rolls its session back."""
+    async with async_session_maker() as db:
         users = [await make_user(db, f"rec-refresh-{i}") for i in range(3)]
+        db.add_all(UserSettings(user_id=u.id) for u in users)
         db.add_all(RecommendationState(user_id=u.id, inputs_key="") for u in users)
         await db.commit()
-    bad = {users[i].id for i in failing}
+    yield users
+    async with async_session_maker() as db:
+        await db.execute(delete(Users).where(Users.id.in_([u.id for u in users])))
+        await db.commit()
+
+
+@pytest.mark.parametrize("failing", [(0, 2), (0, 1)])
+async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(ranked, monkeypatch, failing):
+    """Every user with a ranking is replayed in full; a failing one is recorded by uuid and the rest
+    go on, a success between two failures included, and two in a row stop the job with what it had.
+    A failure is placed at the innermost line of the app's own code, here past numpy's frames."""
+    bad = {ranked[i].id for i in failing}
     seen = []
 
     async def refresh(db, user_id, cat):
@@ -320,28 +333,53 @@ async def test_the_refresh_counts_a_failed_user_and_stops_at_two_in_a_row(db_eng
 
     monkeypatch.setattr(recommender_service, "refresh", refresh)
     monkeypatch.setattr(recommender_dispatcher, "ProgressReporter", NoopProgressReporter)
-    try:
-        async with sessions() as db:
-            job = fake_job()
-            if failing == (0, 1):
-                with pytest.raises(RecommenderRefreshStoppedError) as stopped:
-                    await recommender_dispatcher.recommender_refresh_dispatcher(db, job)
-                assert seen[-2:] == [users[0].id, users[1].id]
-                summary = stopped.value.partial_summary
-            else:
-                summary = await recommender_dispatcher.recommender_refresh_dispatcher(db, job)
-                assert seen[-3:] == [u.id for u in users]
-        assert summary["refreshed"] == len(seen) - 2 == summary["drift"]["quiet"]["users"]
-        # Every user with a ranking, the ones a stop left untried included.
-        assert summary["users"] == len(seen) + (failing == (0, 1))
-        assert [f["user_uuid"] for f in summary["failed_users"]] == [str(users[i].uuid) for i in failing]
-        failure = summary["failed_users"][0]
-        assert failure["error"].startswith("ValueError: ")
-        assert re.fullmatch(r"recommender_compute\.py:\d+", failure["at"])
-    finally:
-        async with sessions() as db:
-            await db.execute(delete(Users).where(Users.id.in_([u.id for u in users])))
-            await db.commit()
+    async with async_session_maker() as db:
+        job = fake_job()
+        if failing == (0, 1):
+            with pytest.raises(RecommenderRefreshStoppedError) as stopped:
+                await recommender_dispatcher.recommender_refresh_dispatcher(db, job)
+            assert seen[-2:] == [ranked[0].id, ranked[1].id]
+            summary = stopped.value.partial_summary
+        else:
+            summary = await recommender_dispatcher.recommender_refresh_dispatcher(db, job)
+            assert seen[-3:] == [u.id for u in ranked]
+    assert summary["refreshed"] == len(seen) - 2 == summary["drift"]["quiet"]["users"]
+    # Every user with a ranking, the ones a stop left untried included.
+    assert summary["users"] == len(seen) + (failing == (0, 1))
+    assert [f["user_uuid"] for f in summary["failed_users"]] == [str(ranked[i].uuid) for i in failing]
+    failure = summary["failed_users"][0]
+    assert failure["error"].startswith("ValueError: ")
+    assert re.fullmatch(r"recommender_compute\.py:\d+", failure["at"])
+
+
+async def test_a_user_without_settings_is_no_deleted_one(db_session):
+    """The refresh would skip them each night without a word."""
+    user = await make_user(db_session, "rec-no-settings")
+    with pytest.raises(UserSettingsNotFoundError):
+        await recommender_service.refresh(db_session, user.id, await recommender_service.load_catalogue(db_session))
+
+
+async def test_the_refresh_skips_the_users_deleted_since_it_listed_them(ranked, monkeypatch):
+    """Two in a row, which as failures would stop the job."""
+    gone = {u.id for u in ranked[:2]}
+    replay = recommender_service.refresh
+    seen = []
+
+    async def refresh(db, user_id, cat):
+        seen.append(user_id)
+        if user_id not in gone:
+            return QUIET
+        async with async_session_maker() as other:
+            await other.execute(delete(Users).where(Users.id == user_id))
+            await other.commit()
+        return await replay(db, user_id, cat)
+
+    monkeypatch.setattr(recommender_service, "refresh", refresh)
+    monkeypatch.setattr(recommender_dispatcher, "ProgressReporter", NoopProgressReporter)
+    async with async_session_maker() as db:
+        summary = await recommender_dispatcher.recommender_refresh_dispatcher(db, fake_job())
+    assert summary["refreshed"] == summary["users"] == len(seen) - 2
+    assert summary["failed_users"] == []
 
 
 @pytest.mark.parametrize(("last", "killed"), [(False, False), (True, False), (True, True)],

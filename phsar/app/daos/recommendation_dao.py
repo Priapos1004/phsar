@@ -19,6 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Row
+from sqlalchemy.exc import IntegrityError, NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.daos.base_dao import BaseDAO
@@ -37,6 +38,10 @@ from app.daos.search_filters import (
     utc_today,
 )
 from app.daos.watchlist_dao import franchise_signals
+from app.exceptions import (
+    CouldNotValidateCredentialsError,
+    UserSettingsNotFoundError,
+)
 from app.models.anime import Anime
 from app.models.galaxy import GalaxyGroup, GalaxyStar
 from app.models.genre import Genre, GenreType
@@ -252,7 +257,10 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
             .outerjoin(Ratings, Ratings.id == UserSettings.history_start_rating_id)
             .where(UserSettings.user_id == user_id)
         )
-        return (await db.execute(stmt)).one()
+        try:
+            return (await db.execute(stmt)).one()
+        except NoResultFound:
+            raise UserSettingsNotFoundError() from None
 
     async def stored(self, db: AsyncSession, user_id: int) -> Row | None:
         """The state row's `inputs_key` and `exposed`."""
@@ -260,12 +268,17 @@ class RecommendationDAO(BaseDAO[RecommendationState]):
 
     async def lock(self, db: AsyncSession, user_id: int) -> Row:
         """`stored`, read under a lock on the user's state row (created empty if missing), so two
-        recomputes or two exposure logs for one user queue rather than race."""
-        await db.execute(
-            pg_insert(RecommendationState).values(user_id=user_id, inputs_key="", uuid=func.gen_random_uuid())
-            .on_conflict_do_nothing(index_elements=["user_id"])
-        )
-        return (await db.execute(_state(user_id).with_for_update())).one()
+        recomputes or two exposure logs for one user queue rather than race. Raises when the user is
+        gone, as `UserDAO.lock` does."""
+        try:
+            await db.execute(
+                pg_insert(RecommendationState).values(user_id=user_id, inputs_key="", uuid=func.gen_random_uuid())
+                .on_conflict_do_nothing(index_elements=["user_id"])
+            )
+            return (await db.execute(_state(user_id).with_for_update())).one()
+        except (IntegrityError, NoResultFound):
+            # The account's deletion took the state row, or the user a new one would name.
+            raise CouldNotValidateCredentialsError() from None
 
     async def replace(self, db: AsyncSession, user_id: int, tiles: list[Tile], key: str) -> None:
         """Store a new ranking whole, its row not yet logged."""

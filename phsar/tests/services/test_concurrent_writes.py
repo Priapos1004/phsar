@@ -336,12 +336,26 @@ async def test_a_reembed_goes_on_past_an_account_being_deleted(shelf, race, dele
     await race(delete_account(), reembed, auth_service.user_dao, "delete")
 
 
-async def test_an_account_deletion_during_a_ranking_recompute_waits_for_it(shelf, race, delete_account):
-    """The ranking's state row is from an earlier ranking: one this recompute inserted would itself
-    hold the user, and the deletion would wait without the lock."""
+async def _add_ranking_state(shelf):
+    """The ranking's state row, as an earlier ranking leaves it."""
     async with async_session_maker() as s:
         await recommender_service.recommendation_dao.lock(s, shelf.user_id)
         await s.commit()
+
+
+@pytest.mark.parametrize("ranked", [False, True], ids=["never_ranked", "ranked"])
+async def test_a_ranking_read_during_an_account_deletion_is_refused(shelf, race, delete_account, ranked):
+    """Never ranked, the read waits to insert the state row; ranked, to lock it."""
+    if ranked:
+        await _add_ranking_state(shelf)
+    read = _refused(_run(recommender_service.ensure_fresh, shelf.user_id), CouldNotValidateCredentialsError)
+    await race(delete_account(), read, auth_service.user_dao, "delete")
+
+
+async def test_an_account_deletion_during_a_ranking_recompute_waits_for_it(shelf, race, delete_account):
+    """A state row this recompute inserted would itself hold the user, and the deletion would wait
+    without the lock."""
+    await _add_ranking_state(shelf)
 
     async def recompute(db):
         await recommender_service.refresh(db, shelf.user_id, await recommender_service.load_catalogue(db))

@@ -133,8 +133,8 @@ background pass, act on the same old read: one ends in a 500, or stores the olde
 newer one without an error. Deleting the account takes the lock too, then the ranking's state row.
 A pass over many users commits after each, so it never holds more than one user's lock.
 
-The lock raises when the user is gone. In a request that is the right 401; a pass over many users
-catches it and goes on.
+The lock raises when the user is gone, as the ranking's own (`RecommendationDAO.lock`) does. In a
+request that is the right 401; a pass over many users catches it and goes on.
 
 No lock is taken by a write while nobody else can write for the user, as at registration; by a boot
 backfill that only adds a missing row; by deleting media from the catalogue, whose cascade reaches

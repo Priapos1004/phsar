@@ -320,7 +320,8 @@ nightly schedule skips it while one waits or runs, and `POST /admin/jobs/schedul
 which queues one on its own, answers 409. A user whose replay fails is
 rolled back and keeps the ranking they had; one whose audit fails keeps the new one, already
 committed. Either is recorded on the job by uuid, and two failing in a row stop the job, since
-that points at something broken for everyone rather than at one user's data. A restore while it
+that points at something broken for everyone rather than at one user's data. A user who deleted
+their account since the job listed them is skipped and left out of its counts. A restore while it
 runs stops it too (`recommender_refresh_dispatcher` says why).
 
 ### The audit
